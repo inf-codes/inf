@@ -16,6 +16,11 @@ function measure() {
   const available = viewport - (bar ? read("inset") : 56);
   const division = bar ? read("division") : 0;
   const gap = read("gap");
+  const sheetGap = root
+    ? Number.parseFloat(
+        getComputedStyle(root).getPropertyValue("--sheet-gap"),
+      ) || 0
+    : 0;
   // Only align a real two-pane layout. Never squeeze chat into a sliver in
   // a narrow window while UIKit moves the app between displays.
   const folded = division >= 224 && division + gap + 336 <= available;
@@ -25,6 +30,7 @@ function measure() {
   const max = Math.min(480, Math.max(224, available - 354));
   return {
     viewport,
+    sheetGap,
     sheetWidth: Math.floor(viewport - (bar ? read("inset") : 0)),
     auto,
     max,
@@ -108,8 +114,10 @@ function Divider({
 
 export function usePanelWidth(hasPanel: boolean, frameWidth?: number) {
   const custom = useSavedWidth(leftWidth);
-  const [{ viewport, auto, max: listLimit, fold, sheetWidth }, resize] =
-    useState(measure);
+  const [
+    { viewport, auto, max: listLimit, fold, sheetWidth, sheetGap },
+    resize,
+  ] = useState(measure);
   useLayoutEffect(() => {
     const update = () => resize(measure());
     window.addEventListener("resize", update);
@@ -134,7 +142,7 @@ export function usePanelWidth(hasPanel: boolean, frameWidth?: number) {
     divider,
     narrow,
     drawer,
-    sheetWidth,
+    sheetWidth: sheetWidth - 2 * sheetGap,
     splitSpace,
   };
 }
@@ -174,7 +182,7 @@ export function RightPanel({
   const sheet =
     panel?.compact && panel.active && max > 0
       ? {
-          style: { width, maxWidth: "calc(100% - var(--bar-inset, 0px))" },
+          style: { width, maxWidth: "var(--sheet-limit)" },
           divider,
         }
       : undefined;

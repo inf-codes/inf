@@ -92,18 +92,29 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     await inbox.getByText(task, { exact: true }).waitFor();
     expect(await inbox.getAttribute("data-side")).toBe("right");
     await inbox.getByText("Task sent", { exact: true }).waitFor();
+    const checkTaskSheet = async (gap: number) => {
+      await expect
+        .poll(() =>
+          inbox.evaluate((el) => {
+            const rect = el.getBoundingClientRect();
+            return [
+              rect.top,
+              innerWidth - rect.right,
+              innerHeight - rect.bottom,
+            ];
+          }),
+        )
+        .toEqual([gap, gap, gap]);
+      expect(await inbox.locator('[data-slot="sheet-footer"]').count()).toBe(0);
+      expect(
+        await inbox.evaluate((el) => getComputedStyle(el).backdropFilter),
+      ).toContain("blur(");
+    };
+    await checkTaskSheet(12);
+    expect(await inbox.evaluate((el) => el.clientWidth < innerWidth / 2)).toBe(
+      true,
+    );
     await shot("inf-control-tasks-desktop");
-    await page.waitForFunction(() => {
-      const bounds = document
-        .querySelector('[data-slot="sheet-content"]')
-        ?.getBoundingClientRect();
-      return (
-        bounds &&
-        bounds.right === innerWidth &&
-        bounds.height === innerHeight &&
-        bounds.width < innerWidth / 2
-      );
-    });
     const [delivery] = (await overview()).deliveries;
     expect(delivery).toMatchObject({
       taskId: assignment.taskId,
@@ -168,6 +179,8 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
         taskId: delivery.taskId,
       }),
     );
+    await checkTaskSheet(8);
+    expect((await inbox.boundingBox())?.x).toBe(8);
     await shot("inf-control-tasks-mobile");
     await page.setViewportSize({ width: 1200, height: 800 });
     await shot("inf-control-thread-desktop");

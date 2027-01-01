@@ -195,7 +195,7 @@ function TaskThread({
         : CircleCheck;
   const title = other?.label || "Unavailable chat";
   return (
-    <li className="min-w-0 rounded-xl border border-border bg-background">
+    <li className="min-w-0 rounded-xl border border-input bg-background/60">
       <div className="flex min-w-0 items-center gap-1 ps-3 pe-1.5 pt-1.5">
         {other ? (
           <Button
@@ -456,7 +456,7 @@ export function ChatTasks({
                 </p>
                 <ul
                   aria-label="Affected chats"
-                  className="divide-y rounded-xl border bg-background px-3"
+                  className="divide-y rounded-xl border border-input bg-background/60 px-3"
                 >
                   {[...affected].map((id) => (
                     <li
@@ -524,40 +524,29 @@ export function ChatTasks({
               </>
             )}
           </div>
-          <SheetFooter className="shrink-0 flex-row justify-end gap-2 border-t px-4 py-3">
-            {stopping ? (
-              <>
-                <Button
-                  ref={cancelStop}
-                  className="min-h-10"
-                  variant="outline"
-                  disabled={busy}
-                  onClick={() => stop(undefined)}
-                >
-                  Back
-                </Button>
-                <Button
-                  className="min-h-10"
-                  variant="destructive"
-                  disabled={busy}
-                  onClick={() =>
-                    submit("stop", { taskId: stopping.taskId }, close)
-                  }
-                >
-                  Stop
-                </Button>
-              </>
-            ) : (
-              <p className="flex-1 text-xs leading-relaxed text-muted-foreground">
-                {data.limit === "unlimited"
-                  ? "Unlimited messages per request for one hour."
-                  : data.limit === 0
-                    ? "Messaging off"
-                    : `Up to ${data.limit} messages per request within one hour.`}{" "}
-                {data.limit !== 0 && "Each message and reply may cost money."}
-              </p>
-            )}
-          </SheetFooter>
+          {stopping && (
+            <SheetFooter className="shrink-0 flex-row justify-end gap-2 border-t px-4 py-3">
+              <Button
+                ref={cancelStop}
+                className="min-h-10"
+                variant="outline"
+                disabled={busy}
+                onClick={() => stop(undefined)}
+              >
+                Back
+              </Button>
+              <Button
+                className="min-h-10"
+                variant="destructive"
+                disabled={busy}
+                onClick={() =>
+                  submit("stop", { taskId: stopping.taskId }, close)
+                }
+              >
+                Stop
+              </Button>
+            </SheetFooter>
+          )}
         </SheetContent>
       </Sheet>
       {reply && (

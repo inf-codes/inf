@@ -160,13 +160,9 @@ test("Duo uses one rail, protects the fold and preserves chat across displays", 
     await page.setViewportSize({ width: 466, height: 678 });
     await button("Toggle sidebar").tap();
     const drawer = page.locator('[data-slot="sheet-content"]');
-    await page.waitForFunction(
-      () =>
-        document
-          .querySelector('[data-slot="sheet-content"]')
-          ?.getBoundingClientRect().x === 76,
-    );
-    expect((await drawer.boundingBox())?.x).toBe(76);
+    await expect
+      .poll(() => drawer.boundingBox())
+      .toMatchObject({ x: left.inset + 8, y: 8, height: 678 - 16 });
     await button("Close sidebar").tap();
     await drawer.waitFor({ state: "hidden" });
     await layout(right);

@@ -297,6 +297,19 @@ test.skipIf(process.platform === "win32")(
       expect(
         await mobile.evaluate((el) => el.scrollWidth <= el.clientWidth),
       ).toBe(true);
+      const sheet = page.getByRole("dialog", { name: "Git changes" });
+      await expect
+        .poll(() => sheet.boundingBox())
+        .toEqual({ x: 8, y: 8, width: 374, height: 828 });
+      expect(await divider.getAttribute("aria-valuemax")).toBe("374");
+      await divider.press("ArrowRight");
+      await expect
+        .poll(async () => (await sheet.boundingBox())?.width)
+        .toBe(362);
+      await divider.press("End");
+      await expect
+        .poll(async () => (await sheet.boundingBox())?.width)
+        .toBe(374);
       await shot("files-mobile");
       await button("Close file").click();
       await button("Close Git changes").click();
