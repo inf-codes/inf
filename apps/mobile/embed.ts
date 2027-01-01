@@ -14,10 +14,10 @@ for (const [tag, file] of html.matchAll(
   /<script defer src="\.\/([\w.-]+\.js)"><\/script>/g,
 )) {
   const script = await read(file);
-  html = html.replace(
-    tag,
-    () => `<script>${script.replace(/<\/script/gi, "<\\/script")}</script>`,
-  );
+  // After a literal <!-- in the bundle, a nested <script> (e.g. srcdoc)
+  // makes the HTML parser consume the next script tag as JavaScript.
+  const inline = script.replace(/<(?=\/?script[\s/>])/gi, "\\x3c");
+  html = html.replace(tag, () => `<script>${inline}</script>`);
 }
 for (const [tag, file, id] of html.matchAll(
   /<link rel="stylesheet" href="\.\/([\w.-]+\.css)" data-view="([\w.-]+)">/g,
