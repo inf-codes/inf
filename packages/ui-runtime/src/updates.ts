@@ -24,8 +24,11 @@ interface Release {
 interface Installation {
   manifest: ViewManifest;
   undo?: (persist?: boolean) => void;
+  recoverEdit?: () => void;
   remote?: boolean;
 }
+type Edit = { id: string; js?: string; css?: string };
+export type WatchPlugins = (receive: (edit: Edit) => void) => Promise<void>;
 interface Row {
   official?: boolean;
   blocked?: PluginRequirement;
@@ -186,12 +189,13 @@ export async function verifyRelease(envelope: string, publisher: string) {
   return { manifest, js, css, envelope } as Release;
 }
 
-/** Only publisher-signed code can enter the client window. Folder plugins
- * have an independent, worker-only lifecycle and no script fallback. */
+/** Only bundled code and publisher-signed releases enter the client window.
+ * Folder plugins have an independent worker-only lifecycle. */
 export class LocalViews {
   readonly #active = new Map<string, Installation>();
   readonly #bundled = new Map<string, ViewManifest>();
   readonly #candidates = new Map<string, Release>();
+  readonly #edits = new Map<string, Edit>();
   readonly #listeners = new Set<() => void>();
   readonly #captures = new WeakMap<
     Node,
@@ -212,6 +216,11 @@ export class LocalViews {
         return;
       }
       const current = this.#active.get(id);
+      if (current?.recoverEdit) {
+        current.recoverEdit();
+        this.#notify();
+        return;
+      }
       if (current?.undo) {
         this.notice = current.manifest.unified
           ? `Could not render ${id}. Check the installed version in Plugins.`
@@ -237,6 +246,13 @@ export class LocalViews {
   }
 
   register = (manifest: ViewManifest, setup: View) => {
+    // The local compiler emits the exact same registration as the static bundle.
+    if (
+      typeof document !== "undefined" &&
+      document.currentScript &&
+      this.#captures.has(document.currentScript)
+    )
+      return this.stage(manifest, setup);
     this.registry.register(manifest.id, setup);
     this.registry.setEnabled(manifest.id, this.#initiallyEnabled(manifest));
     this.#bundled.set(manifest.id, manifest);
@@ -262,7 +278,7 @@ export class LocalViews {
     for (const notify of this.#listeners) notify();
   }
 
-  connect(client: Client) {
+  connect(client: Client, watch?: WatchPlugins) {
     let stopped = false;
     let reconnect = false;
     let syncing: Profile | undefined;
@@ -359,6 +375,17 @@ export class LocalViews {
     };
     refresh();
     const unsubscribe = client.subscribe(refresh);
+    void watch?.((edit) => {
+      if (stopped) return;
+      if (edit.js !== undefined || edit.css !== undefined) {
+        this.#edits.set(edit.id, { ...this.#edits.get(edit.id), ...edit });
+        if (this.#profile?.peer === null)
+          void this.#enqueue((profile) => this.#applyEdits(profile)).catch(
+            console.error,
+          );
+      }
+      if (client.getSnapshot().selected === null) void client.refresh(true);
+    }).catch(console.error);
     if (typeof window !== "undefined") {
       window.addEventListener("focus", wake);
       window.addEventListener("pageshow", wake);
@@ -659,6 +686,7 @@ export class LocalViews {
       }
       profile.revision = revision;
     }
+    if (this.#edits.size) await this.#applyEdits(profile);
     for (const [id, worker] of profile.workers) {
       const row = profile.rows.get(id);
       if (!row?.isolated || !row.enabled || worker.digest !== row.digest) {
@@ -907,17 +935,63 @@ export class LocalViews {
     }
   }
 
-  async #load({ manifest, js }: Release): Promise<View> {
-    let setup: View | undefined;
+  // A local edit becomes the new in-memory bundle. Keep only one undo for
+  // render failures, without creating an installed release or a storage key.
+  async #applyEdits(profile: Profile) {
+    if (profile.peer !== null) return;
+    for (const [id, edit] of this.#edits) {
+      const previous = this.#bundled.get(id);
+      if (!previous || this.#active.get(id)?.manifest !== previous) continue;
+      try {
+        const next = edit.js ? await this.#load(edit.js, id) : undefined;
+        this.#assert(profile);
+        if (this.#edits.get(id) !== edit) continue;
+        const oldStyle = document.querySelector(
+          `[data-view="${CSS.escape(id)}"]`,
+        );
+        if (!oldStyle) throw Error("Missing bundled stylesheet");
+        const style = document.createElement("style");
+        style.dataset.view = id;
+        if (next) {
+          if (!!next.manifest.unified !== !!previous.unified)
+            throw Error("Plugin type changed");
+          const undo = this.registry.replace(id, next.setup, "development");
+          this.#bundled.set(id, next.manifest);
+          this.#active.set(id, {
+            manifest: next.manifest,
+            recoverEdit: () => {
+              this.#bundled.set(id, previous);
+              this.#active.set(id, { manifest: previous });
+              style.replaceWith(oldStyle);
+              undo();
+            },
+          });
+        }
+        if (edit.css !== undefined) {
+          style.textContent = edit.css;
+          oldStyle.replaceWith(style);
+        }
+      } catch (reason) {
+        this.#assert(profile);
+        console.error(`[plugins] Could not update ${id}`, reason);
+      }
+      if (this.#edits.get(id) === edit) this.#edits.delete(id);
+    }
+  }
+
+  async #load(js: string, expected: ViewManifest | string) {
+    let loaded: { manifest: ViewManifest; setup: View } | undefined;
     const script = document.createElement("script");
     this.#captures.set(script, (entry, view) => {
       if (
-        setup ||
-        JSON.stringify(entry) !== JSON.stringify(manifest) ||
+        loaded ||
+        (typeof expected === "string"
+          ? entry.id !== expected
+          : JSON.stringify(entry) !== JSON.stringify(expected)) ||
         typeof view !== "function"
       )
         throw Error("View manifest mismatch");
-      setup = view;
+      loaded = { manifest: entry, setup: view };
     });
     const url = URL.createObjectURL(
       new Blob([js], { type: "text/javascript" }),
@@ -929,8 +1003,8 @@ export class LocalViews {
         script.src = url;
         document.head.append(script);
       });
-      if (!setup) throw Error("View failed to register");
-      return setup;
+      if (!loaded) throw Error("View failed to register");
+      return loaded;
     } finally {
       this.#captures.delete(script);
       script.remove();
@@ -957,7 +1031,7 @@ export class LocalViews {
       (!previous || !newer(manifest.version, previous.manifest.version))
     )
       throw Error("Stale release");
-    const setup = await this.#load(release);
+    const { setup } = await this.#load(release.js, manifest);
     this.#assert(profile);
     const key = profile.prefix + id;
     const saved = source === "local" ? (localStorage.getItem(key) ?? "") : "";

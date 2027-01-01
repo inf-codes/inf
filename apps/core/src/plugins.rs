@@ -214,6 +214,8 @@ fn valid_permission(s: &str) -> bool {
                 | "provider.run"
                 | "jobs.run"
                 | "http.direct"
+                | "companion.request"
+                | "companion.interactive"
                 | "skills.provide"
                 | "context.provide"
                 | "turn.ask"
@@ -847,7 +849,11 @@ impl Core {
             Duration::from_secs(2)
         } else if matches!(invocation, Invocation::Tool { .. }) && m.has("turn.ask") {
             inf_plugin_host::TOOL_WATCHDOG
-        } else if m.binaries.is_empty() && m.tool.is_none() && m.http.is_empty() {
+        } else if m.binaries.is_empty()
+            && m.tool.is_none()
+            && m.http.is_empty()
+            && !m.has("companion.request")
+        {
             Duration::from_secs(5)
         } else {
             Duration::from_secs(35)
@@ -941,6 +947,18 @@ impl Core {
                     && ancestors.iter().all(|id| id.starts_with("device:"))
                     && scope.skill.is_none()
                     && scope.worker.is_none();
+                if op.starts_with("companion.") {
+                    if !m.has("companion.request")
+                        || !(direct || turn_id.is_some())
+                        || (op != "companion.request"
+                            && !(direct && ancestors.is_empty() && m.has("companion.interactive")))
+                    {
+                        return Err(json!(denied()));
+                    }
+                    return res
+                        .companion(&method, &session_id, op, args)
+                        .map_err(|e| json!(e));
+                }
                 if op == "http.request"
                     && (worker || turn_id.is_some() || (direct && m.has("http.direct")))
                 {

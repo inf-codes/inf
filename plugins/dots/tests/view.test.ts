@@ -21,18 +21,18 @@ test("the optional settings page registers and unloads for local and paired comp
   }
 });
 
-test("only the backend can use the credential and the view exposes no send action", () => {
+test("the view can start sign-in without vault access or permission to send messages", () => {
   expect(manifest.optional).toBe(true);
   expect(manifest.provider).toMatchObject({
     id: manifest.id,
     optional: true,
     configuredKey: "configured",
   });
-  expect(manifest.viewPermissions).toEqual(
-    ["status", "configure", "refresh", "history"].map(
+  expect(manifest.viewPermissions).toEqual([
+    ...["status", "configure", "authorize", "refresh", "history"].map(
       (method) => `rpc:inf.dots/${method}`,
     ),
-  );
+  ]);
   for (const method of Object.keys(manifest.schemas))
     expect(manifest.methods).toContain(method);
 });

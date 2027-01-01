@@ -64,6 +64,7 @@ Object.assign(window, {
 
 declare global {
   interface Window {
+    __INF_PLUGIN_RELOAD__?: sdk.WatchPlugins;
     __TAURI__?: {
       core: DesktopBridge;
     };
@@ -97,7 +98,10 @@ document.addEventListener("DOMContentLoaded", async () => {
   // Mount the phone's connection status while the first remote snapshot
   // is in flight. start() already performs an immediate refresh.
   if (!mobile) await client.refresh();
-  const unsubscribe = views.connect(client);
+  const unsubscribe = views.connect(
+    client,
+    mobile ? undefined : window.__INF_PLUGIN_RELOAD__,
+  );
   const stop = client.start();
   window.addEventListener(
     "pagehide",

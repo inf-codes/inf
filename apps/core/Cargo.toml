@@ -4,6 +4,9 @@ version = "1.4.0"
 edition = "2024"
 publish = false
 
+[features]
+plugin-reload = []
+
 [dependencies]
 inf-plugin-host.workspace = true
 rusqlite.workspace = true

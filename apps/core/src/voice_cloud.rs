@@ -3,7 +3,7 @@
 
 use crate::{Core, voice::validate_recording};
 use serde_json::{Value, json};
-use std::{env, path::Path, process::Stdio, time::Duration};
+use std::{env, process::Stdio, time::Duration};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     time::timeout,
@@ -40,13 +40,9 @@ impl Core {
 }
 
 async fn transcribe(audio: &str, mime_type: &str) -> Result<String, &'static str> {
-    let exe = env::current_exe().map_err(|_| "unavailable")?;
-    let home = exe.parent().ok_or("unavailable")?;
-    let binary = home.join(format!("inf-voice{}", env::consts::EXE_SUFFIX));
-    if !Path::new(&binary).is_file() || binary.is_symlink() {
-        return Err("unavailable");
-    }
-    let mut command = tokio::process::Command::new(binary);
+    let binary = crate::resources::bundled_helper().ok_or("unavailable")?;
+    let home = binary.parent().ok_or("unavailable")?;
+    let mut command = tokio::process::Command::new(&binary);
     command.arg("voice").env_clear();
     for key in [
         "HOME",

@@ -45,8 +45,7 @@ function setup() {
     history: { items: [reply] },
   };
   const errors: Record<string, string> = {};
-  const process: string[] = [];
-  let operation: Operation | null = null;
+  const bindings: unknown[] = [];
   let afterRequest: (op: Operation) => void = () => {};
   host.__infCall = (method, args) => {
     const input = JSON.parse(args);
@@ -56,7 +55,8 @@ function setup() {
       JSON.stringify({ ok: false, error: { code, message } });
     switch (method) {
       case "secrets.status":
-        expect(input).toEqual({ set: "dots", key: "token" });
+        expect(input.set).toBe("dots");
+        expect(["account", "token"]).toContain(input.key);
         return ok(token);
       case "values.get":
         return ok(values.get(key) ?? null);
@@ -78,32 +78,23 @@ function setup() {
         if (turn.status !== "running") return fail("turn_closed");
         deltas.push(input.text);
         return ok(null);
-      case "process.spawn":
-        expect(input).toEqual({ binary: "inf-dots", operation: "request" });
-        if (errors.binary) return fail(errors.binary);
-        expect(operation).toBeNull();
-        process.push("spawn");
-        return ok({ id: "test", cwd: "private" });
-      case "process.write":
-        expect(input.id).toBe("test");
-        process.push("write");
-        operation = input.message as Operation;
-        requests.push(operation);
-        return ok(null);
-      case "process.closeInput":
-        process.push("closeInput");
-        return ok(null);
-      case "process.read":
-        process.push("read");
-        if (!operation) throw Error();
-        return ok({
-          status: Number(errors[operation.op] ?? 200),
-          body: gateway[operation.op],
+      case "companion.request": {
+        expect(Object.keys(input).sort()).toEqual(["input", "secret"]);
+        expect(input.secret).toEqual({
+          set: "dots",
+          key: "account",
+          revision: token.revision,
         });
-      case "process.stop":
-        process.push("stop");
-        operation = null;
-        return ok(null);
+        bindings.push(input.secret);
+        if (errors.companion) return fail(errors.companion);
+        const body: Operation = input.input;
+        requests.push(body);
+        afterRequest(body);
+        return ok({
+          status: Number(errors[body.op] ?? 200),
+          body: gateway[body.op],
+        });
+      }
       case "http.request": {
         expect(Object.keys(input).sort()).toEqual(["body", "endpoint"]);
         expect(input.endpoint).toBe("dots");
@@ -126,7 +117,7 @@ function setup() {
     turn,
     gateway,
     errors,
-    process,
+    bindings,
     hook(fn: typeof afterRequest) {
       afterRequest = fn;
     },
@@ -138,46 +129,114 @@ function setup() {
   };
 }
 
-test("local transport is dormant until explicit discovery and pins a chat across transport changes", async () => {
+test("one explicit click connects the first active Dot and preserves the room across transport changes", async () => {
   const s = setup();
   s.token.configured = false;
+  s.token.revision = 0;
+  s.gateway.directory = { ...directory, dots: [paused, first, second] };
   expect(await local("catalog", {})).toEqual({ models: [] });
   expect(await local("status", {})).toMatchObject({
     token: false,
     loaded: false,
+    secretRevision: 0,
   });
-  expect(s.process).toEqual([]);
-  await local("refresh", { expectedRevision: 0 });
-  await local("configure", { expectedRevision: 1, model: first.id });
+  expect(s.bindings).toEqual([]);
+  expect(
+    await local("refresh", {
+      expectedRevision: 0,
+      secretRevision: 0,
+      connect: true,
+    }),
+  ).toMatchObject({
+    revision: 1,
+    selected: first.id,
+    loaded: true,
+  });
+  expect(s.configured()).toBe(true);
+  expect(await local("catalog", {})).toEqual({
+    models: [
+      { id: "one", name: "Robin", default: true },
+      { id: "two", name: "Kai", default: false },
+    ],
+  });
+  expect(s.requests).toEqual([{ op: "directory" }]);
+  expect(s.bindings).toHaveLength(1);
   expect(await local("provider.run", prompt)).toEqual({ status: "completed" });
   expect(s.requests.map((x) => x.op)).toEqual(["directory", "send", "wait"]);
-  expect(s.process).toEqual(
-    Array(3).fill(["spawn", "write", "closeInput", "read", "stop"]).flat(),
-  );
   expect(s.deltas).toEqual(["Ready."]);
   s.token.configured = true;
+  s.token.revision = 1;
   expect(await dots("catalog", {})).toEqual({ models: [] });
-  await dots("refresh", { expectedRevision: 3 });
-  await dots("configure", { expectedRevision: 4, model: first.id });
+  await dots("refresh", { expectedRevision: 2, connect: true });
   await expect(dots("provider.run", prompt)).rejects.toMatchObject({
     code: "dots_room",
   });
 });
 
-test("a missing or invalid companion never falls back to HTTP or replays a request", async () => {
+test("missing credentials prompt for setup without retrying or falling back to HTTP", async () => {
   const s = setup();
-  s.errors.binary = "binary_untrusted";
-  await expect(local("refresh", { expectedRevision: 0 })).rejects.toMatchObject(
-    { code: "dots_cli" },
-  );
+  s.token.configured = false;
+  s.token.revision = 0;
+  const connect = (secretRevision: number) =>
+    local("refresh", { expectedRevision: 0, secretRevision, connect: true });
+  s.errors.companion = "companion_missing";
+  await expect(connect(0)).rejects.toMatchObject({ code: "dots_build" });
   expect(s.requests).toEqual([]);
-  s.errors.binary = "";
+  s.errors.companion = "";
   s.errors.directory = "412";
-  await expect(local("refresh", { expectedRevision: 0 })).rejects.toMatchObject(
-    { code: "dots_cli" },
-  );
+  expect(await connect(0)).toMatchObject({ needsAccount: true, loaded: false });
   expect(s.requests).toEqual([{ op: "directory" }]);
-  expect(s.process.at(-1)).toBe("stop");
+  s.token.revision = 1;
+  s.token.configured = true;
+  s.errors.directory = "200";
+  await expect(connect(0)).rejects.toMatchObject({ code: "revision_conflict" });
+  expect(await connect(1)).toMatchObject({ selected: first.id, token: true });
+  expect(s.requests).toHaveLength(2);
+  s.token.revision = 2;
+  s.token.configured = false;
+  expect(await local("status", {})).toMatchObject({
+    loaded: false,
+    revision: 2,
+  });
+  expect(s.configured()).toBe(false);
+  expect(
+    await local("refresh", { expectedRevision: 2, connect: true }),
+  ).toMatchObject({ needsAccount: true });
+  expect(s.requests).toHaveLength(2);
+});
+
+test("empty or paused directories cannot become configured and a refresh preserves the chosen room", async () => {
+  const s = setup();
+  const connect = (expectedRevision: number) =>
+    local("refresh", { expectedRevision, connect: true });
+  for (const [revision, entries] of [[], [paused]].entries()) {
+    s.gateway.directory = { ...directory, dots: entries };
+    expect(await connect(revision)).toMatchObject({
+      loaded: true,
+      selected: "",
+    });
+    expect(s.configured()).toBe(false);
+  }
+  s.gateway.directory = directory;
+  expect(await connect(2)).toMatchObject({ selected: first.id });
+  await local("configure", { expectedRevision: 3, model: second.id });
+  expect(await connect(4)).toMatchObject({ selected: second.id });
+  s.gateway.directory = {
+    ...directory,
+    dots: [first, { ...second, room: "4".repeat(32) }],
+  };
+  expect(await connect(5)).toMatchObject({ selected: "" });
+  expect(s.configured()).toBe(false);
+  expect(s.requests.every((r) => r.op === "directory")).toBe(true);
+});
+
+test("a local credential change during discovery invalidates the response", async () => {
+  const s = setup();
+  s.hook(() => s.token.revision++);
+  await expect(
+    local("refresh", { expectedRevision: 0, connect: true }),
+  ).rejects.toMatchObject({ code: "revision_conflict" });
+  expect(s.values.size).toBe(0);
 });
 
 test("unconfigured providers never perform discovery on navigation or start a turn", async () => {
@@ -189,6 +248,7 @@ test("unconfigured providers never perform discovery on navigation or start a tu
     dots: [],
     selected: "",
     revision: 0,
+    secretRevision: 1,
   });
   expect(await dots("catalog", {})).toEqual({ models: [] });
   await expect(dots("refresh", { expectedRevision: 0 })).rejects.toMatchObject({

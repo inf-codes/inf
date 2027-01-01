@@ -3,7 +3,7 @@
   "version": "1.4.0",
   "private": true,
   "scripts": {
-    "dev": "tauri dev --no-dev-server",
+    "dev": "tauri dev --no-dev-server --features plugin-reload",
     "build:plugins": "bun run --cwd ../.. build:plugins && bun ../../scripts/voice/build.ts debug",
     "build": "bun ../../scripts/voice/build.ts && tauri build --config src-tauri/tauri.voice.conf.json",
     "tauri": "tauri",

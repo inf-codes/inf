@@ -1,13 +1,14 @@
 {
   "id": "inf.dots",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "minAppVersion": "1.3.0",
+  "minCoreVersion": "1.4.0",
   "name": "Dots",
-  "description": "Message your personal Dots and read recent replies using an authorized Dots service.",
+  "description": "Connect your personal ChatGPT Dots, send messages and read recent replies. Experimental.",
   "author": "inf.codes",
   "category": "Agents",
   "icon": "ph:dots-three-circle",
-  "usage": "Set up inf-dots on the computer running Inf using credentials from your Dots service. In Settings → Dots, load your directory and choose a Dot. Send plain text from a private chat.",
+  "usage": "Open Settings → Dots on the host computer, choose Sign in with ChatGPT and confirm in your browser. Inf selects your first active Dot. You can change it before sending a message.",
   "readme": "README.md",
   "entries": { "server": "server.ts", "view": "ui.tsx", "style": "style.css" },
   "optional": true,
@@ -21,27 +22,18 @@
     "provider.run",
     "turns.read",
     "values.own",
-    "process.run:inf-dots/request"
+    "companion.request",
+    "companion.interactive",
+    "companion.store:dots/account",
+    "secrets.use:dots/account"
   ],
-  "binaries": {
-    "inf-dots": {
-      "source": "installed",
-      "autoDiscover": true,
-      "operations": {
-        "request": {
-          "mode": "stdio",
-          "args": ["request"],
-          "timeoutMs": 85000
-        }
-      }
-    }
-  },
   "http": {},
   "methods": [
     "provider.run",
     "provider.respond",
     "catalog",
     "status",
+    "authorize",
     "refresh",
     "configure",
     "history"
@@ -57,9 +49,24 @@
       "properties": {},
       "additionalProperties": false
     },
+    "authorize": {
+      "type": "object",
+      "properties": {
+        "action": { "type": "string", "maxLength": 12 },
+        "id": { "type": "string", "maxLength": 36 },
+        "expectedRevision": { "type": "integer", "minimum": 0 },
+        "secretRevision": { "type": "integer", "minimum": 0 }
+      },
+      "required": ["action", "expectedRevision", "secretRevision"],
+      "additionalProperties": false
+    },
     "refresh": {
       "type": "object",
-      "properties": { "expectedRevision": { "type": "integer", "minimum": 0 } },
+      "properties": {
+        "expectedRevision": { "type": "integer", "minimum": 0 },
+        "connect": { "type": "boolean" },
+        "secretRevision": { "type": "integer", "minimum": 0 }
+      },
       "required": ["expectedRevision"],
       "additionalProperties": false
     },
@@ -86,6 +93,7 @@
   "viewPermissions": [
     "rpc:inf.dots/status",
     "rpc:inf.dots/configure",
+    "rpc:inf.dots/authorize",
     "rpc:inf.dots/refresh",
     "rpc:inf.dots/history"
   ]

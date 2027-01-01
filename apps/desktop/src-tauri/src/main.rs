@@ -10,6 +10,8 @@ mod local_settings;
 mod macos;
 mod notifications;
 mod profiles;
+#[cfg(all(dev, debug_assertions, feature = "plugin-reload"))]
+mod reload;
 mod updates;
 
 // Compatibility with clients that predate node-scoped views.* RPCs.
@@ -73,7 +75,14 @@ fn main() {
     if profiles::separate_window() {
         context.config_mut().app.windows[0].create = false;
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(all(dev, debug_assertions, feature = "plugin-reload"))]
+    let builder = builder.append_invoke_initialization_script(
+        ";window.__INF_PLUGIN_RELOAD__ = receive => window.__TAURI__.core.invoke('watch_plugins', {
+            onUpdate: new window.__TAURI__.core.Channel(receive)
+        });",
+    );
+    builder
         .manage(updates::Pending::default())
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_notification::init())
@@ -88,6 +97,8 @@ fn main() {
             let core = Core::open(&profile, std::env::current_exe()?, &catalog)?;
             #[cfg(unix)]
             core.listen(&profile)?;
+            #[cfg(all(dev, debug_assertions, feature = "plugin-reload"))]
+            app.manage(reload::start(core.clone(), &catalog)?);
             app.manage(core);
             app.manage(profiles.clone());
             profiles.ready(app)?;
@@ -96,6 +107,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             call,
             view_catalog,
+            #[cfg(all(dev, debug_assertions, feature = "plugin-reload"))]
+            reload::watch_plugins,
             updates::desktop_update_info,
             updates::check_desktop_update,
             updates::install_desktop_update,

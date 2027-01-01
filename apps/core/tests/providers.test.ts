@@ -36,8 +36,7 @@ async function installation(
     await chmod(path, mode);
   };
   // Shadow every system location, even on a developer machine with these installed.
-  for (const name of ["agent", "agy", "gh", "inf-dots"])
-    await install(join(bin, name));
+  for (const name of ["agent", "agy", "gh"]) await install(join(bin, name));
   await install(join(bin, freehand));
   await symlink(join(bin, freehand), join(bin, "freehand"));
   if (claude === "workspace") {
@@ -181,7 +180,7 @@ discovery(
         path: manual,
       });
       before = byBinary(await core.call("binaries.list"));
-      for (const name of ["gh", "claude", "codex", "agy", "inf-dots"])
+      for (const name of ["gh", "claude", "codex", "agy", "freehand"])
         expect(before[name].configured).toBe(true);
     } finally {
       await core.stop();
@@ -189,11 +188,11 @@ discovery(
 
     // Reproduce the previous host's pins in this offline fixture. The custom
     // path has identical bytes, Codex changed on disk, agy previously had a
-    // smaller policy and the Dots pin is newer than the running host.
+    // smaller policy and the Freehand pin is newer than the running host.
     const db = new Database(join(profile, "core.sqlite"), { create: false });
     try {
       db.run(`UPDATE native_bindings SET version=CASE binary
-                WHEN 'gh' THEN '1.0.1' WHEN 'inf-dots' THEN '99.0.0' ELSE '0.0.1' END`);
+                WHEN 'gh' THEN '1.0.1' WHEN 'freehand' THEN '99.0.0' ELSE '0.0.1' END`);
       db.run(
         "UPDATE native_bindings SET operations=json_remove(operations,'$.limits') WHERE binary='agy'",
       );
@@ -212,7 +211,7 @@ discovery(
       expect(tools.gh.bindingRevision).toBeGreaterThan(
         before.gh.bindingRevision,
       );
-      for (const name of ["claude", "codex", "agy", "inf-dots"])
+      for (const name of ["claude", "codex", "agy", "freehand"])
         expect(tools[name]).toMatchObject({
           configured: false,
           path: before[name].path,

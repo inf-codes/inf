@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { chmod, realpath, stat } from "node:fs/promises";
+import { chmod, copyFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPlugin } from "../../../packages/plugin-sdk/build";
-import { catalog, newProfile, root, start } from "./harness";
+import { catalog, executable, newProfile, root, start } from "./harness";
 
 const native = test.skipIf(
   process.platform !== "darwin" && process.platform !== "linux",
@@ -27,6 +27,127 @@ async function packageCatalog(directory: string) {
   await Bun.write(file, JSON.stringify([...entries, { manifest, source }]));
   return { file, manifest };
 }
+
+native(
+  "packaged handlers get a host-supplied identity and a revision-checked binding only on authorized calls",
+  async () => {
+    const directory = await realpath(newProfile());
+    const binary = join(directory, "inf-core");
+    const worker = join(directory, "inf-voice");
+    const plugin = "demo.reader";
+    const other = "demo.caller";
+    const binding = { set: "demo", key: "key" };
+    const value = JSON.stringify({ token: crypto.randomUUID() });
+    await copyFile(executable, binary);
+    await Bun.write(
+      join(directory, "plugin.json"),
+      JSON.stringify({
+        id: plugin,
+        version: "1.0.0",
+        entries: { server: "server.ts" },
+        methods: ["read", "nested"],
+        permissions: ["companion.request", "secrets.use:demo/key"],
+      }),
+    );
+    await Bun.write(
+      join(directory, "server.ts"),
+      `
+      import {definePlugin, requestCompanion} from "@inf.codes/plugin-sdk/server";
+      export default definePlugin(ctx=>{
+        ctx.rpc.handle("read", requestCompanion);
+        ctx.rpc.handle("nested",params=>ctx.rpc.call({plugin:"demo.reader",method:"read",params}));
+      });
+    `,
+    );
+    const { file, manifest } = await packageCatalog(directory);
+    const entries = await Bun.file(file).json();
+    entries.push({
+      ...entries.at(-1),
+      manifest: {
+        ...manifest,
+        id: other,
+        permissions: ["rpc:demo.reader/read"],
+      },
+    });
+    await Bun.write(file, JSON.stringify(entries));
+    await Bun.write(
+      worker,
+      shebang +
+        `
+      const { plugin, method, turnId, input, secret } = await Bun.stdin.json();
+      if (process.argv[2] !== "plugin" || Bun.env.UNRELATED) process.exit(1);
+      if (input.echo) console.log(JSON.stringify({ value: secret.value }));
+      else if (input.invalid) console.log("{}\\n{}");
+      else console.log(JSON.stringify({ plugin, method, turnId, configured: !!secret?.value }));
+    `,
+    );
+    await chmod(worker, 0o700);
+    const core = start(
+      newProfile(),
+      file,
+      { HOME: directory, UNRELATED: "private" },
+      binary,
+    );
+    const read = (params: object) => core.plugin(plugin, "read", params);
+    const secret = { ...binding, revision: 1 };
+    try {
+      expect(
+        await read({
+          input: { plugin: other, method: "fake", turnId: "fake" },
+        }),
+      ).toEqual({
+        plugin,
+        method: "read",
+        turnId: null,
+        configured: false,
+      });
+      expect(
+        await read({ input: {}, secret: { ...binding, revision: 0 } }),
+      ).toMatchObject({ configured: false });
+      await core.call("secrets.set", {
+        ...binding,
+        expectedRevision: 0,
+        value,
+      });
+      expect(await read({ input: {}, secret })).toMatchObject({
+        configured: true,
+      });
+      const denied = { code: "permission_denied" };
+      for (const change of [
+        { plugin: other },
+        { path: worker },
+        { turnId: "fake" },
+        { input: [] },
+        { secret: { ...secret, key: "undeclared" } },
+        { secret: { ...secret, value } },
+      ])
+        await expect(read({ input: {}, ...change })).rejects.toMatchObject(
+          denied,
+        );
+      for (const method of ["read", "nested"]) {
+        await expect(
+          core.plugin(other, method, { input: {} }),
+        ).rejects.toMatchObject(denied);
+      }
+      for (const input of [{ echo: true }, { invalid: true }]) {
+        await expect(read({ input, secret })).rejects.toMatchObject({
+          code: "companion_response",
+          message: "Invalid companion response",
+        });
+      }
+      await core.call("secrets.remove", { ...binding, expectedRevision: 1 });
+      await expect(read({ input: {}, secret })).rejects.toMatchObject({
+        code: "revision_conflict",
+      });
+      await expect(
+        read({ input: {}, secret: { ...binding, revision: 2 } }),
+      ).rejects.toMatchObject({ code: "secret_missing" });
+    } finally {
+      await core.stop();
+    }
+  },
+  15000,
+);
 
 native(
   "bundled binaries require exact owner trust and never return injected credentials",

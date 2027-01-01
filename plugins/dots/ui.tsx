@@ -3,19 +3,13 @@ import { Button } from "@inf.codes/ui/components/button";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
-import {
-  defineView,
-  errorMessage,
-  useArea,
-  useCore,
-  useI18n,
-} from "@inf.codes/ui-runtime";
+import { defineView, useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useCallback, useId, useRef, useState } from "react";
+import { type Attempt, GatewayToken, SignInPanel } from "./credentials";
 import { type Entry, record, type Status } from "./protocol";
 
 const id = "inf.dots";
 const area = "settings.pages/v1";
-const secretsPage = "inf.operations/secrets";
 
 function History({ items, name }: { items: Entry[]; name: string }) {
   const { t: tr, locale } = useI18n("ui");
@@ -50,8 +44,11 @@ function History({ items, name }: { items: Entry[]; name: string }) {
 
 function Settings({ url }: { url: string | null }) {
   const { t: tr } = useI18n("ui");
-  const { state, query, plugin, selected, metadata } = useCore();
-  const pages = useArea(area);
+  const { state, query, plugin, selected, metadata, local } = useCore();
+  const panel = useRef<HTMLDivElement>(null);
+  const [editing, edit] = useState<number>();
+  const [attempt, signIn] = useState<Attempt>();
+  const [retry, offerRetry] = useState(false);
   const selectId = useId();
   const [data, receive] = useState<Status>();
   const [draft, choose] = useState<{ revision: number; id: string }>();
@@ -77,15 +74,19 @@ function Settings({ url }: { url: string | null }) {
     const info = state?.plugins.find((item) => item.id === id);
     if (info && state && next.revision !== data?.revision)
       metadata.invalidate(metadata.key(state.identity, info, "catalog"));
+    if (next.loaded) edit(undefined);
     receive(next);
     failed(false);
   }
   const refresh = useSettingsRefresh({
-    enabled: true,
+    enabled: !attempt,
     cursor: state?.cursor,
     read,
-    onData: update,
+    onData(next) {
+      if (!saving.current) update(next);
+    },
     onError() {
+      if (saving.current) return;
       failed(true);
       show(undefined);
     },
@@ -96,20 +97,80 @@ function Settings({ url }: { url: string | null }) {
   const dot = data?.dots.find((d) => d.id === choice && !d.paused);
   const showHistory =
     history && history.dot === choice && history.revision === data?.revision;
+  const firstConnection = !data?.loaded || !data.dots.some((d) => !d.paused);
+  const credentialsRequired = data && !data.token && !!url;
+  const localAccount = !url && selected === null;
+  const entering =
+    data &&
+    !data.loaded &&
+    (credentialsRequired || editing === data.secretRevision);
+
+  function begin(current: Status, action: Attempt["action"]) {
+    if (!localAccount || current.loaded) return;
+    fail("");
+    offerRetry(false);
+    signIn({action, expectedRevision:current.revision, secretRevision:current.secretRevision});
+  }
+
+  function finish(result: { connected: Status } | { error: unknown }) {
+    signIn(undefined);
+    if ("connected" in result) {
+      update(result.connected);
+      choose(undefined);
+    } else {
+      const code = record(result.error) ? result.error.code : undefined;
+      offerRetry(code !== "revision_conflict" && code !== "companion_missing");
+      fail(code === "dots_denied" ? tr("Use a personal ChatGPT account with access to Dots.")
+        : code === "dots_transport" ? tr("Could not load your Dots. Check your connection and try again.")
+        : code === "revision_conflict" ? tr("Settings changed on another device. Check them and try again.")
+        : code === "companion_missing" ? tr("Update Inf on the selected computer and try again.")
+        : tr("ChatGPT sign-in failed or expired. Try again or use a device code."));
+    }
+    refresh();
+  }
+
   async function act(
     method: "refresh" | "configure" | "history",
     model?: string,
+    credentials?: string,
   ) {
-    if (!data || saving.current) return;
+    if (
+      !data ||
+      saving.current ||
+      attempt ||
+      (credentials !== undefined && (selected !== null || !url))
+    )
+      return;
     saving.current = true;
     working(method);
     fail("");
+    offerRetry(false);
     show(undefined);
-    const params = {
-      expectedRevision: data.revision,
-      ...(model !== undefined && { model }),
-    };
+    let writing = credentials !== undefined;
     try {
+      // The host may have saved credentials while a paired device was waiting.
+      const current = entering && selected !== null ? await read() : data;
+      if (!panel.current?.isConnected) return;
+      if (current !== data && current.loaded) {
+        update(current);
+        return;
+      }
+      const params = {
+        expectedRevision: current.revision,
+        ...(model !== undefined && { model }),
+      };
+      let secretRevision = current.secretRevision;
+      if (credentials !== undefined) {
+        const saved = await local<{ revision: number }>("secrets.set", {
+          set: "dots",
+          key: "token",
+          expectedRevision: secretRevision,
+          value: credentials,
+        });
+        if (!panel.current?.isConnected) return;
+        writing = false;
+        secretRevision = saved.revision;
+      }
       if (method === "history" && model) {
         const items = await query<Entry[]>("plugin.call", {
           plugin: id,
@@ -118,11 +179,44 @@ function Settings({ url }: { url: string | null }) {
         });
         show({ revision: data.revision, dot: model, items });
       } else {
-        update(await plugin<Status>(id, method, params));
+        const next = await plugin<Status>(
+          id,
+          method,
+          method === "refresh"
+            ? { ...params, secretRevision, connect: firstConnection }
+            : params,
+        );
+        if (!panel.current?.isConnected) return;
+        update(next);
+        if (next.needsAccount && localAccount) begin(next, "browser");
+        else edit(next.needsAccount ? next.secretRevision : undefined);
         choose(undefined);
       }
     } catch (e) {
-      fail(errorMessage(e));
+      const code = record(e) ? e.code : undefined;
+      if (code === "revision_conflict") {
+        fail(
+          tr("Settings changed on another device. Check them and try again."),
+        );
+      } else if (writing) {
+        fail(tr("Could not save credentials on this computer. Try again."));
+      } else if (code === "dots_build") {
+        fail(tr("Update Inf on the selected computer and try again."));
+      } else if (code === "dots_access" || code === "dots_token") {
+        if (localAccount) {
+          offerRetry(true);
+          fail(tr("Sign in again with a personal ChatGPT account that has access to Dots."));
+        } else {
+          fail(url ? tr("Check your account details and reconnect.") : tr("Sign in to ChatGPT in Settings → Dots on the host computer."));
+          if (!credentials) edit(data.secretRevision);
+        }
+      } else {
+        fail(
+          tr(
+            "Could not reach Dots. Check the service and your connection, then try again.",
+          ),
+        );
+      }
     } finally {
       working("");
       saving.current = false;
@@ -130,26 +224,18 @@ function Settings({ url }: { url: string | null }) {
     }
   }
   return (
-    <div className="@container/dots grid min-w-0 gap-5">
+    <div ref={panel} className="@container/dots grid min-w-0 gap-5">
       <section className="grid min-w-0 gap-2">
-        <h3 className="ui-heading">
-          {url ? tr("Gateway") : tr("Connect Dots")} {tr("on")}{" "}
-          <bdi className="wrap-anywhere">{selected ?? tr("this computer")}</bdi>
-        </h3>
-        {url ? (
-          <p className="ui-hint wrap-anywhere">{url}</p>
-        ) : (
-          <p className="ui-hint">
-            {tr(
-              "Use a personal account from a compatible Dots service. You need its service URL, account ID, user ID and access token.",
-            )}
-          </p>
-        )}
-        <p className="ui-hint">
-          {tr(
-            "Your messages go to a personal Dot in its existing room. A Dot can act on your requests.",
+        <h3 className="ui-heading wrap-anywhere">
+          {url ? tr("Gateway") : tr("Personal account")}
+          {selected !== null && (
+            <>
+              {" "}
+              · <bdi>{selected}</bdi>
+            </>
           )}
-        </p>
+        </h3>
+        {url && <p className="ui-hint wrap-anywhere">{url}</p>}
         {loadError ? (
           <div
             role="alert"
@@ -165,95 +251,107 @@ function Settings({ url }: { url: string | null }) {
             {tr("Checking settings…")}
           </p>
         ) : (
-          <div className="ui-group">
-            {url ? (
-              <div className="ui-row">
-                <div className="min-w-0 flex-1">
-                  <p className="text-sm font-medium">
-                    {data.token
-                      ? tr("Gateway token saved")
-                      : tr("Gateway token required")}
-                  </p>
-                  <p className="ui-hint">
-                    {tr("Use set")} <code>dots</code> {tr("and key")}{" "}
-                    <code>token</code>{" "}
-                    {tr(
-                      "in Settings → Secrets on the host computer. Use a separate gateway token, never a ChatGPT login.",
-                    )}
-                  </p>
-                </div>
-                {!selected && pages.canOpen(secretsPage) && (
-                  <Button
-                    className="min-h-11 sm:min-h-9"
-                    variant="outline"
-                    disabled={!!busy}
-                    onClick={() => pages.open(secretsPage)}
-                  >
-                    {tr("Open Secrets")}
-                  </Button>
-                )}
-              </div>
-            ) : (
-              <details
-                className="px-4 py-3 text-sm wrap-anywhere"
-                open={!data.loaded}
-              >
-                <summary className="cursor-pointer font-medium">
-                  {tr("Set up inf-dots on the computer")}
-                </summary>
-                <ol className="mt-3 grid list-decimal gap-3 pl-5 text-muted-foreground">
-                  <li>
-                    {tr("From the Inf repository, run")}
-                    <code className="mt-1 block select-text rounded bg-background p-2 text-xs text-foreground">
-                      mkdir -p ~/.local/bin ~/.config/inf &amp;&amp; bun build
-                      --compile --no-compile-autoload-dotenv
-                      --no-compile-autoload-bunfig plugins/dots/gateway/cli.ts
-                      --outfile ~/.local/bin/inf-dots
-                    </code>
-                  </li>
-                  <li>
-                    {tr("Save the four values from your service in")}{" "}
-                    <code>~/.config/inf/dots.json</code>{" "}
-                    {tr("with permissions")} <code>0600</code>.
-                    <code className="mt-1 block select-text rounded bg-background p-2 text-xs text-foreground">
-                      {
-                        '{"base":"https://your-service.example/","account":"…","user":"…","access":"…"}'
+          <div className="ui-group" aria-busy={!!busy}>
+            {attempt && localAccount ? (
+              <SignInPanel key={attempt.action} attempt={attempt} finish={finish}
+                cancel={() => signIn(undefined)} useDevice={() => begin(data, "device")} />
+            ) : entering && selected === null && url ? (
+              <GatewayToken
+                key={data.secretRevision}
+                busy={!!busy}
+                connect={(value) => act("refresh", undefined, value)}
+                cancel={
+                  credentialsRequired
+                    ? undefined
+                    : () => {
+                        edit(undefined);
+                        fail("");
                       }
-                    </code>
-                  </li>
-                  <li>
-                    {tr("Restart Inf on that computer, then select")}{" "}
-                    <b>{tr("Load Dots")}</b>
-                    {tr(". Keep credentials on the computer.")}
-                  </li>
-                </ol>
-              </details>
-            )}
-            {(!url || data.token) && (
+                }
+              />
+            ) : entering ? (
               <div className="ui-row">
-                <p className="min-w-0 flex-1 text-sm" role="status">
-                  {data.loaded
-                    ? data.dots.length === 0
-                      ? tr("No personal Dots with rooms found.")
-                      : data.dots.every((item) => item.paused)
-                        ? tr("All your Dots are paused.")
-                        : data.selected
-                          ? tr("Connected")
-                          : tr("Choose a default Dot.")
-                    : tr("Load your personal Dots to connect.")}
+                <p className="min-w-0 flex-[1_1_12rem] text-sm" role="status">
+                  {url ? tr("Enter the gateway token in Settings → Dots on the host computer.")
+                       : tr("Sign in to ChatGPT in Settings → Dots on the host computer.")}
                 </p>
                 <Button
                   className="min-h-11 sm:min-h-9"
-                  variant={data.loaded ? "outline" : "default"}
+                  variant="outline"
                   disabled={!!busy}
                   onClick={() => act("refresh")}
                 >
-                  {busy === "refresh"
-                    ? tr("Loading…")
-                    : data.loaded
-                      ? tr("Refresh directory")
-                      : tr("Load Dots")}
+                  {busy ? tr("Connecting…") : tr("Connect Dots")}
                 </Button>
+              </div>
+            ) : (
+              <div className="ui-row">
+                <div className="grid min-w-0 flex-[1_1_12rem] gap-1">
+                  <p className="text-sm font-medium" role="status">
+                    {data.loaded
+                      ? data.dots.length === 0
+                        ? tr("No personal Dots with rooms found.")
+                        : data.dots.every((item) => item.paused)
+                          ? tr("All your Dots are paused.")
+                          : data.selected
+                            ? tr("Connected")
+                            : tr("Choose a default Dot.")
+                      : tr("Inf will select your first active Dot.")}
+                  </p>
+                  <p className="ui-hint">
+                    {data.loaded
+                      ? firstConnection
+                        ? url ? tr("Create or resume a Dot in your service, then refresh the directory.")
+                        : tr("Create or resume a Dot at chatgpt.com/dots, then refresh the directory.")
+                        : tr(
+                            "Your messages go to a personal Dot in its existing room. A Dot can act on your requests.",
+                          )
+                      : localAccount && (!data.token || retry)
+                        ? tr("Confirm in your browser. Connecting sends no messages.")
+                        : tr(
+                          "Connecting sends no messages. You can change the default before you chat.",
+                        )}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  {!data.loaded && url &&
+                    (data.token || data.revision > 0 || !!error) &&
+                    selected === null && (
+                      <Button
+                        className="min-h-11 sm:min-h-9"
+                        variant="ghost"
+                        disabled={!!busy}
+                        onClick={() => {
+                          edit(data.secretRevision);
+                          fail("");
+                        }}
+                      >
+                        {tr("Edit credentials")}
+                      </Button>
+                    )}
+                  {!data.loaded && localAccount && (data.token || retry) && (
+                    <Button className="min-h-11 sm:min-h-9" variant="ghost" disabled={!!busy}
+                      onClick={() => begin(data, retry ? "device" : "browser")}>
+                      {retry ? tr("Use a device code") : tr("Switch account")}
+                    </Button>
+                  )}
+                  <Button
+                    className="min-h-11 sm:min-h-9"
+                    variant={data.loaded ? "outline" : "default"}
+                    disabled={!!busy}
+                    onClick={() => localAccount && retry && !data.loaded ? begin(data, "browser") : act("refresh")}
+                  >
+                    {busy === "refresh"
+                      ? data.loaded
+                        ? tr("Loading…")
+                        : tr("Connecting…")
+                      : data.loaded
+                        ? tr("Refresh directory")
+                        : localAccount && (!data.token || retry)
+                        ? tr("Sign in with ChatGPT")
+                        : tr("Connect Dots")}
+                  </Button>
+                </div>
               </div>
             )}
           </div>
@@ -266,7 +364,7 @@ function Settings({ url }: { url: string | null }) {
       )}
       {!loadError && data?.loaded && (
         <section className="grid min-w-0 gap-3">
-          {!!data.dots.length && (
+          {!firstConnection && (
             <>
               <Label htmlFor={selectId}>{tr("Default Dot")}</Label>
               <div className="grid min-w-0 gap-2 @min-[26rem]/dots:grid-cols-[minmax(0,1fr)_auto]">
@@ -278,7 +376,9 @@ function Settings({ url }: { url: string | null }) {
                   disabled={!!busy}
                   items={data.dots.map((d) => ({
                     value: d.id,
-                    label: d.name + (d.paused ? " (paused)" : ""),
+                    label: d.paused
+                      ? tr("{name} (paused)", { name: d.name })
+                      : d.name,
                     disabled: d.paused,
                   }))}
                   onValueChange={(value) => {
@@ -365,7 +465,7 @@ export default defineView((ui) => {
     id: "settings",
     render: function Page({ active }) {
       const { t: tr } = useI18n("ui");
-      const { state, error } = useCore();
+      const { state, error, selected } = useCore();
       if (!active) return null;
       const item = state?.plugins.find((p) => p.id === id);
       if (!state || error || !item || item.enabled === false)
@@ -380,7 +480,7 @@ export default defineView((ui) => {
       return (
         <Settings
           url={endpoint}
-          key={state.identity.nodeId + (endpoint ?? "local")}
+          key={JSON.stringify([state.identity.nodeId, selected, endpoint])}
         />
       );
     },

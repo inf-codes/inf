@@ -1,4 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
+import { validGatewayToken } from "../account.ts";
 import { isOperation } from "../protocol.ts";
 import { type Account, Changed, Denied, dots, type Transport } from "./dots.ts";
 
@@ -6,10 +7,7 @@ export function gateway(
   config: Account & { token: string },
   transport: Transport,
 ) {
-  if (
-    !/^[A-Za-z0-9._~-]{32,256}$/.test(config.token) ||
-    config.access === config.token
-  )
+  if (!validGatewayToken(config.token) || config.access === config.token)
     throw Error("Supply a separate gateway token.");
   const expected = Buffer.from(`Bearer ${config.token}`);
   const run = dots(config, transport);

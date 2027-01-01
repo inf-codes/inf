@@ -341,6 +341,39 @@ async function call<T>(method: string, params: object): Promise<T> {
   return reply.value;
 }
 
+/** Input to a TypeScript handler compiled into the application helper. */
+export type CompanionFrame = {
+  plugin: string;
+  method: string;
+  turnId: string | null;
+  interactive: boolean;
+  input: unknown;
+  secret: { set: string; key: string; value: string | null } | null;
+};
+
+type CompanionRequest = {
+  input: Input;
+  secret?: { set: string; key: string; revision: number };
+};
+type CompanionResult<T> = T & { secretRevision?: number };
+
+/** Call this plugin's preinstalled companion. Only Core and the companion
+ * receive the value of the optional revision-pinned vault binding. */
+export function requestCompanion<T>(request: CompanionRequest) {
+  return call<CompanionResult<T>>("companion.request", request);
+}
+
+/** Local, user-initiated interaction. Only the same plugin method can resume it. */
+export function startCompanion<T>(request: CompanionRequest) {
+  return call<{ id:string; prompt:T }>("companion.start", request);
+}
+export function pollCompanion<T>(id: string) {
+  return call<{pending:true} | {pending:false; value:CompanionResult<T>}>("companion.poll", { id });
+}
+export function cancelCompanion(id: string) {
+  return call<void>("companion.cancel", { id });
+}
+
 function providerRequest(input: Input): ProviderRequest {
   return {
     turnId: text(input, "turnId"),

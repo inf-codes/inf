@@ -129,6 +129,7 @@ The [public types](src/server.ts) describe the method inputs and outputs. A meth
 | `git.read`                           | `git.branch`, `git.origin`, `git.history`, `git.status` and `git.diff`            |
 | `http.request:updates`               | Use the declared HTTPS endpoint named `updates`                                   |
 | `http.direct`                        | Allow named HTTPS requests in a direct client RPC                                 |
+| `companion.request`                  | Call the plugin's packaged TypeScript handler from a direct RPC or provider turn  |
 | `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                                     |
 | `process.run:agent/session`          | `process.spawn` or `process.run` for one native operation                         |
 
@@ -237,6 +238,27 @@ Declare an exact destination in `http` and grant `http.request:<name>`. Each dec
 Each invocation can make up to eight requests within its deadline. Each request has a ten-second timeout, extended to 90 seconds for providers. Jobs share a 30-second I/O budget. Request and response limits are 64 KiB and 512 KiB respectively.
 
 Core drops response headers, suppresses transport errors containing URLs and rejects JSON that echoes a bound token literally or through JSON escaping. A service can transform and return data, so only bind credentials to a trusted service. The optional [Telegram](../../examples/telegram-bot/README.md) and [Discord](../../examples/discord-bot/README.md) examples show sender filtering and durable polling cursors.
+
+## Packaged TypeScript handlers
+
+Core 1.4.0 supports one-shot calls to trusted TypeScript code packaged with the host. Use this for a protocol that the fixed HTTPS and CLI APIs cannot express. Declare `companion.request` in the server manifest. Register the handler in the [application helper](../../scripts/voice/companions.ts) under the plugin's manifest ID and build the host. Every plugin uses the same SDK call and permission checks. Installing a plugin, including a signed update, cannot add executable code to the helper.
+
+```ts
+import { requestCompanion } from "@inf.codes/plugin-sdk/server";
+
+const binding = { set: "example", key: "account" };
+const { revision } = await ctx.secrets.status(binding);
+const result = await requestCompanion<{ items: string[] }>({
+  input: { op: "list" },
+  secret: { ...binding, revision },
+});
+```
+
+Core supplies the authenticated `plugin`, `method` and `turnId` to the handler along with the input object. Only direct client RPCs and live provider turns can invoke it. Validate the method, operation and any turn ID in the handler. Keep service paths, protocol checks and authentication inside the plugin. Return a single JSON object and suppress private values in both results and errors.
+
+The optional binding requires the exact `secrets.use:example/account` permission. Core verifies the revision and passes `{ set, key, value }` over stdin. An unused binding at revision zero has a null value. A removed binding or a stale revision fails. When the request omits the binding, the handler receives `secret: null`. The plugin worker only sees the result. Core rejects literal echoes of a bound value. The handler is responsible for filtering individual fields of a structured credential.
+
+Each invocation allows up to eight exchanges using the remaining resource deadline, capped at 90 seconds per exchange. A request including the binding must fit in 96 KiB and the response in 512 KiB. Core chooses the adjacent application executable and the entry point. The caller cannot supply a path, command, environment or handler ID. The executable retains its distribution name `inf-voice` and runs plugin calls separately from transcription.
 
 ## Native operations and secrets
 

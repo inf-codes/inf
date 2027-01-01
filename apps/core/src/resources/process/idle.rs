@@ -38,34 +38,45 @@ impl Idle {
 }
 
 #[derive(Default)]
-pub(crate) struct IdleProcesses(Mutex<VecDeque<Idle>>);
+pub(crate) struct IdleProcesses {
+    streams: Mutex<VecDeque<Idle>>,
+    pub(super) interactions: super::companion::Interactions,
+}
 
 impl IdleProcesses {
     pub(crate) fn reap(&self) {
         let now = Instant::now();
-        self.0.lock().unwrap().retain_mut(|item| item.alive(now));
+        self.interactions.reap(now);
+        self.streams
+            .lock()
+            .unwrap()
+            .retain_mut(|item| item.alive(now));
     }
 
     pub(crate) fn discard_plugin(&self, plugin: &str) {
-        self.0
+        self.interactions.discard(plugin);
+        self.streams
             .lock()
             .unwrap()
             .retain(|item| item.scope.plugin != plugin);
     }
 
     pub(crate) fn discard_chat(&self, chat: &str) {
-        self.0
+        self.streams
             .lock()
             .unwrap()
             .retain(|item| item.scope.chat != chat);
     }
 
     pub(crate) fn discard_turn(&self, turn: &str) {
-        self.0.lock().unwrap().retain(|item| item.turn != turn);
+        self.streams
+            .lock()
+            .unwrap()
+            .retain(|item| item.turn != turn);
     }
 
     pub(super) fn take(&self, scope: &Scope, previous: Option<&str>) -> Option<Running> {
-        let mut idle = self.0.lock().unwrap();
+        let mut idle = self.streams.lock().unwrap();
         let index = idle.iter().position(|item| item.scope.chat == scope.chat)?;
         let mut item = idle.remove(index)?;
         drop(idle);
@@ -88,7 +99,7 @@ impl IdleProcesses {
         // time has no separate cutoff and never extends an approved deadline.
         process.cancellation = None;
         process.images = None;
-        let mut idle = self.0.lock().unwrap();
+        let mut idle = self.streams.lock().unwrap();
         idle.retain(|item| item.scope.chat != scope.chat);
         if idle.len() == MAX_IDLE {
             idle.pop_front();

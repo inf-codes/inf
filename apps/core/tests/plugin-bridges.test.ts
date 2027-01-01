@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { localCall } from "../../../plugins/mcp/stdio";
-import { start } from "./harness";
+import { newProfile, start } from "./harness";
 
 test.skipIf(process.platform === "win32")(
   "MCP uses the live profile socket and respects changes to write access",
@@ -97,7 +97,10 @@ test("notification check-ins skip writes without destinations and throttle uncha
 });
 
 test("GitHub and Dots require credentials before requesting data", async () => {
-  const core = start();
+  const core = start(undefined, undefined, {
+    ...process.env,
+    HOME: newProfile(),
+  });
   try {
     expect(await core.plugin("inf.github", "status")).toMatchObject({
       configured: false,
@@ -116,9 +119,12 @@ test("GitHub and Dots require credentials before requesting data", async () => {
       loaded: false,
     });
     expect(await core.plugin("inf.dots", "catalog")).toEqual({ models: [] });
-    await expect(
-      core.plugin("inf.dots", "refresh", { expectedRevision: 0 }),
-    ).rejects.toMatchObject({ code: "dots_cli" });
+    expect(
+      await core.plugin("inf.dots", "refresh", {
+        expectedRevision: 0,
+        connect: true,
+      }),
+    ).toMatchObject({ loaded: false, needsAccount: true });
   } finally {
     await core.stop();
   }

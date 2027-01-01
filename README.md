@@ -357,8 +357,8 @@ To pair again after revocation, open **Devices → Connect computer** on the pho
 - Use [Memory](plugins/memory/README.md) to keep project and personal notes across chats.
   [Ask User Question](plugins/ask-user-question/README.md) adds forms for agents without native questions.
   [Inline Vis](plugins/inline-vis/README.md) displays static HTML and Markdown previews.
-- Connect a local [MCP client](plugins/mcp/README.md) to a running profile or configure
-  [Dots](plugins/dots/README.md) with an operator-provided gateway.
+- Connect a local [MCP client](plugins/mcp/README.md) to a running profile or
+  connect your [Dots](plugins/dots/README.md) account in **Settings → Dots**.
 - Set a [Concurrency Limit](plugins/concurrency-limit/README.md) for each computer.
   To pair devices on the same private network, enable [Local Network](plugins/local-network/README.md).
 - Open **Settings → [Slot Inspector](plugins/slot-overlay/README.md)** to find extension points,

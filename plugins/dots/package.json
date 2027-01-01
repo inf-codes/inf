@@ -1,6 +1,6 @@
 {
   "name": "@inf.codes/plugin-dots",
-  "version": "1.0.2",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -9,11 +9,12 @@
     "test": "bun test ./tests"
   },
   "dependencies": {
-    "@inf.codes/plugin-sdk": "workspace:*",
+    "@earendil-works/pi-ai": "1.12.0",
     "@iconify-icons/ph": "2.0.0",
+    "@inf.codes/plugin-sdk": "workspace:*",
+    "@inf.codes/ui": "workspace:*",
     "@inf.codes/ui-runtime": "workspace:*",
-    "react": "catalog:",
-    "@inf.codes/ui": "workspace:*"
+    "react": "catalog:"
   },
   "devDependencies": {
     "@inf.codes/tsconfig": "workspace:*",

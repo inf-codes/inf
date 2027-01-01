@@ -20,6 +20,7 @@ use std::{
 const MAX_LINE: usize = 4 * 1024 * 1024;
 const MAX_STREAM: usize = 16 * 1024 * 1024;
 
+mod companion;
 mod discovery;
 mod idle;
 mod images;
@@ -627,32 +628,50 @@ impl Session<'_> {
             let value = self.resources.secret(binding)?;
             command.env(env, value.as_str());
         }
+        let running = self.start_process(
+            command,
+            op.timeout(),
+            scope.map(|(scope, _)| scope),
+            request.capture_images,
+            stdio,
+        )?;
+        Ok((running, cwd))
+    }
+
+    fn start_process(
+        &self,
+        mut command: Command,
+        timeout: Duration,
+        scope: Option<idle::Scope>,
+        capture_images: bool,
+        stdio: bool,
+    ) -> Result<Running> {
         #[cfg(unix)]
         {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
-        let deadline = ProcessDeadline::new(Instant::now(), self.deadline, op.timeout());
+        let deadline = ProcessDeadline::new(Instant::now(), self.deadline, timeout);
         ensure_active(self.core, self.turn_id, deadline)?;
         let child = command
             .spawn()
             .map_err(|_| Error::new("process_start", "Unable to start approved program"))?;
         let running = Running {
             id: id(),
-            scope: scope.map(|(scope, _)| scope),
+            scope,
             keep_alive: None,
             child,
             deadline,
             buffer: Vec::new(),
             output: StreamBudget::new(
-                if request.capture_images {
+                if capture_images {
                     images::MAX_STREAM
                 } else {
                     MAX_STREAM
                 },
                 stdio && self.turn_id.is_some() && deadline.limit > inf_plugin_host::STREAM_WINDOW,
             ),
-            images: request.capture_images.then(images::Images::default),
+            images: capture_images.then(images::Images::default),
             cancellation: None,
         };
         #[cfg(unix)]
@@ -664,7 +683,7 @@ impl Session<'_> {
                 nonblocking(output)?
             }
         }
-        Ok((running, cwd))
+        Ok(running)
     }
 
     pub(super) fn process_call(&mut self, method: &str, params: Value) -> Result<Value> {
@@ -921,7 +940,15 @@ impl Running {
     }
 
     fn write(&mut self, core: &Core, turn: Option<&str>, message: Value) -> Result<Value> {
-        let mut bytes = serde_json::to_vec(&message)?;
+        self.write_frame(core, turn, &mut serde_json::to_vec(&message)?)
+    }
+
+    fn write_frame(
+        &mut self,
+        core: &Core,
+        turn: Option<&str>,
+        bytes: &mut Vec<u8>,
+    ) -> Result<Value> {
         if bytes.len() > MAX_LINE {
             return Err(Error::invalid("Process message too large"));
         }
@@ -1019,23 +1046,32 @@ impl Running {
         }
     }
 
-    fn finish(&mut self, core: &Core, turn: Option<&str>) -> Result<Value> {
+    fn collect_output(
+        &mut self,
+        core: &Core,
+        turn: Option<&str>,
+        limit: usize,
+    ) -> Result<std::process::ExitStatus> {
         loop {
             ensure_active(core, turn, self.deadline)?;
             if !self.pump()? {
                 break;
             }
-            if self.buffer.len() > MAX_LINE {
+            if self.buffer.len() > limit {
                 return Err(invalid_output());
             }
         }
-        let status = loop {
+        loop {
             ensure_active(core, turn, self.deadline)?;
             if let Some(status) = self.child.try_wait()? {
-                break status;
+                return Ok(status);
             }
             thread::sleep(Duration::from_millis(10));
-        };
+        }
+    }
+
+    fn finish(&mut self, core: &Core, turn: Option<&str>) -> Result<Value> {
+        let status = self.collect_output(core, turn, MAX_LINE)?;
         let stdout = if self.child.stdout.is_some() {
             Some(std::str::from_utf8(&self.buffer).map_err(|_| invalid_output())?)
         } else {

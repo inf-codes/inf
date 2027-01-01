@@ -258,11 +258,15 @@ export class Registry {
     this.#publish(id, views);
   }
   #publish(id: string, views: Contributions, remove = false) {
+    const affected = new Set(views.keys());
+    const previous = this.#installed.get(id);
+    if (previous && previous !== views)
+      for (const name of previous.keys()) affected.add(name);
     if (remove) {
       this.#installed.delete(id);
       this.#disabled.delete(id);
     } else this.#installed.set(id, views);
-    for (const name of views.keys()) {
+    for (const name of affected) {
       const current: Contribution[] = [];
       for (const [owner, contributions] of this.#installed) {
         const view = contributions.get(name);
@@ -270,7 +274,7 @@ export class Registry {
       }
       this.#slots.set(name, current);
     }
-    if (views.has(navigationSlot)) {
+    if (affected.has(navigationSlot)) {
       const definitions = this.get(navigationSlot).flatMap(
         (entry) => entry.navigation ?? [],
       );
@@ -295,13 +299,18 @@ export class Registry {
     };
   };
 
-  replace = (id: string, setup: View): (() => void) => {
+  replace = (
+    id: string,
+    setup: View,
+    mode: "release" | "development" = "release",
+  ): (() => void) => {
     const previous = this.#installed.get(id);
     if (!previous) throw Error(`Unknown UI plugin: ${id}`);
     const next = this.#stage(id, setup);
     if (
-      next.size !== previous.size ||
-      [...next.keys()].some((slot) => !previous.has(slot))
+      mode === "release" &&
+      (next.size !== previous.size ||
+        [...next.keys()].some((slot) => !previous.has(slot)))
     ) {
       throw Error(`Replacement must contribute the same slots: ${id}`);
     }

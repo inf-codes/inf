@@ -18,6 +18,34 @@ mod process;
 mod vault;
 pub(crate) use http::{Endpoints, validate_http};
 
+// The signed Bun helper retains its original distribution filename. Paths
+// and subcommands never come from the plugin or the active workspace.
+pub(crate) fn bundled_helper() -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let path = exe
+        .parent()?
+        .join(format!("inf-voice{}", std::env::consts::EXE_SUFFIX));
+    let file = path.symlink_metadata().ok()?;
+    if !file.is_file() {
+        return None;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let owner = exe.metadata().ok()?.uid();
+        let directory = path.parent()?.metadata().ok()?;
+        if file.mode() & 0o111 == 0
+            || file.mode() & 0o6000 != 0
+            || [file, directory].iter().any(|entry| {
+                (entry.uid() != owner && entry.uid() != 0) || entry.mode() & 0o022 != 0
+            })
+        {
+            return None;
+        }
+    }
+    Some(path)
+}
+
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
 const MAX_OPERATION_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
@@ -118,6 +146,7 @@ pub(crate) fn valid_permission(s: &str) -> bool {
         return name(endpoint);
     }
     s.strip_prefix("process.run:")
+        .or_else(|| s.strip_prefix("companion.store:"))
         .or_else(|| s.strip_prefix("secrets.use:"))
         .and_then(|v| v.split_once('/'))
         .is_some_and(|(a, b)| name(a) && name(b))
@@ -213,6 +242,7 @@ pub(crate) struct Session<'a> {
     activation: &'a str,
     deadline: Instant,
     http_requests: u8,
+    companion_requests: u8,
     process: Option<process::Running>,
 }
 
@@ -255,6 +285,7 @@ impl Resources {
             activation: activation.unwrap_or_default(),
             deadline: Instant::now() + duration,
             http_requests: 0,
+            companion_requests: 0,
             process: None,
         }
     }

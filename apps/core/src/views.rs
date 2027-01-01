@@ -41,6 +41,8 @@ pub(crate) struct Views {
     profile: PathBuf,
     bases: BTreeMap<String, Value>,
     reserved: BTreeSet<String>,
+    #[cfg(all(debug_assertions, feature = "plugin-reload"))]
+    startup: BTreeMap<String, Value>,
     distribution: std::sync::Mutex<distribution::Watch>,
 }
 
@@ -133,6 +135,8 @@ impl Views {
             profile: profile.to_owned(),
             bases: BTreeMap::new(),
             reserved: BTreeSet::new(),
+            #[cfg(all(debug_assertions, feature = "plugin-reload"))]
+            startup: BTreeMap::new(),
             distribution: Default::default(),
         })
     }
@@ -141,6 +145,11 @@ impl Views {
     // upgraded plugin database may be newer than the bundled migrations.
     pub(crate) fn register_server(&mut self, id: &str, data: Value) -> Result<bool> {
         self.reserved.insert(id.into());
+        // Pin the original grants even if a concurrent build rewrites plugins.json.
+        #[cfg(all(debug_assertions, feature = "plugin-reload"))]
+        self.startup
+            .entry(id.into())
+            .or_insert_with(|| json!({"manifest": data["manifest"]}));
         let Some(base) = self.bundled.get_mut(id).filter(|base| base.unified) else {
             return Ok(false);
         };
@@ -830,6 +839,8 @@ fn recovery_required() -> Error {
 mod distribution;
 mod isolated;
 pub(crate) mod official;
+#[cfg(all(debug_assertions, feature = "plugin-reload"))]
+mod reload;
 mod unified;
 
 #[cfg(test)]

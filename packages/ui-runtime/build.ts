@@ -1,12 +1,12 @@
-import { realpathSync, statSync } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { realpathSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { buildServer, readPlugin } from "../plugin-sdk/build";
+import { buildView, viewCode } from "./bundle";
 import policy from "./distribution.json";
-import { localizedView } from "./isolated-pack";
 import { setVersion, type Versions, writeOfficial } from "./official";
 import { pluginMedia } from "./plugin-media";
 import { pack, publisher } from "./publisher";
-import { componentNames, sharedStyles, stylesheet } from "./tailwind";
+import { sharedStyles } from "./tailwind";
 
 const base = import.meta.dir;
 const [operation, arg, path, extra] = Bun.argv.slice(2);
@@ -70,134 +70,7 @@ async function workerSource(entry: string) {
   return JSON.stringify(await outputs[0].text());
 }
 
-// Folder builds should never pull local files outside this plugin into the
-// signed UI. Check resolved files, including re-exports, CSS URLs and symlinks.
-// Bun workspaces can hoist installed dependencies into a parent node_modules.
-function desktopImports(dir: string, entry: string): Bun.BunPlugin {
-  const roots = [dir + sep];
-  for (
-    let parent = dirname(dir);
-    parent !== dirname(parent);
-    parent = dirname(parent)
-  )
-    roots.push(join(parent, "node_modules") + sep);
-  return {
-    name: "desktop-plugin-files",
-    setup(build) {
-      build.onLoad({ filter: /.*/, namespace: "file" }, ({ path }) => {
-        if (path === entry) return; // generated in-memory registration module
-        const file = realpathSync(path);
-        if (
-          !roots.some((root) => file.startsWith(root)) ||
-          !statSync(file).isFile()
-        )
-          throw Error(
-            "UI import outside plugin directory or installed dependencies",
-          );
-      });
-    },
-  };
-}
-
-async function bundle(
-  name: string,
-  dir: string,
-  source?: string,
-  style?: string,
-  legacy = false,
-) {
-  const bridge = join(base, "__inf.runtime.ts");
-  const entry = join(dir, source ? "__inf.entry.ts" : "main.tsx");
-  const { outputs } = await Bun.build({
-    ...(desktop && {
-      env: "disable" as const,
-      tsconfigRaw: { compilerOptions: {} },
-    }),
-    target: "browser",
-    format: "iife",
-    minify: true,
-    loader: { ".ttf": "dataurl" },
-    entrypoints: [entry],
-    files:
-      source && style
-        ? {
-            [entry]: source,
-            ...(legacy && {
-              [bridge]: `
-                import { officialRuntime } from "./src/official-language";
-                module.exports = officialRuntime(window.__INF_UI__.modules["@inf.codes/ui-runtime"], ${JSON.stringify(name)});
-              `,
-            }),
-            [join(dir, style)]: await stylesheet(dir, style, name),
-          }
-        : {},
-    outdir: requested || official ? undefined : out,
-    naming: { entry: `${name}.[ext]`, asset: `${name}-[name]-[hash].[ext]` },
-    define: {
-      "process.env.NODE_ENV": JSON.stringify("production"),
-      "globalThis.__INF_PLUGIN_MEDIA__": media,
-      ...(!source && {
-        __INF_ISOLATED_ICONS__: JSON.stringify(assets.glyphs),
-        __INF_DOCUMENT_SOURCE__: JSON.stringify(
-          (
-            await Bun.file(join(base, "src/isolated/document.js")).text()
-          ).replaceAll("\r\n", "\n"),
-        ),
-        // The IIFE must parse even though the default ESM worker URL
-        // is never used by our offline MonacoEnvironment.
-        "import.meta.url": "document.baseURI",
-        __INF_EDITOR_WORKER__: await workerSource(
-          Bun.resolveSync(
-            "monaco-editor/editor/editor.worker",
-            join(base, "../ui"),
-          ),
-        ),
-        __INF_ISOLATED_WORKER__: await workerSource(
-          join(base, "src/isolated/worker.tsx"),
-        ),
-      }),
-    },
-    plugins: source
-      ? [
-          ...(desktop ? [desktopImports(dir, entry)] : []),
-          {
-            name: "shared-ui-modules",
-            setup(build) {
-              build.onResolve(
-                {
-                  filter:
-                    /^(react|react-dom|react\/jsx-runtime|@inf\.codes\/ui-runtime|@inf\.codes\/ui\/(components|agents)\/[\w/-]+)$/,
-                },
-                ({ path }) => {
-                  if (
-                    path.startsWith("@inf.codes/ui/") &&
-                    !componentNames.has(path)
-                  )
-                    throw Error(`Unsupported shared component ${path}`);
-                  if (legacy && path === "@inf.codes/ui-runtime")
-                    return { path: bridge };
-                  return { path, namespace: "ui" };
-                },
-              );
-              build.onLoad({ filter: /.*/, namespace: "ui" }, ({ path }) => ({
-                contents:
-                  path === "react/jsx-runtime"
-                    ? `module.exports = window.__INF_UI__.jsxFor(${JSON.stringify(name)})`
-                    : `module.exports = window.__INF_UI__.modules[${JSON.stringify(path)}]`,
-                loader: "js",
-              }));
-            },
-          },
-        ]
-      : [],
-  });
-  if (requested || official) {
-    const js = outputs.find((o) => o.path.endsWith(".js"));
-    const css = outputs.find((o) => o.path.endsWith(".css"));
-    if (outputs.length !== 2 || !js || !css)
-      throw Error("Pack requires self-contained JS and CSS");
-    return { js: await js.text(), css: await css.text() };
-  }
+function include(name: string, outputs: Bun.BuildArtifact[]) {
   for (const { path } of outputs) {
     if (path.endsWith(".js"))
       scripts.push(`<script defer src="./${name}.js"></script>`);
@@ -216,7 +89,38 @@ if (
 )
   throw Error("Missing required root");
 if (!requested && !official) {
-  await bundle("host", join(base, "src"));
+  const { outputs } = await Bun.build({
+    target: "browser",
+    format: "iife",
+    minify: true,
+    loader: { ".ttf": "dataurl" },
+    entrypoints: [join(base, "src/main.tsx")],
+    outdir: out,
+    naming: { entry: "host.[ext]", asset: "host-[name]-[hash].[ext]" },
+    define: {
+      "process.env.NODE_ENV": JSON.stringify("production"),
+      "globalThis.__INF_PLUGIN_MEDIA__": media,
+      __INF_ISOLATED_ICONS__: JSON.stringify(assets.glyphs),
+      __INF_DOCUMENT_SOURCE__: JSON.stringify(
+        (
+          await Bun.file(join(base, "src/isolated/document.js")).text()
+        ).replaceAll("\r\n", "\n"),
+      ),
+      // The IIFE must parse even though the default ESM worker URL
+      // is never used by our offline MonacoEnvironment.
+      "import.meta.url": "document.baseURI",
+      __INF_EDITOR_WORKER__: await workerSource(
+        Bun.resolveSync(
+          "monaco-editor/editor/editor.worker",
+          join(base, "../ui"),
+        ),
+      ),
+      __INF_ISOLATED_WORKER__: await workerSource(
+        join(base, "src/isolated/worker.tsx"),
+      ),
+    },
+  });
+  include("host", outputs);
   await Bun.write(join(out, "ui.css"), await sharedStyles());
   styles.push('<link rel="stylesheet" href="./ui.css" data-view="ui">');
 }
@@ -230,41 +134,21 @@ for (const [id, folder] of Object.entries(entries)) {
   const { view: manifest, server } = source ?? (await readPlugin(dir));
   if (!manifest) throw Error(`Missing view for ${id}`);
   if (candidate) setVersion(versions, manifest, server);
-  const { view, style } = manifest.entries;
-  if (
-    id !== manifest.id ||
-    !/^[\w-]+\.[jt]sx?$/.test(view) ||
-    !/^[\w-]+\.css$/.test(style)
-  ) {
-    throw Error(`Invalid view manifest for ${id}`);
-  }
-  // The stylesheet is read before Bun's onLoad hook runs.
-  if (desktop) {
-    for (const name of [view, style]) {
-      const file = realpathSync(join(dir, name));
-      if (!file.startsWith(dir + sep) || !statSync(file).isFile())
-        throw Error("UI entry outside plugin directory");
-    }
-  }
   const legacy = Boolean(
     (official || requested) &&
       !desktop &&
       Object.hasOwn(policy.views, id) &&
       manifest.minAppVersion === "1.3.0",
   );
-  const built = await bundle(
-    id,
-    dir,
-    `
-    ${legacy ? 'import { legacyI18n } from "@inf.codes/ui-runtime";' : ""}
-    import "./${style}";
-    import view from "./${view}";
-    window.__INF_UI__.${requested || official ? "stage" : "register"}(${JSON.stringify(manifest)}, ${localizedView(dir, undefined, legacy)});
-  `,
-    style,
+  const stage = Boolean(requested || official);
+  const outputs = await buildView(id, dir, manifest, media, {
+    desktop,
     legacy,
-  );
-  if (built) {
+    stage,
+    outdir: stage ? undefined : out,
+  });
+  if (stage) {
+    const built = await viewCode(outputs);
     const release = await pack(
       id,
       { manifest, ...built },
@@ -272,7 +156,7 @@ for (const [id, folder] of Object.entries(entries)) {
       official ? "official" : desktop ? "desktop" : "catalog",
     );
     if (release) releases.set(id, release);
-  }
+  } else include(id, outputs);
 }
 if (official) {
   if (Boolean(extra) !== candidate || !arg || !path)

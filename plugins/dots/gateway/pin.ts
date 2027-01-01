@@ -15,18 +15,19 @@ export function provision(url: string) {
   ) {
     throw Error("Pin a canonical public HTTPS DNS address ending in /v1/dots.");
   }
-  const { binaries: _local, ...common } = manifest as typeof manifest & {
-    binaries?: unknown;
-  };
   return {
-    ...common,
+    ...manifest,
+    description: "Message your personal Dots through an authorized Dots gateway.",
+    viewPermissions: [...new Set([...manifest.viewPermissions.filter((permission)=>permission !== "rpc:inf.dots/authorize"), "secrets.set"])],
     usage:
-      "Save a gateway token as dots/token in Settings → Secrets on the host computer. Load your directory and choose a Dot in Settings → Dots.",
-    entries: { ...common.entries, server: "gateway/server.ts" },
+      "Open Settings → Dots on the host computer, enter the gateway token and choose Connect Dots.",
+    entries: { ...manifest.entries, server: "gateway/server.ts" },
     permissions: [
       ...new Set([
-        ...common.permissions.filter(
-          (permission) => !permission.startsWith("process.run:"),
+        ...manifest.permissions.filter(
+          (permission) =>
+            !permission.startsWith("companion.") &&
+            permission !== "secrets.use:dots/account",
         ),
         "http.direct",
         "http.request:dots",

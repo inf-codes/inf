@@ -2,6 +2,14 @@
 
 Run `bun packages/ui-runtime/build.ts` from the repository root to generate the Tauri assets in `packages/ui-runtime/dist`. The build emits a shared React host and separate JavaScript and CSS files for each view. Run `bun test packages/ui-runtime/tests` to check the registry, replacement root, cross-plugin slots and client refresh behavior.
 
+## Edit a bundled plugin
+
+Run `bun run dev` from the repository root and select the local computer. Save a file under `plugins/<folder>/` to update an existing bundled plugin. No version bump or signing key is needed. The terminal prints build errors and the next save retries automatically.
+
+CSS edits keep the components mounted. Changes to the view or its translations remount that plugin's components, which can reset their local state. Server edits wait for active calls, jobs and turns to finish. The desktop keeps the changes in memory and leaves installed packages alone. If you enabled an official feed for testing, set `INF_OFFICIAL_CATALOG=off` to resume local server updates.
+
+Restart the command after changing plugin IDs, the distribution policy, migrations, native capabilities or shared runtime code. Use the [signed update flow](#try-a-local-update) to test release delivery. Plugins installed from a folder keep their separate installation and approval flow.
+
 ## Trust boundary
 
 `distribution.json` selects the bundled package directories and names the required owner of `app.root/v1`. Every selected package supplies a `plugin.json` with a matching ID, a view entry and a stylesheet. Importing React or `@inf.codes/ui-runtime` in a view uses the host's shared modules. A trusted publisher can deliver a signed view or a [combined server and UI package](../plugin-sdk/README.md#release-a-server-and-ui-together) through the connected node.
@@ -75,8 +83,8 @@ Start from [Quick notes](../../examples/notes/ui.tsx). Install the folder throug
 
 1. For a custom publisher, set `export INF_VIEW_KEY_DIR="$PWD/.inf.codes.local/test-publisher"` and run `bun run views:keygen` once from the repository root. Keep the variable set when building Core and the frontend. Otherwise builds pin the repository's `packages/ui-runtime/publisher.pub`. Keep the private key outside any distributed artifacts.
 2. Set `export INF_VIEW_CATALOG="$PWD/.inf.codes.local/catalog"` in the shell that starts Tauri and packs the release. By default Tauri scans the profile's `catalog/` and the packer writes under the publisher directory. Use an absolute path for both.
-3. Build and launch the initial desktop client with `bun run dev`. Keep it running. Change the view or CSS in `plugins/chat-list/` and bump its manifest from `1.0.0` to `1.1.0`.
-4. In a second shell with the same environment, run `bun run views:pack inf.chat-list`. An optional second argument selects a separate source directory. The packer only builds that view. It signs the manifest, JavaScript and CSS together.
+3. Build and launch the initial desktop client with `bun run dev`. Keep it running. Copy `plugins/chat-list/` to `.inf.codes.local/chat-list/` to preserve its relative imports outside the watched directory. Change the view or CSS in the copy and raise its manifest version above the bundled version.
+4. In a second shell with the same environment, run `bun run views:pack inf.chat-list .inf.codes.local/chat-list`. The packer only builds that view. It signs the manifest, JavaScript and CSS together.
 5. In **Plugins**, check the declared permissions and click **Update**. The client verifies the signature, version, API, view identity and slot set. **Roll back** restores the previous compatible implementation. A reload revalidates the saved release on that node.
 
 The local publisher uses P-256 through Node crypto in Bun and Web Crypto in the client. A build without a pinned public key cannot load publisher updates. This mechanism assumes a trusted author. Replacing the list preserves the mounted conversation, which owns the draft. Replacing the composer or the whole workbench can still discard local component state.

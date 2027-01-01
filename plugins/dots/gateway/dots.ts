@@ -1,6 +1,7 @@
 // Server-only adapter for an authorized, reference-compatible Dots service.
 // Keep the upstream paths here. No caller-supplied path, headers or query.
 import { createHash } from "node:crypto";
+import { type Account, validBase } from "../account.ts";
 import {
   type Address,
   type Dot,
@@ -13,12 +14,7 @@ import {
   roomId,
 } from "../protocol.ts";
 
-export type Account = {
-  base: string;
-  account: string;
-  user: string;
-  access: string;
-};
+export type { Account };
 export type Transport = (url: string, init: RequestInit) => Promise<Response>;
 export class Denied extends Error {}
 export class Changed extends Error {}
@@ -162,11 +158,8 @@ export function dots(
   { base, access, user, account }: Account,
   transport: Transport,
 ) {
-  const root = new URL(base);
   if (
-    root.protocol !== "https:" ||
-    base !== root.origin + root.pathname ||
-    !base.endsWith("/") ||
+    !validBase(base) ||
     !identifier(account) ||
     !identifier(user) ||
     !/^\S+$/.test(access)

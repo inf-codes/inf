@@ -16,7 +16,7 @@ async function profile(home: string, cli?: "agy" | "claude") {
   await mkdir(bin, { mode: 0o700, recursive: true });
   const marker = join(home, "model-prompted");
   const launched = join(home, "cli-launched");
-  for (const name of ["codex", "agy", "claude", "agent", "gh", "inf-dots"]) {
+  for (const name of ["codex", "agy", "claude", "agent", "gh"]) {
     const path = join(bin, name);
     await Bun.write(
       path,

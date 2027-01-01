@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { account, execute } from "../gateway/cli";
 import manifest from "../plugin.json";
+import { companion } from "../service";
 
 const config = {
   account: "acct",
@@ -90,23 +91,82 @@ test("the one-shot process accepts only Dots messages and blocks upstream creden
   expect(calls).toHaveLength(4);
 });
 
-test("the local build declares a single fixed operation and no secret or HTTP permissions", () => {
+test("the local build needs no CLI, manual binary grants or HTTP endpoints", () => {
   if (manifest.entries.server !== "server.ts") return;
   expect(
     manifest.permissions.filter(
       (p) =>
         p.startsWith("http.") ||
         p.startsWith("secrets.") ||
-        p.startsWith("process."),
+        p.startsWith("process.") ||
+        p.startsWith("companion."),
     ),
-  ).toEqual(["process.run:inf-dots/request"]);
-  expect(manifest).toMatchObject({
-    binaries: {
-      "inf-dots": {
-        autoDiscover: true,
-        source: "installed",
-        operations: { request: { args: ["request"], mode: "stdio" } },
-      },
-    },
+  ).toEqual(["companion.request", "companion.interactive", "companion.store:dots/account", "secrets.use:dots/account"]);
+  expect("binaries" in manifest).toBe(false);
+});
+
+test("the packaged handler requires its own binding and the correct RPC or live turn", async () => {
+  const secret = { set: "dots", key: "account", value: JSON.stringify(config) };
+  const frame = {
+    plugin: manifest.id,
+    interactive: false,
+    method: "refresh",
+    turnId: null,
+    input: directory,
+    secret,
+  };
+  const turn = "aaaaaaaa-bbbb-4ccc-8ddd-111111111111";
+  const address = { owner: "owner", dot: "one", room: "1".repeat(32) };
+  const send = { ...address, op: "send", text: "Hello", request: turn };
+  const calls: string[] = [];
+  const transport = async (url: string, init: RequestInit) => {
+    calls.push(url);
+    expect(init.method).toBe("GET");
+    expect(new Headers(init.headers).get("Authorization")).toBe(
+      `Bearer ${config.access}`,
+    );
+    return Response.json(
+      url.endsWith("/check")
+        ? { accounts: [{ id: config.account, structure: "personal" }] }
+        : { items: [] },
+    );
+  };
+  for (const change of [
+    { secret: null },
+    { secret: { ...secret, key: "token" } },
+    { method: "status" },
+    { turnId: turn },
+    { input: { ...address, op: "history" } },
+    { input: send },
+    { input: send, method: "provider.run", turnId: crypto.randomUUID() },
+    { input: { ...address, op: "wait", request: turn, after: "sent" } },
+  ]) {
+    expect(await companion({ ...frame, ...change }, transport)).toEqual({
+      status: 400,
+      body: null,
+    });
+  }
+  for (const invalid of [
+    { ...config, extra: true },
+    { ...config, base: "http://insecure.example/" },
+    { ...config, base: "https://user:password@other.example/" },
+    { ...config, account: "wrong account" },
+    { ...config, access: "bad" },
+  ]) {
+    expect(
+      await companion(
+        {
+          ...frame,
+          secret: { ...secret, value: JSON.stringify(invalid) },
+        },
+        transport,
+      ),
+    ).toEqual({ status: 412, body: null });
+  }
+  expect(calls).toEqual([]);
+  expect(await companion(frame, transport)).toMatchObject({
+    status: 200,
+    body: { dots: [] },
   });
+  expect(calls).toHaveLength(2);
 });

@@ -1,4 +1,4 @@
-// The gateway is the only party that sees private account and membership IDs.
+// The settings view never receives private account or membership IDs.
 export type Dot = { id: string; name: string; room: string; paused: boolean };
 export type Directory = { owner: string; dots: Dot[] };
 export type Address = { owner: string; dot: string; room: string };
@@ -13,6 +13,8 @@ export type Operation =
       ));
 export type Status = {
   revision: number;
+  secretRevision: number;
+  needsAccount?: boolean;
   token: boolean;
   loaded: boolean;
   selected: string;
@@ -95,3 +97,9 @@ export function isOperation(value: unknown): value is Operation {
     (value.op === "wait" && identifier(value.after))
   );
 }
+
+export type SignInPrompt =
+  | { mode: "browser"; expiresAt: number }
+  | { mode: "device"; code: string; expiresAt: number };
+export type SignIn = { id: string; prompt: SignInPrompt };
+export type SignInResult = SignIn | { pending: true } | { connected: Status };
