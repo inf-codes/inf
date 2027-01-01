@@ -66,6 +66,12 @@ docker --context rootless info
 docker --context rootless compose version
 ```
 
+Install the [runner drop-in](host/runner.conf) as `isolation.conf` in the
+runner's systemd service drop-in directory. Check the runner home path first.
+Reload systemd and restart the idle runner. On Ubuntu, `tar` needs `openat2`
+to extract Actions packages. Keep `NoNewPrivileges=yes` and the empty capability
+set while allowing this call.
+
 Confirm the runner can use this same `rootless` context. When moving from a
 previous installation, stop the old instance of each service before starting
 its replacement on the same port. Check the [site ports](../sites/README.md)
