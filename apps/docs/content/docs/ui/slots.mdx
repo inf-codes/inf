@@ -1,0 +1,45 @@
+---
+title: "Слоты и действия в чате"
+description: "Выберите место для компонента, проверьте его параметры и обработайте действие пользователя."
+---
+
+## Цитата из сообщения
+
+Слот — именованное место, где владелец интерфейса монтирует компоненты других плагинов. Суффикс `/v1` входит в контракт. Для примера объявите `chat.selection.actions/v1` в `requires.slots`. Изолированному UI нужны `messages.read` и `composer.insertText`.
+
+<include meta="[ui.tsx]">../../../examples/recipes/quote.tsx</include>
+
+Выделите фразу внутри одного сообщения и нажмите **Explain**. `chatSelectionSlot` содержит имя слота. `ChatSelectionActions` передаёт исходный `text`, Markdown-цитату `quotation` с экранированными упоминаниями навыков, `role` и ID чата, хода и сообщения. `insertText` допишет запрос в черновик. Отправка остаётся за пользователем. Скрывайте действие при `canCompose: false`. Для других действий вызывайте `dismiss()`, чтобы закрыть панель.
+
+## Открыть панель
+
+Для примера из папки задайте ID `example.overview`, право `chats.read` и оба слота ниже. На узком экране контейнер панели создаёт хост.
+
+<include meta="[ui.tsx]">../../../examples/recipes/panel.tsx</include>
+
+У доверенного компонента `Selection` включает текущие `project`, `workspace`, `chat`, необязательный `draft` и команды, например `openChat(id)`. Перед обращением к необязательным полям проверяйте наличие. В широкой раскладке заполните выделенную колонку одним элементом. В компактной доверенной панели примените `rightPanel.sheet?.style` и выведите `rightPanel.sheet?.divider`. [Изолированный компонент](/ui/isolation) получает сокращённый контекст.
+
+## Карта точек расширения
+
+| Слот | Место и данные хоста |
+| --- | --- |
+| `workbench.tools/v1` | Панель запуска. Одна кнопка получает стиль хоста и значок из манифеста |
+| `workbench.node/v1` | Переключатель узла, действия открытия и закрытия меню |
+| `workbench.sidebar/v1`, `workbench.blank/v1` | Боковая колонка и пустое состояние, `Selection` |
+| `workbench.main/v1`, `workbench.bottom/v1` | Основной экран и нижняя область, `Selection` |
+| `workbench.header.actions/v1`, `workbench.header.trailing/v1` | Действия заголовка и правого края, `Selection` |
+| `workbench.right/v1`, `workbench.overlay/v1` | Правая панель и верхний слой, доступный также в настройках |
+| `chat-list.row.actions/v1` | Действия строки, `{ chat }` |
+| `chat.message.actions/v1`, `chat.selection.actions/v1` | Действия над `{ message, turn }` или выделением |
+| `chat.composer/v1` | `ComposerContext` расширяет `Selection`. Необязательный `AttachmentPreview` принимает `AttachmentPreviewProps` с `file`, `chatId`, `close` |
+| `chat.questions/v1` | Вопросы в области беседы, текущий выбор |
+| `chat.widgets/v1` | Виджеты над черновиком с `chat` и `turn` или предварительный просмотр `preview` в истории. Проверяйте тег и данные. Просмотр не запускает инструмент |
+| `composer.actions/v1`, `composer.context/v1` | Кнопки с чатом и ходом или область над черновиком с `insertText` |
+| `composer.suggestion/v1`, `composer.voice/v1` | Подсказка для пустого поля и управление голосовым вводом |
+| `automations.jobs/v1`, `inf-control.actions/v1` | Экран заданий и действия Inf Control. Требуют соответствующего плагина-владельца |
+
+[Области страниц](/ui/pages) регистрируются отдельно. `app.root/v1` принадлежит корневому представлению, `ui.navigation/v1` и `ui.page/*` зарезервированы. Чтобы опубликовать собственный слот в доверенном интерфейсе, выведите `<Slot name="example.reader.actions/v1" context={{ chat }} />` и опишите параметры для авторов. В изоляции `Slot` видит только свои компоненты.
+
+## Найти пропавшую кнопку
+
+Включите **Settings → Slot Inspector** и нажмите **Cmd/Ctrl + Shift + L**. Проверьте владельца, суффикс версии и наличие точки на текущем экране. Регистрация вклада возможна и без смонтированного места. В доверенном UI `useSlotCatalog()` возвращает список `SlotInfo` с именами и владельцами. `useSlotInspection(active)` включает маркеры без перемонтирования содержимого.

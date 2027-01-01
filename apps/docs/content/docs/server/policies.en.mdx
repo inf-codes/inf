@@ -1,0 +1,51 @@
+---
+title: "Admission, queues and context"
+description: "Use private Core hooks to control concurrency and supply turn context."
+---
+
+In a trusted server plugin, add the matching block to `plugin.json`, list its method in `methods` and register it with `ctx.rpc.handle`. Core calls these hooks. A separate public method can change the plugin's settings. Keep provider execution separate from these hooks.
+
+## Can a turn start?
+
+Set `"admission": { "method": "admit" }` and grant `turns.admit`. Import `integer` from the server SDK.
+
+```ts
+ctx.rpc.handle("admit", (input) => {
+  const running = integer(input, "running");
+  return { allow: running < 2, limit: 2, overallLimit: null };
+});
+```
+
+Core sends `running`, `overallRunning`, `availableParallelism` and `nodeId`. Return all three fields — a boolean `allow` and two integer or `null` limits. Both counts cover the profile on the execution node. A limit on one computer does not transfer to another. Editing settings or disabling a policy rechecks pending turns.
+
+Read settings through `db.get`, `db.all` and `values.get` with the respective storage grants. See how [Concurrency Limit](https://github.com/inf-codes/inf/tree/main/plugins/concurrency-limit) uses available processors.
+
+## Choose a pending message
+
+One required bundled server owns `queuePolicy`, declaring `{ "method": "schedule" }` and `turns.schedule`. It receives `QueuePolicyInput` without message text and returns a `QueuePolicyDecision`. Compute this decision without calling the host.
+
+| `event` | Input | Result |
+| --- | --- | --- |
+| `submit` | `chatId`, `pending`, `unpaused`, `active`, eligible work `ready`, `capacity` and caller intent `enqueue` | `action` of `start`, `enqueue`, `busy` or `full` |
+| `select` | `candidates` of `{ id, chatId }` in insertion order | Candidate `{ id }` or `{ id: null }` to wait |
+| `settled` | `chatId`, `pending`, `unpaused` and final `status` | `action` of `pause`, `resume` or `keep` |
+
+The [default queue](https://github.com/inf-codes/inf/blob/main/plugins/conversation/queue.ts) allows 12 pending messages per chat and picks the oldest eligible one. A failure or cancellation pauses follow-ups in that chat until a successful turn. Core checks admission independently and claims the message atomically.
+
+## Contribute context
+
+Set `"context": { "method": "context" }`, grant `context.provide` and, for this example, `values.own`. The handler receives `chatId`, `workspaceId`, `projectId` and `turnId`. Like admission hooks, it can read its own storage.
+
+```ts
+ctx.rpc.handle("context", async (input) => {
+  const row = await ctx.values.get({
+    scope: "project",
+    id: text(input, "projectId"),
+    key: "language",
+  });
+  const value = typeof row?.value === "string" ? row.value : "";
+  return { text: value ? `Preferred language: ${value.slice(0, 40)}` : "" };
+});
+```
+
+Return `{ text }` with up to 3,900 Unicode characters within two seconds. An empty string contributes nothing. Core sends up to eight successful responses as `input.pluginContext` to the provider, skipping failures. A job receives only its owner's context. The saved message stays unchanged. Providers can retain context in their sessions, so keep secrets out. See [Memory](https://github.com/inf-codes/inf/tree/main/plugins/memory).

@@ -1,0 +1,15 @@
+{
+  "title": "Server SDK",
+  "pages": [
+    "rpc",
+    "storage",
+    "projects",
+    "chats",
+    "turns",
+    "files",
+    "jobs",
+    "http",
+    "process",
+    "policies"
+  ]
+}

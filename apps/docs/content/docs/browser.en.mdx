@@ -1,0 +1,20 @@
+---
+title: "Browser and previews"
+description: "Open a local site in a supported build or display a static report in chat."
+---
+
+## Local site
+
+If your build includes **Browser**, choose the globe in chat, select the computer already running the site, enter a port or an address such as `localhost:3000/orders` and select **Go**. On a phone, [pair with the computer](/en/mobile) first. Check which computer owns the port.
+
+Panel availability varies by build. If the globe is missing, verify the address in an external browser on the computer itself. In a regular phone browser, `localhost` refers to the phone.
+
+## Preview a report in chat
+
+For a chart or static HTML, enable **Inline Vis** in **Plugins**. Select data in a message, choose **Visualize**, review the draft and send. You can also select the `$inf.inline-vis:inline-vis` skill and ask for a chart.
+
+Use **Show source** to inspect the original and **Reload file** to read a workspace file again. Static previews disable external requests, scripts, form submission and link navigation. Supported files are `.html`, `.htm`, `.md` and `.markdown` up to 128 KiB inside the workspace.
+
+## In your plugin
+
+Use [slots](/en/ui/slots) to render components. Isolated views cannot embed arbitrary pages through iframes. The trusted server [network API](/en/server/http) targets only named public HTTPS destinations.

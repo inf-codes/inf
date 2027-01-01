@@ -1,0 +1,20 @@
+---
+title: "Computer Use on Mac"
+description: "Let an agent work in one application in this chat and revoke the grant afterwards."
+---
+
+## Prepare the Mac
+
+Enable **Computer Use** on the execution computer. It requires a verified Cua Driver with Accessibility and Screen Recording access. The owner must bind the executable to the `mcp` operation. Check the path, version, arguments and digest against the [plugin instructions](https://github.com/inf-codes/inf/tree/main/plugins/computer-use). Close sensitive windows.
+
+## Allow access
+
+Open Calculator and ask the agent to locate the Seven button. At the prompt, check the app, chat and provider. Choose **Allow app in this chat** only if you intend to share visible windows of that process. For multiple windows, specify the title.
+
+The agent can read controls, click a matching button and type a single line into a text field. Window titles, labels and input can reach the provider history. Inspect the screen before another click if the outcome is uncertain.
+
+## End a session
+
+Ask the agent to disconnect the app using `disconnect`. Disable the plugin in **Plugins** to revoke all grants. Closing the chat view leaves access active. Stopping a turn cannot undo input already delivered. A different chat, provider or process needs a new grant.
+
+For authors this is a [tool](/en/ai/tools) with a [native operation](/en/server/process) and a check of the current `sessionId`.

@@ -1,0 +1,53 @@
+---
+title: "HTTPS, secrets and LAN"
+description: "Declare a destination and authentication scheme in advance. Core binds the secret at request time."
+---
+
+## Named requests
+
+Network operations require a trusted server. Replace the illustrative domain with your service's exact URL in the manifest. This example allows requests from a direct client RPC.
+
+```json
+{
+  "permissions": ["http.request:updates", "secrets.use:feed/token", "http.direct"],
+  "http": {
+    "updates": {
+      "method": "POST",
+      "url": "https://api.example.com/updates",
+      "authorization": { "set": "feed", "key": "token" }
+    }
+  }
+}
+```
+
+Pass the name and JSON in your handler. `HttpRequest` accepts no caller-supplied URLs or headers.
+
+```ts
+const secret = await ctx.secrets.status({ set: "feed", key: "token" });
+if (!secret.configured) return { configured: false };
+const { status, body } = await ctx.http.request({
+  endpoint: "updates",
+  body: { offset: 0 },
+});
+return { status, body };
+```
+
+`ctx.http.request` is available to workers and active providers with `http.request:<name>`. A direct RPC additionally needs `http.direct`. Nested RPCs and skill calls cannot use this route. Allowed verbs are `GET` and `POST`. Only `POST` accepts a body. Validate the shape of `HttpResponse.body` before using it.
+
+## Bind a secret
+
+On the computer, open **Settings → Secrets** and add key `token` to set `feed`. `ctx.secrets.status` with `secrets.use:feed/token` returns a `SecretStatus` with `configured` and `revision`. Core keeps the raw value. A computer has one shared vault. Plugins with the same binding use the same key.
+
+- `authorization` uses Bearer. A bot can set `authorizationScheme: "Bot"` and a fixed `userAgent`.
+- `pathSecret` substitutes the key for one `{token}` in the path. Choose one authentication mechanism per endpoint.
+- Keep keys out of code, logs and job parameters. Core strips headers and rejects responses that echo a token verbatim, but a service can transform data. Bind credentials only to services you trust.
+
+## Limits
+
+Up to eight requests per invocation. Each request has ten seconds, or 90 seconds for providers. Jobs share a 30-second I/O budget. Requests can carry 64 KiB and responses 512 KiB. Core pins the resolved public DNS address for the request and disables proxies, redirects and automatic retries.
+
+See [Telegram](https://github.com/inf-codes/inf/tree/main/examples/telegram-bot) and [Discord](https://github.com/inf-codes/inf/tree/main/examples/discord-bot) for sender filtering and persistent polling cursors.
+
+## Local device network
+
+`lan.manage` controls the network owner's local relay. `ctx.lan.status()` returns `LanStatus` with `enabled`, `address` and an optional `error`. A paired device can also read the status. Only a direct RPC on the computer itself can change the setting. When the owner requests it, call `ctx.lan.configure({ enabled: true })` or pass `false` to switch it off. Display the returned address. This feature supports [device pairing](/en/mobile).

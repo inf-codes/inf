@@ -1,0 +1,24 @@
+---
+title: "Settings"
+description: "Choose appearance and voice input, check your app version and manage computer settings."
+---
+
+## Appearance
+
+In **Settings → Appearance**, choose an existing palette or **New theme**. Review background, text and selection in the preview, give it a name and save. **Follow system** respects the device's system mode. The library belongs to the selected computer. To create palettes in a plugin, see the [themes API](/en/ui/themes).
+
+## Voice input
+
+Open **Settings → Voice input** for the selected computer. Choose **Local** with a speech model or **Codex**. For local processing, download the model to the computer hosting the chat. Connected clients can follow its progress.
+
+Tap the microphone in chat, grant microphone access on this device, dictate and stop recording. Review the transcript in the draft before sending. When switching computers, make sure the selected model is available there.
+
+## Desktop updates
+
+**Settings → General** shows the version of the current device. Signed desktop releases check for updates on startup and every six hours. Save work before confirming a restart. Custom builds without a verification key may only display the installed version.
+
+Plugins update on the selected computer through **Plugins**. When a card requires a newer Core, update the computer running the server. For a newer client, update the device displaying the view. See [version compatibility](/en/release/updates).
+
+## Secrets and connections
+
+Review the set and key in **Settings → Secrets**. Multiple plugins with the matching [grant](/en/server/http) can use one secret. Open [Providers](/en/agents) for CLI binding and [Devices](/en/mobile) for phone pairing.

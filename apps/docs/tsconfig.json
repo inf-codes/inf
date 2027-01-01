@@ -1,0 +1,15 @@
+{
+  "extends": "@inf.codes/tsconfig/next.json",
+  "compilerOptions": {
+    "types": ["node", "bun", "react", "react-dom"],
+    "paths": { "@/*": ["./*"] }
+  },
+  "include": [
+    "next-env.d.ts",
+    "**/*.ts",
+    "**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts"
+  ],
+  "exclude": ["node_modules", "examples", "tests"]
+}

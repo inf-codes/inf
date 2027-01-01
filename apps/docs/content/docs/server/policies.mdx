@@ -1,0 +1,51 @@
+---
+title: "Допуск, очередь и контекст"
+description: "Подключите приватные обработчики Core для управления параллельностью и контекстом хода."
+---
+
+У доверенного серверного плагина добавьте соответствующий блок в `plugin.json`, перечислите имя в `methods` и зарегистрируйте его через `ctx.rpc.handle`. Эти обработчики вызывает Core. Отдельный публичный метод может менять настройки плагина. Провайдер не должен совмещать собственный запуск с такими обработчиками.
+
+## Можно ли начать ход
+
+Укажите `"admission": { "method": "admit" }` и `turns.admit`. Подключите помощник `integer` из серверного SDK.
+
+```ts
+ctx.rpc.handle("admit", (input) => {
+  const running = integer(input, "running");
+  return { allow: running < 2, limit: 2, overallLimit: null };
+});
+```
+
+Core передаёт `running`, `overallRunning`, `availableParallelism` и `nodeId`. Верните все три поля — логический `allow` и два целых лимита или `null`. Оба счётчика относятся к профилю на узле исполнения. Смену лимита на одном компьютере другие машины не унаследуют. После изменения настроек или выключения политики Core проверит очередь повторно.
+
+Для чтения настроек доступны `db.get`, `db.all` и `values.get` с правами хранилища. Посмотрите, как [Concurrency Limit](https://github.com/inf-codes/inf/tree/main/plugins/concurrency-limit) использует число процессоров.
+
+## Как выбрать следующее сообщение
+
+Единственный обязательный встроенный владелец `queuePolicy` объявляет `{ "method": "schedule" }` и `turns.schedule`. Функция получает `QueuePolicyInput` без текста и возвращает `QueuePolicyDecision`. Решение должно вычисляться без запросов к хосту.
+
+| `event` | Вход | Результат |
+| --- | --- | --- |
+| `submit` | `chatId`, `pending`, `unpaused`, `active`, готовая работа `ready`, ёмкость `capacity`, намерение `enqueue` | `action` из `start`, `enqueue`, `busy`, `full` |
+| `select` | `candidates` из `{ id, chatId }` по времени постановки | `{ id }` кандидата либо `{ id: null }` для ожидания |
+| `settled` | `chatId`, `pending`, `unpaused`, итоговый `status` | `action` из `pause`, `resume`, `keep` |
+
+[Стандартная очередь](https://github.com/inf-codes/inf/blob/main/plugins/conversation/queue.ts) держит до 12 ожидающих сообщений на чат и берёт самое раннее доступное. Ошибка или отмена приостанавливает продолжения этого чата до успешного хода. Core отдельно проверяет допуск и атомарно закрепляет сообщение за исполнителем.
+
+## Добавить контекст
+
+Укажите `"context": { "method": "context" }`, `context.provide` и для примера `values.own`. Обработчик получает `chatId`, `workspaceId`, `projectId` и `turnId`. Как и для допуска, доступно чтение собственного хранилища.
+
+```ts
+ctx.rpc.handle("context", async (input) => {
+  const row = await ctx.values.get({
+    scope: "project",
+    id: text(input, "projectId"),
+    key: "language",
+  });
+  const value = typeof row?.value === "string" ? row.value : "";
+  return { text: value ? `Preferred language: ${value.slice(0, 40)}` : "" };
+});
+```
+
+За две секунды верните `{ text }` до 3900 символов Unicode. Пустая строка ничего не добавляет. Core передаст провайдеру до восьми успешных ответов как `input.pluginContext`, пропустив ошибки. Для фонового задания доступен только контекст его владельца. Сохранённое сообщение остаётся прежним. Провайдер может сохранить подсказку в своей сессии, поэтому исключите секреты. Пример — [Memory](https://github.com/inf-codes/inf/tree/main/plugins/memory).

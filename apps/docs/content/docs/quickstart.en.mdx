@@ -1,0 +1,49 @@
+---
+title: "Your first plugin"
+description: "Build Scratchpad, a private note stored on the selected computer. You need the desktop app and Bun."
+---
+
+## Install the example
+
+[Download the Scratchpad sources (.zip)](/starter.zip)
+
+1. Extract the archive. The `scratchpad` directory contains `plugin.json`, `server.ts`, `ui.tsx` and `style.css`. You can also create the four files from the listings below.
+2. Make sure the app can find the `bun` executable. Desktop ships the compiler and SDK sources. You can skip dependency installation in the example folder.
+3. Open **This computer → Plugins → Install from folder** and select the directory containing `plugin.json`. Check the ID `example.scratchpad`, version `1.0.0`, two slots and permissions. Choose **Install isolated**.
+4. Select **Scratchpad** on the tool rail. Enter `Hello` and press **Save**. A new note shows **Revision 1**. Go back and reopen the page to see the saved text.
+
+<Callout title="Installing without Bun">
+On a machine with Bun, run `bun run plugin:folder apps/docs/examples/scratchpad ./dist/scratchpad-v1` from the repository root. Share the separate folder containing `isolated.json` and select it in the picker. See [packaging](/en/release/distribution) for details.
+</Callout>
+
+## Declare entries and permissions
+
+The [manifest](/en/manifest) connects the view and server through `entries`. The server needs only its own key-value store. The view can call exactly two methods on its own server. The `save` schema rejects extra fields before running a handler.
+
+<include meta="[plugin.json]">../../examples/scratchpad/plugin.json</include>
+
+## Store the note
+
+`definePlugin` registers handlers on every invocation. An initial `values.get` returns `null`, so `load` starts with an empty string at revision `0`. A save validates the input and passes the last known revision to [storage](/en/server/storage).
+
+<include meta="[server.ts]">../../examples/scratchpad/server.ts</include>
+
+## Open a page from the rail
+
+`ui.pages.register` returns the full page ID. The `workbench.tools/v1` button opens that page with `useArea`. The component fetches the note on mount and keeps edits local until you press **Save**. A failed save keeps the draft intact.
+
+<include meta="[ui.tsx]">../../examples/scratchpad/ui.tsx</include>
+
+## Style the page
+
+The [isolated renderer](/en/ui/isolation) accepts plain CSS and host theme variables. Folder builds do not compile Tailwind directives.
+
+<include meta="[style.css]">../../examples/scratchpad/style.css</include>
+
+## Check a conflict and an update
+
+Open the same revision on two clients of one computer. Save on the first, then try a different edit on the second. The `expectedRevision` check in [`ctx.values.set`](/en/reference#ctx.values.set) prevents an overwrite. Copy the second draft and reopen the page to compare it with the latest version.
+
+Change the button label, increment `version` to `1.0.1` and choose the folder again. Desktop imports a snapshot. Edits on disk take effect on the next install. For your own project, choose a unique ID and change it in the manifest, both `rpc:` grants and `ui.tsx`. A new ID starts with separate storage.
+
+Next, [review permissions](/en/permissions) or [test an RPC with the CLI](/en/release/testing).

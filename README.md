@@ -17,7 +17,8 @@
 <p align="center">
   <a href="#downloads">Downloads</a> ·
   <a href="#start-your-first-chat">First chat</a> ·
-  <a href="https://docs.inf.codes/en">User guide</a> ·
+  <a href="https://docs.inf.codes/en/agents">User guide</a> ·
+  <a href="https://docs.inf.codes/en">Plugin SDK</a> ·
   <a href="https://inf.codes/en/privacy">Privacy</a>
 </p>
 
@@ -72,7 +73,8 @@ Use `bun run build:core` to build the headless server and relay. See the
 [mobile build instructions](apps/mobile/README.md) for Expo, Xcode and Android.
 
 Run `bun run check` and `bun run test` before committing. Build the website
-separately with `bun run build:web`.
+separately with `bun run build:web`. Run `bun run test:docs` and
+`bun run build:docs` for the [bilingual plugin documentation](apps/docs/README.md).
 
 Import interface icons by name from `@inf.codes/ui/components/icons`. Both layers
 inherit `currentColor` so selection, status and disabled colors come from the control.

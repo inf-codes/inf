@@ -1,0 +1,33 @@
+---
+title: "React views"
+description: "Register a component in the app and connect it to your plugin's server."
+---
+
+## How a View works
+
+`@inf.codes/ui-runtime` connects React components to the inf.codes window. Default-export the result of `defineView`. A `View` function describes contributions synchronously. Call hooks inside components and write data from user actions.
+
+<include meta="[ui.tsx]">../../../examples/recipes/view.tsx</include>
+
+The example labels pinned chats in the header. Add `workbench.header.trailing/v1` to `requires.slots` and `chats.read` to the view grants. When there is no selection or access, the component returns `null`. A second `ui.slots.add` for the same name within one plugin throws. Group multiple controls in one component.
+
+## Choose an integration
+
+| Goal | API |
+| --- | --- |
+| Add a control in an existing location | `ui.slots.add(name, Component)`. See [slots and props](/en/ui/slots) |
+| Open a page or settings | `ui.pages.register(definition)` and `ui.navigation.add(area, item)`. See [routes](/en/ui/pages) |
+| Create a nested area | `ui.navigation.defineArea(area)`, `useArea(area)` and `PageOutlet` |
+| Read state or call the server | `useCore()`. Compare [isolated views](/en/ui/isolation) and [trusted clients](/en/ui/client) |
+
+## Load and update data
+
+Inside a component, call `const { state, plugin } = useCore()`. While loading, `state` may be `null`. Handle a missing selection too. If the computer or chat changes, ignore late responses from the previous selection. Keep the draft separate from the saved copy.
+
+`await plugin<Result>("example.scratchpad", "load", {})` sends a request to the selected node. Grant `rpc:example.scratchpad/load` for an isolated view. Update component state on success. On failure, offer to retry the read. [Scratchpad](/en/quickstart) shows loading and revision-checked writes.
+
+## Styles and builds
+
+In folders use plain CSS with theme variables such as `var(--background)` and `var(--foreground)`. Import `Button` from `@inf.codes/ui/components/button`. Trusted builds share React and the runtime with the host. They can use `@inf.codes/ui` components from the [project library](https://github.com/inf-codes/inf/tree/main/packages/ui) and `@tailwind utilities;` in a stylesheet for scoped utilities.
+
+Check an empty chat, long titles, a disconnected server, light and dark themes and a narrow screen. Name buttons with text or `aria-label`. Keep `aria-pressed` current for toggles.

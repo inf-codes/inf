@@ -1,0 +1,45 @@
+---
+title: "Slots and chat actions"
+description: "Choose where to display a component, inspect its props and handle a user action."
+---
+
+## Quote a message
+
+A slot is a named location where a host view mounts contributions from other plugins. The `/v1` suffix belongs to its contract. Declare `chat.selection.actions/v1` in `requires.slots` for this example. An isolated view needs `messages.read` and `composer.insertText`.
+
+<include meta="[ui.tsx]">../../../examples/recipes/quote.tsx</include>
+
+Select text in one message and click **Explain**. `chatSelectionSlot` holds the slot name. `ChatSelectionActions` carries the original `text`, a Markdown `quotation` with skill mentions escaped, `role` and the chat, turn and message IDs. `insertText` appends to the draft. The user decides when to send. Hide the action when `canCompose` is false. Use `dismiss()` after other actions to close the bar.
+
+## Open a panel
+
+For this folder example set ID `example.overview`, grant `chats.read` and declare both slots below. On narrow screens the host supplies the sheet.
+
+<include meta="[ui.tsx]">../../../examples/recipes/panel.tsx</include>
+
+In trusted views, `Selection` includes the current `project`, `workspace`, `chat`, an optional `draft` and actions such as `openChat(id)`. Check optional fields before use. In wide layouts, fill the allocated column with one element. In compact trusted panels apply `rightPanel.sheet?.style` and render `rightPanel.sheet?.divider`. [Isolated components](/en/ui/isolation) receive a smaller context.
+
+## Extension point map
+
+| Slot | Location and host data |
+| --- | --- |
+| `workbench.tools/v1` | Launcher rail. A single button gets host styling and the manifest icon |
+| `workbench.node/v1` | Node selector with actions to open and close the drawer |
+| `workbench.sidebar/v1`, `workbench.blank/v1` | Sidebar and empty state, `Selection` |
+| `workbench.main/v1`, `workbench.bottom/v1` | Main content and bottom region, `Selection` |
+| `workbench.header.actions/v1`, `workbench.header.trailing/v1` | Header and trailing actions, `Selection` |
+| `workbench.right/v1`, `workbench.overlay/v1` | Right panel and overlay available even in settings |
+| `chat-list.row.actions/v1` | Row actions, `{ chat }` |
+| `chat.message.actions/v1`, `chat.selection.actions/v1` | Message actions with `{ message, turn }` or a text selection |
+| `chat.composer/v1` | `ComposerContext` extends `Selection`. Optional `AttachmentPreview` accepts `AttachmentPreviewProps` with `file`, `chatId` and `close` |
+| `chat.questions/v1` | Questions in the conversation area with the current selection |
+| `chat.widgets/v1` | Draft-area widgets with `chat` and `turn` or a historical `preview`. Check the tag and data. A preview never replays a tool |
+| `composer.actions/v1`, `composer.context/v1` | Buttons with chat and turn or space above the draft with `insertText` |
+| `composer.suggestion/v1`, `composer.voice/v1` | Empty-draft suggestions and voice controls |
+| `automations.jobs/v1`, `inf-control.actions/v1` | Jobs page and Inf Control actions. Require their respective host plugins |
+
+[Page areas](/en/ui/pages) register separately. `app.root/v1` belongs to the root view. `ui.navigation/v1` and `ui.page/*` are reserved. To publish your own trusted slot, render `<Slot name="example.reader.actions/v1" context={{ chat }} />` and document the props for contributors. In isolation, `Slot` can see only your components.
+
+## Find a missing button
+
+Enable **Settings → Slot Inspector** and press **Cmd/Ctrl + Shift + L**. Check the owner, version suffix and whether the current screen mounts the slot. A registered contribution can exist without a mounted outlet. In trusted views, `useSlotCatalog()` returns `SlotInfo` entries with names and owners. `useSlotInspection(active)` requests markers without remounting content.

@@ -249,6 +249,48 @@ for (const lang of ["ru", "en"] as const) {
     }
   }, 25000);
 
+  test(`docs in ${lang} offer a working starter and link from signatures to guides`, async () => {
+    const page = await browser.newPage({
+      viewport: { width: lang === "ru" ? 320 : 1360, height: 800 },
+      colorScheme: lang === "ru" ? "dark" : "light",
+      reducedMotion: "reduce",
+    });
+    const errors: string[] = [];
+    page.on("pageerror", (e) => errors.push(e.message));
+    try {
+      page.setDefaultTimeout(9000);
+      await page.goto(new URL(`${prefix}/quickstart`, docs).href);
+      const link = page.locator('article a[href="/starter.zip"]');
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        link.click(),
+      ]);
+      expect(download.suggestedFilename()).toBe("scratchpad.zip");
+      expect(await download.failure()).toBeNull();
+      await page
+        .locator('article a[href$="/reference#ctx.values.set"]')
+        .click();
+      const method = page.locator('details[id="ctx.values.set"][open]');
+      await method.waitFor();
+      expect(await method.textContent()).toContain("expectedRevision");
+      const reference = page.locator("article");
+      await reference.getByRole("searchbox").fill("ctx.values.set");
+      await reference.getByRole("combobox").last().selectOption("folder");
+      expect(await reference.locator("details").count()).toBe(1);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+      await method.locator('a[href$="/server/storage"]').click();
+      await page.waitForURL(new URL(`${prefix}/server/storage`, docs).href);
+      await page.getByRole("heading", { level: 1 }).first().waitFor();
+      expect(errors).toEqual([]);
+    } finally {
+      await page.close();
+    }
+  }, 30000);
+
   test(`docs in ${lang} link back to the site and search opens a local article`, async () => {
     const page = await browser.newPage({ locale: lang });
     try {
@@ -311,6 +353,12 @@ for (const [base, origin] of [
         "plugins",
         "settings",
         "terminal",
+        "quickstart",
+        "reference",
+        "server/storage",
+        "ui/slots",
+        "ai/providers",
+        "release/distribution",
       ]) {
         expect(paths).toContain(`/${topic}`);
         expect(paths).toContain(`/en/${topic}`);

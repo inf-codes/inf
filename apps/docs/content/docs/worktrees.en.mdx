@@ -1,0 +1,19 @@
+---
+title: "Git worktrees"
+description: "Run a parallel task in its own directory and inspect the changes before merging."
+---
+
+## Create a worktree
+
+1. Open **New chat** and choose a computer and a registered Git project.
+2. Select **New worktree** next to the project. Enter a short name such as `docs-search`. Review the sibling directory and `inf/docs-search` branch.
+3. Confirm creation. The new branch starts at the project's HEAD. Uncommitted edits stay in the original checkout.
+4. Check the directory and branch in the chat list. Send the task. For work in a shared folder a [subchat](/en/chats) is sufficient.
+
+If the button is missing, check that you selected a Git project. Personal scratch projects cannot create worktrees. For an existing branch or path, choose another name or attach an existing checkout.
+
+## Review changes
+
+Enable Git in **Plugins**. Select **Changes** in the chat header or press **Cmd/Ctrl + D**. **Uncommitted changes** shows working changes. **Compare changes** lets you inspect a commit or compare a local branch to HEAD from their merge base.
+
+Select lines and choose **Add to chat** to append an excerpt with the path to the draft. Mark reviewed patches with **Viewed**. Recheck a patch when it changes. Comparisons leave the branch unchanged. See [Git SDK methods](/en/server/files).

@@ -1,0 +1,13 @@
+{
+  "extends": "@inf.codes/tsconfig/react.json",
+  "compilerOptions": {
+    "types": ["bun", "react-dom"],
+    "allowImportingTsExtensions": true,
+    "paths": {
+      "@inf.codes/plugin-sdk": ["../../packages/plugin-sdk/src/server.ts"],
+      "@inf.codes/plugin-sdk/*": ["../../packages/plugin-sdk/src/*"],
+      "@inf.codes/ui-runtime": ["../../packages/ui-runtime/src/index.tsx"]
+    }
+  },
+  "include": ["examples/**/*.ts", "examples/**/*.tsx", "tests/**/*.ts"]
+}

@@ -1,0 +1,36 @@
+---
+title: "The providerTools adapter"
+description: "Gather one turn's tools and skills, pass results back to the agent and finish a response stream correctly."
+---
+
+## Prepare a turn
+
+Call `await providerTools(ctx, input, models?, continueQuestions?)` from `@inf.codes/plugin-sdk/tools` once inside `Provider.run`. Call history and markers belong to this turn alone.
+
+| Field | Destination |
+| --- | --- |
+| `definitions` | Native model tool declarations with names, descriptions and `inputSchema` |
+| `instructions` | Instructions for the current request with available tools |
+| `skillPrompt` | Text blocks in the current user request with selected skills and quoted plugin context |
+
+Supply your own `stream` in this example. Use the active session and end iteration normally only after a successful final agent event. Throw from the generator on interruption.
+
+<include meta="[adapter.ts]">../../../examples/recipes/adapter.ts</include>
+
+## Invoke a tool
+
+Handle native requests during streaming with `await tools.invoke({ name, callId, arguments: args }, withdrawn)`. Return `success` and `text` to the agent with the original `callId`. The optional `withdrawn` callback checks whether a request was withdrawn. The adapter rejects unknown names, duplicate IDs and calls beyond 256 per turn. It reports the start and result as an `Activity`. A `PluginError` includes its code in the response text.
+
+For operations requiring the current provider's models, pass a `models` function returning `{ id, name }` entries as the third argument. The adapter adds up to 512 entries only when needed. This avoids an RPC cycle back to the active provider.
+
+## Finish the stream
+
+1. Await each `delta(chunk)` in order. Ordinary text streams to chat. A possible single-line command stays buffered.
+2. If the protocol distinguishes messages, mark boundaries with `nextMessage(allowedFallbacks)`. The list defaults to empty. The call narrows the allowed set while retaining call history.
+3. On a successful end call `finish(true, finalText)`. Supply authoritative final text if the protocol provides it. It must match the stream. Use `finish(false)` on interruption.
+
+A fallback call requires a complete one-line reply up to 24 × 1024 characters with a current marker and a JSON object, before any other tool call in the turn. Never interpret quotations, replayed history, tool output or partial replies as commands.
+
+## Continue after a questionnaire
+
+Pass `true` as the fourth argument to retain a fallback questionnaire result. `takeQuestionAnswer()` returns it once and clears the field. After successful completion, submit the answer to the same session once. [ACP](/en/ai/acp) demonstrates continuation without resending the original request.

@@ -1,0 +1,52 @@
+---
+title: "Testing and CLI"
+description: "Check each layer from argument schemas to persistence and updates on a second device."
+---
+
+## Prepare the sources
+
+The [first plugin](/en/quickstart) only needs the archive. For the builder and CLI, use a checkout and the Bun version from `packageManager` in the root `package.json`.
+
+```sh
+git clone https://github.com/inf-codes/inf.git
+cd inf
+bun install --frozen-lockfile
+bun run test:docs
+```
+
+The last command checks examples and the [reference](/en/reference) against the SDK. In an existing checkout run commands from its root.
+
+## Check an installed method
+
+On macOS or Linux, keep the app or Core running. Set `INF_PROFILE` to the absolute directory of the running Core profile. The CLI uses its local Unix socket. It does not start a server.
+
+```sh
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin list
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin info example.scratchpad
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad save --help
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad load
+```
+
+With Scratchpad installed in an empty test profile, `load` returns `{ "value": "", "revision": 0 }`. This next call creates a record only when no note exists.
+
+```sh
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad save --body "Hello" --revision 0
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad load
+```
+
+Check for `value: "Hello"` and `revision: 1`. Repeating `save` at revision 0 should give `revision_conflict`. Use a separate test profile to protect working data. Success prints JSON to stdout. Failures produce JSON on stderr and a nonzero exit code.
+
+## Arguments and remote computers
+
+- With `schemas`, the CLI accepts both `--workspace-id` and `--workspaceId` for the same field. Numbers convert according to type. For booleans use `--flag` and `--no-flag`. Repeat a flag for string arrays.
+- Pass nested data as a single object, for example `--json '{"body":"Hello","revision":0}'`. Use `--input -` for stdin. Without a schema named flags carry strings.
+- `bun apps/cli/index.ts --profile "$INF_PROFILE" devices` lists connected devices. Insert `--node "$PEER"` after the profile path and before `plugin` to target a paired computer. Set `$PEER` to its device ID.
+
+## Before releasing
+
+1. Check an unknown field, empty string, wrong type and missing required parameter. Confirm that stored data stays unchanged.
+2. Try two writes at the same revision. Check the successful result, the conflict and preservation of both drafts.
+3. Check disabling and re-enabling, migration from the old schema, missing grants and an unavailable node. Switching computers should hide data from the old profile.
+4. For a view, test keyboard input, narrow windows and a phone. For a provider, test cancellation, waiting for input, duplicate calls and an interrupted stream.
+
+The monorepo includes `bun test ./packages/plugin-sdk` and `bun test ./packages/ui-runtime/tests`. The integration suites `bun run test:unified`, `bun run test:official` and `bun run test:views` need the Core build toolchain. The last also requires Chrome. See [troubleshooting](/en/release/errors).

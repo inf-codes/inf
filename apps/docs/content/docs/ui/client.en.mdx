@@ -1,0 +1,37 @@
+---
+title: "UI client and host"
+description: "Understand how a trusted view selects a computer, synchronizes state and loads views."
+---
+
+## Subscribe to Core
+
+`useCore()` subscribes the component to a `Client`. It returns `state: Snapshot | null`, `error`, `selected` and client functions. `selected` holds the selected device ID or `null` for local mode. A disconnection can leave a previous snapshot visible. Show the error alongside stale data. [Isolated views](/en/ui/isolation) receive only projected state and `plugin`.
+
+<include meta="[ComputerList.tsx]">../../../examples/recipes/client.tsx</include>
+
+| Function | Route and effect |
+| --- | --- |
+| `local(method, params)` | Always local transport. For example, `network.list` returns a `Network` with its devices |
+| `query(method, params)` | Selected node. Reads without a subsequent refresh |
+| `call(method, params)` | Selected node. On success refreshes the snapshot if selection is unchanged |
+| `plugin(id, method, params)` | Sends `plugin.call` through `call`. Prefer this for plugin methods |
+| `selectNode(peer)` | Loads the target's snapshot. The last of competing switches wins |
+
+A `Snapshot` carries `identity`, `projects`, `workspaces`, `chats`, `turns`, `messages`, `plugins` and `cursor`. UI and server types for the same entities have different optional fields. Use `PluginMetadata` and `SkillSummary` for cards. `OfficialStatus` reports catalog state. `PluginRequirement` identifies the minimum versions for blocked releases.
+
+## Construct a host client
+
+`new Client(transport, mobile)` takes a `Transport`, an async function of a method name and argument object. Remote calls travel through `network.call`. `getSnapshot()` returns the current connection. `subscribe(notify)` returns an unsubscribe function. `start(600)` starts polling and returns a stop function. `refresh(true)` checks `events.list` after the cursor. `refresh()` rereads the snapshot. A mobile client with no selection looks for an online computer.
+
+The client retries reads after reconnection. Commands never replay automatically. Use `errorMessage(reason)` for display. Reconcile uncertain writes using the operation ID.
+
+## Cache metadata
+
+Build a `metadata.key(identity, plugin, method)` with the plugin version and CLI binding revision. `metadata.peek(key)` reads synchronously. `metadata.load(key, fetch, refresh)` coalesces concurrent reads. Data normally stays fresh for 30 seconds. A forced refresh skips that window and retains a previous result for up to ten minutes. The memory cache holds up to 32 settled entries. Use it for identical parameterless reads. Exclude commands, keys and chat history.
+
+## Registry and updates
+
+- `Registry` accepts the required root owner's ID and a list of mandatory plugins. `register` and `replace` stage contributions together. Use `get`, `catalog` and `subscribe` to display and observe slots. `setEnabled` controls optional owners.
+- `Runtime` receives `client`, `registry` and optional `views`. Register `app.root/v1` under the owner from `distribution.json` before rendering. `Slot` separates rendering errors by contribution. `Icon` displays a bundled glyph as a mask. Give the button its own accessible name.
+- `useViews()` returns `LocalViews` or `undefined`. The manager connects with `connect`, lists with `list`, checks the catalog with `scan` and offers `setEnabled`, `update` and `rollback`. `verifyRelease(envelope, publisher)` checks a signed package carrying a `ViewManifest`. See [updates](/en/release/updates).
+- `AppUpdate` and `AppUpdateAction` describe local app installation. Handle the `enabled: false` variant. Checking, downloading, installing and automatic downloads target the current device.

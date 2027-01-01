@@ -1,0 +1,44 @@
+---
+title: "Провайдеры агентов"
+description: "Реализуйте обработку хода, поток ответа, запрос ввода и отчёт о работе агента."
+---
+
+## Локальный пример без модели
+
+Провайдер — доверенный сервер с разрешением `provider.run`. Обязательны оба приватных метода. `provider.id` должен совпадать с ID плагина. Провайдер ниже возвращает текст запроса, а на `/ask` переходит в ожидание.
+
+```json title="plugin.json"
+{
+  "id": "example.echo",
+  "version": "1.0.0",
+  "name": "Local echo",
+  "entries": { "server": "server.ts" },
+  "permissions": ["provider.run"],
+  "provider": { "id": "example.echo", "name": "Local echo", "optional": true },
+  "methods": ["provider.run", "provider.respond"]
+}
+```
+
+<include meta="[server.ts]">../../../examples/recipes/provider.ts</include>
+
+`ctx.providers.register` принимает объект `Provider`. `run` получает `ProviderRequest` с `turnId`, `chatId`, `providerId`, текстом и параметрами модели. После `waiting_for_input` Core вызывает `respond` с дополнительным `answer`. Это отдельный вызов. Храните нужное состояние в [хранилище](/server/storage). Если процесс должен остаться живым, используйте [ask или askForm](/ai/tools) внутри `run`.
+
+## Вход и завершение
+
+- Текстовый `ProviderFile` содержит декодированный `content`. Для изображения доступны `data` в base64 и `mime`. Проверьте возможности модели до передачи вложений.
+- При `forkFrom` и `history` используйте `branchContext(input)` для процитированного контекста новой ветки. Исключите повтор истории при восстановлении нативной сессии. `pluginContext` передаётся как справочные данные. Подключить навыки поможет [адаптер](/ai/adapter).
+- Отдавайте текст последовательно через `await ctx.turn.delta({ text })`. Возвращайте `ProviderResult` со статусом `completed` после последнего фрагмента, `waiting_for_input` с вопросом для отдельного ответа или `running` для незавершённого хода. Обычному синхронному обработчику нужен явный конец. При ошибке выбрасывайте `PluginError`.
+
+## Прогресс и уточнения
+
+`ctx.turn.report` принимает `model`, `usage` с `used` и `limit`, отдельный `activity` типа `Activity`, `subagent` типа `Subagent` или флаг `canSteer`. Для обновлений одного действия сохраняйте его ID. Передавайте понятные названия, статусы и короткое описание без секретов.
+
+Если поддерживаете уточнения, читайте `readEvent()` из [NativeStream](/server/process). Передайте `steer.text` агенту и вызовите `ctx.turn.steered({ id: steer.id, accepted })` по фактическому результату. Скрывайте возможность уточнения, когда сеанс больше не принимает сообщения.
+
+## Изображения
+
+`ctx.turn.image` принимает `{ name, mime, data }` для PNG, JPEG или WebP. Для `captureImages` крупная строка base64 от 512 КиБ может прийти как `{ imageRef, mime }`. Передайте `data: { imageRef }` один раз до остановки того же процесса. Хост вытесняет старые ссылки при превышении 32 МиБ. На ход разрешено до 16 изображений и 24 МиБ base64 суммарно.
+
+## Список доступных агентов
+
+Отдельный доверенный сервер с `providers.read` получает `ctx.providers.list()`. Покажите `id`, `name`, `enabled` и `configured` раздельно. Для собственной проверки настройки провайдера задайте `provider.configuredKey` и `values.own`. Core ожидает `true` в ключе уровня `profile`. Для нативного CLI также важна привязка. Рабочие реализации — [Codex](https://github.com/inf-codes/inf/tree/main/plugins/provider-codex) и [Claude Code](https://github.com/inf-codes/inf/tree/main/plugins/provider-claude).

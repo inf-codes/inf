@@ -26,17 +26,24 @@ test("app directory names map to the real Turbo names and Bun test paths", async
     "apps/desktop/release.ts",
     "apps/mobile/updates.ts",
     "apps/web/app/page.tsx",
+    "apps/docs/content/docs/index.mdx",
     "apps/mobile/bridge.test.ts",
   ];
   const checks = checksFor(files);
-  expect(checks.workspaces).toEqual(["app-desktop", "app-mobile", "web"]);
+  expect(checks.workspaces).toEqual([
+    "app-desktop",
+    "app-mobile",
+    "web",
+    "docs",
+  ]);
   expect(checks.tests).toEqual([
     "./apps/desktop/release.test.ts",
     "./apps/mobile",
     "./apps/web/tests",
+    "./apps/docs/tests",
   ]);
   expect(checks.compile).toBe(false);
-  for (const dir of ["desktop", "mobile", "web"]) {
+  for (const dir of ["desktop", "mobile", "web", "docs"]) {
     const pkg = await Bun.file(
       `${import.meta.dir}/../apps/${dir}/package.json`,
     ).json();
@@ -87,6 +94,7 @@ test("shared inputs cover manifests, skills, bundled media and consumers outside
     expect(checks.tests).toContain("./packages");
     expect(checks.tests).toContain("./plugins");
     expect(checks.tests).toContain("./apps/mobile");
+    expect(checks.tests).toContain("./apps/docs/tests");
   }
 });
 

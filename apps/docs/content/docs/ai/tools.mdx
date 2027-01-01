@@ -1,0 +1,67 @@
+---
+title: "Инструменты и формы"
+description: "Объявите инструмент, обработайте аргументы модели и задайте вопрос в текущем чате."
+---
+
+## Минимальный инструмент
+
+Доверенный сервер регистрирует один блок `tool` и приватный метод `tool.run`. Имя инструмента содержит до 64 латинских букв, цифр, `_` или `-`. Префикс `inf_skill_` зарезервирован. Добавьте краткое описание, закрытую `inputSchema` и, если нужны правила применения, `instructions`. Плагин инструмента и провайдер регистрируются отдельно.
+
+```json title="plugin.json"
+{
+  "id": "example.counter",
+  "name": "Text counter",
+  "version": "1.0.0",
+  "entries": { "server": "server.ts" },
+  "permissions": [],
+  "methods": ["tool.run"],
+  "tool": {
+    "name": "count_characters",
+    "description": "Count Unicode code points in a nonblank string.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value"],
+      "properties": { "value": { "type": "string", "maxLength": 4000 } }
+    }
+  }
+}
+```
+
+<include meta="[server.ts]">../../../examples/recipes/tool.ts</include>
+
+`ctx.tools.register` связывает обработчик с `tool.run`. В `ToolRequest` Core передаёт `turnId`, `chatId`, `providerId`, `callId`, `fallback` и иногда `models`. Только `arguments` содержит аргументы модели. Проверяйте их как внешний ввод. Для вложенных массивов объектов явно описывайте `items` с закрытыми `properties` и `required`. Для проверки примера передайте `{ "value": "abc" }` через провайдера и ожидайте `{ "characters": 3 }`.
+
+## Что делает провайдер
+
+1. `ctx.turn.tools()` возвращает доступные в этом ходе `ProviderTool` с именами, инструкциями, схемами и маркерами.
+2. Передайте схему модели. Для её запроса соберите `ToolCall` с `name`, уникальным `callId` и объектом `arguments`.
+3. `await ctx.turn.callTool(call)` проверяет привязку и схему, затем передаёт запрос владельцу и возвращает JSON. Отправьте результат в тот же сеанс с тем же ID. [Общий адаптер](/ai/adapter) ведёт журнал действий и ограничивает дубликаты.
+
+Клиентский RPC не может запустить `tool.run`. Доступ к инструментам появляется в живом ходе. Действия со внешними эффектами проектируйте с учётом отмены и повторных запросов.
+
+## Запросить решение
+
+Провайдер с `provider.run` или доверенный обработчик `tool.run` с `turn.ask` может вызвать `ctx.turn.ask({ question, choices })` для одной строки или `ctx.turn.askForm` для формы. Укажите уникальные ID вопросов типа `Question`.
+
+```ts
+const answers = await ctx.turn.askForm({
+  question: "Choose an output",
+  questions: [{
+    id: "format",
+    prompt: "Which format?",
+    allowFreeText: false,
+    multiSelect: false,
+    required: true,
+    options: [
+      { label: "Plain text", value: "txt" },
+      { label: "Markdown", value: "md" },
+    ],
+  }],
+});
+return { format: answers.format[0] };
+```
+
+Форма возвращает массив выбранных значений на каждый ID. Параметры `multiSelect`, `allowFreeText` и `required` задают поведение. Для краткого заголовка есть `shortLabel`, для вариантов — `description` и `preview`. Во время ожидания ход занимает место. В инструменте ожидание завершается максимум через 240 секунд либо по более раннему дедлайну провайдера. Закрытие формы или тайм-аут не дают ответа.
+
+Для замены отсутствующей формы провайдера задайте `tool.fallbackFor: "questions"` и разрешение `turn.ask`. Провайдер с `nativeQuestions: true` такое дополнение не увидит. Включайте этот флаг только при поддержке вопросов во всех режимах. Рабочий пример — [Ask User Question](https://github.com/inf-codes/inf/tree/main/plugins/ask-user-question).

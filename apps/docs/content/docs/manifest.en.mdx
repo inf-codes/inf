@@ -1,0 +1,51 @@
+---
+title: "The plugin.json manifest"
+description: "Connect files to a stable ID, entry points, methods and permissions."
+---
+
+## Pick the parts you need
+
+Put one `plugin.json` at the folder root. The smallest example adds a view with no server.
+
+```json title="plugin.json"
+{
+  "id": "example.greeting",
+  "name": "Greeting",
+  "version": "1.0.0",
+  "entries": { "view": "ui.tsx" },
+  "requires": { "uiApi": "^1.0.0", "slots": ["workbench.tools/v1"] },
+  "permissions": []
+}
+```
+
+```tsx title="ui.tsx"
+import { defineView } from "@inf.codes/ui-runtime";
+
+export default defineView((ui) => {
+  ui.slots.add("workbench.tools/v1", () => <span>Hello</span>);
+});
+```
+
+| Parts | Files in `entries` | Other fields |
+| --- | --- | --- |
+| View only | `view`, optional `style` | `requires` and UI grants in `permissions` |
+| View and server | `view`, `server`, `style` (optional for isolated folders) | `requires`, `methods`, server grants in `permissions`, UI grants in `viewPermissions` |
+| Server only | `server` | `methods`, `permissions`. Use a [server build](/en/release/distribution). Source folder installs require a view |
+
+See [Scratchpad](/en/quickstart) for a combined manifest. Add `schemas` for [RPC validation](/en/server/rpc) and put [migrations](/en/server/storage) in a separate `migrations.ts` file beside the manifest.
+
+## Isolated folder rules
+
+- The `id` owns the data and addresses RPCs. Use at most 96 bytes and at least two dot-separated segments. Start each segment with a lowercase ASCII letter, then use lowercase letters, digits, `_` or `-`. The prefix `inf.` is reserved.
+- `version` consists of three decimal numbers of up to eight digits each, such as `0.12.3`. Skip leading zeros, tags and build suffixes.
+- A card can include `name`, `description`, `author`, `usage`, `category` (up to 2048 bytes each), `keywords` (up to 32 unique strings of 80 bytes each) and an `icon` such as `ph:pencil-line`. Keep only the fields you need. Use `readme` and `screenshots` in a [listing](/en/release/distribution).
+- Specify relative paths in `entries`. Use `.ts` or `.js` for the server. Views can also use `.tsx` or `.jsx`. Supply plain `.css` for styles. Include file extensions on local imports.
+- Set `requires.uiApi` to exactly `^1.0.0`. List up to 32 unique extension points in `requires.slots` with versions from `/v1` through `/v999`, such as `workbench.pages/v1`. Check that the active host [mounts the slot](/en/ui/slots).
+- For a server, list 1 to 32 unique `methods`. Dots separate name segments, as in `notes.save`. This gives a method an address. Register its implementation with `ctx.rpc.handle`. List up to 16 server grants and 32 UI grants. Keep entries unique.
+- Omit `optional`, `unified`, `serverPermissions`, `minCoreVersion` and `minAppVersion`. The importer accepts a closed set of fields.
+
+## What the compiler sees
+
+Stay within 128 UTF-8 files, 12 path components and 4 MiB in total. Individual files can use up to 1 MiB. Keep the manifest within 32 KiB both before and after normalization. Use ordinary files without symlinks or hard links. The compiled view including CSS and metadata and the compiled server module each have a 1 MiB budget.
+
+Folder imports resolve local files and approved [UI modules](/en/ui/isolation). The server may import `@inf.codes/plugin-sdk` and `@inf.codes/plugin-sdk/server`. The compiler skips package installation and project scripts. In a monorepo workspace, declare the SDK at `workspace:*` for editor completion. The import rules stay the same.
