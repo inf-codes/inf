@@ -63,7 +63,7 @@ export function SubagentRows({
         id={listId}
         hidden={collapsed}
         aria-label="Subagents"
-        className="col-span-full row-start-2 m-0 ms-4 mt-1 list-none border-s border-foreground/15 p-0"
+        className="col-span-full row-start-2 m-0 ms-4 mt-1 list-none p-0"
       >
         {agents.map((agent, index) => {
           const name =

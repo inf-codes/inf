@@ -332,7 +332,7 @@ export function ChatList(context: Selection) {
                   ? { marginInlineStart: Math.min(depth, 4) * 16 }
                   : undefined
               }
-              className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto] ${depth ? "border-s border-foreground/15" : "my-1"}`}
+              className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto] data-[chat-depth=0]:my-1"
             >
               <ChatRow
                 row={row}
