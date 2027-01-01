@@ -1,6 +1,7 @@
 {
   "id": "inf.provider-claude",
-  "version": "0.1.0",
+  "version": "0.1.1",
+  "minCoreVersion": "1.3.1",
   "name": "Claude Code",
   "description": "Use a local Claude Code process for turns.",
   "author": "inf.codes",
@@ -48,7 +49,7 @@
           ],
           "mode": "stdio",
           "cwd": "private",
-          "timeoutMs": 300000
+          "timeoutMs": 172800000
         }
       }
     }

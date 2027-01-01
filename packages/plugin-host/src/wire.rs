@@ -1,4 +1,4 @@
-use crate::PluginResult;
+use crate::{PluginResult, StreamBudget};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json};
 use std::{
@@ -13,12 +13,14 @@ use std::{
 const MAX_FRAME: usize = 4 * 1024 * 1024;
 const MAX_CALLS: usize = 256;
 pub const TIMEOUT: Duration = Duration::from_secs(5);
+pub const TOOL_WATCHDOG: Duration = Duration::from_secs(305);
 
 #[derive(Serialize, Deserialize)]
 pub struct Request {
     pub source: String,
     pub method: String,
     pub params: Value,
+    pub streaming: bool,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -81,11 +83,12 @@ pub fn invoke(
     timeout: Duration,
     callback: impl FnMut(&str, Value) -> PluginResult,
 ) -> PluginResult {
-    let timeout = timeout.min(Duration::from_secs(305));
+    let timeout = worker_timeout(method, timeout);
     let request = Request {
         source: source.into(),
         method: method.into(),
         params,
+        streaming: timeout > TOOL_WATCHDOG,
     };
     let mut child = Command::new(program)
         .arg("--plugin-worker")
@@ -123,6 +126,13 @@ pub fn invoke(
     }
 }
 
+fn worker_timeout(method: &str, requested: Duration) -> Duration {
+    requested.min(match method {
+        "provider.run" | "provider.respond" => crate::PROVIDER_WATCHDOG,
+        _ => TOOL_WATCHDOG,
+    })
+}
+
 fn exchange(
     mut writer: impl Write,
     mut reader: impl BufRead,
@@ -130,12 +140,13 @@ fn exchange(
     max_calls: usize,
     mut callback: impl FnMut(&str, Value) -> PluginResult,
 ) -> PluginResult {
+    let mut calls = StreamBudget::new(max_calls, request.streaming);
     send(&mut writer, request).map_err(host_error)?;
-    for index in 0..=max_calls {
+    loop {
         match receive(&mut reader).map_err(host_error)? {
             Event::End { result } => return result,
             Event::Call { method, params } => {
-                if index == max_calls
+                if !calls.consume(1)
                     || method.is_empty()
                     || method.len() > 128
                     || !params.is_object()
@@ -152,12 +163,43 @@ fn exchange(
             }
         }
     }
-    unreachable!()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_provider_methods_get_the_long_watchdog() {
+        let session = Duration::from_secs(48 * 60 * 60);
+        assert_eq!(crate::PROVIDER_TIMEOUT, session);
+        for method in ["provider.run", "provider.respond"] {
+            assert_eq!(worker_timeout(method, Duration::MAX), session + TIMEOUT);
+            assert_eq!(worker_timeout(method, TIMEOUT), TIMEOUT);
+        }
+        for method in ["provider.check", "tool.run", "worker.assist", "catalog"] {
+            assert_eq!(
+                worker_timeout(method, Duration::MAX),
+                Duration::from_secs(305)
+            );
+        }
+    }
+
+    #[test]
+    fn stream_quotas_renew_without_banking_unused_capacity() {
+        let mut budget = StreamBudget::new(8, true);
+        let end = budget.renew_at.unwrap();
+        assert!(budget.consume_at(8, end - Duration::from_secs(1)));
+        assert!(!budget.consume_at(1, end - Duration::from_nanos(1)));
+        assert!(budget.consume_at(8, end));
+        let later = end + Duration::from_secs(2 * 60 * 60);
+        assert!(!budget.consume_at(9, later));
+        assert!(budget.consume_at(8, later));
+        assert!(!budget.consume_at(1, later));
+        let mut fixed = StreamBudget::new(8, false);
+        assert!(fixed.consume(8));
+        assert!(!fixed.consume_at(1, later));
+    }
 
     #[test]
     fn rejects_truncated_malformed_and_oversized_frames() {
@@ -178,6 +220,7 @@ mod tests {
             source: String::new(),
             method: "test".into(),
             params: json!({}),
+            streaming: false,
         };
         let result = exchange(io::sink(), &reply[..], request, MAX_CALLS, |_, _| {
             panic!("Unexpected callback")

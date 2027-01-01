@@ -1,6 +1,7 @@
 //! Native operations are opted into by the local node owner. The JS worker can
 //! select only a declared operation, never an executable, argv or environment.
 use crate::{Core, Error, Result};
+use inf_plugin_host::PROVIDER_TIMEOUT;
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -16,6 +17,9 @@ mod http;
 mod process;
 mod vault;
 pub(crate) use http::{Endpoints, validate_http};
+
+const DEFAULT_TIMEOUT: Duration = Duration::from_secs(30);
+const MAX_OPERATION_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 
 pub(crate) struct Resources {
     profile: PathBuf,
@@ -74,6 +78,14 @@ struct Operation {
     secret_env: BTreeMap<String, Secret>,
 }
 
+impl Operation {
+    fn timeout(&self) -> Duration {
+        self.timeout_ms
+            .map(Duration::from_millis)
+            .unwrap_or(DEFAULT_TIMEOUT)
+    }
+}
+
 #[derive(Deserialize, serde::Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 struct Secret {
@@ -105,6 +117,7 @@ pub(crate) fn valid_permission(s: &str) -> bool {
 
 pub(crate) fn validate(binaries: &Binaries, permissions: &[String]) -> Result<()> {
     let bad = || Error::new("invalid_manifest", "Invalid binary operation or target");
+    let provider = permissions.iter().any(|p| p == "provider.run");
     for (binary, entry) in binaries {
         if !name(binary)
             || entry.operations.is_empty()
@@ -127,10 +140,16 @@ pub(crate) fn validate(binaries: &Binaries, permissions: &[String]) -> Result<()
             }
         }
         for (method, op) in &entry.operations {
+            let max_timeout = if provider && op.mode == Mode::Stdio {
+                PROVIDER_TIMEOUT
+            } else {
+                MAX_OPERATION_TIMEOUT
+            };
             if !name(method)
                 || op.args.len() > 64
                 || op.args.iter().any(|a| a.len() > 4096 || a.contains('\0'))
-                || !(1..=300000).contains(&op.timeout_ms.unwrap_or(30000))
+                || op.timeout().is_zero()
+                || op.timeout() > max_timeout
                 || (op.mode == Mode::Stdio && !op.secret_env.is_empty())
                 || op.secret_env.len() > 16
             {
@@ -203,7 +222,11 @@ impl Resources {
         permissions: &'a [String],
         turn_id: Option<&'a str>,
     ) -> Session<'a> {
-        let duration = if turn_id.is_some() { 300 } else { 30 };
+        let duration = if turn_id.is_some() {
+            PROVIDER_TIMEOUT
+        } else {
+            DEFAULT_TIMEOUT
+        };
         Session {
             resources: self,
             core,
@@ -212,7 +235,7 @@ impl Resources {
             binaries,
             permissions,
             turn_id,
-            deadline: Instant::now() + Duration::from_secs(duration),
+            deadline: Instant::now() + duration,
             http_requests: 0,
             process: None,
         }
@@ -295,4 +318,32 @@ fn protected_file(_: &Path) -> Result<File> {
         "unsupported_target",
         "Private resource files require Unix",
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn long_native_timeouts_require_a_streaming_provider() {
+        let accepts = |mode: &str, ms: u64, provider: bool| {
+            let binaries: Binaries = serde_json::from_value(json!({
+                "agent": {"source":"installed","operations":{
+                    "session": {"args":[], "mode":mode, "timeoutMs":ms}
+                }}
+            }))
+            .unwrap();
+            let mut permissions = vec!["process.run:agent/session".into()];
+            if provider {
+                permissions.push("provider.run".into());
+            }
+            validate(&binaries, &permissions).is_ok()
+        };
+        assert!(accepts("stdio", 172_800_000, true));
+        assert!(!accepts("stdio", 172_800_001, true));
+        assert!(!accepts("stdio", 0, true));
+        assert!(accepts("stdio", 300_000, false));
+        assert!(!accepts("stdio", 300_001, false));
+        assert!(!accepts("run", 300_001, true));
+    }
 }

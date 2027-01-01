@@ -132,9 +132,9 @@ The [public types](src/server.ts) describe the method inputs and outputs. A meth
 | `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                                     |
 | `process.run:agent/session`          | `process.spawn` or `process.run` for one native operation                         |
 
-Each invocation starts a fresh QuickJS subprocess with a 32 MiB JS heap, a 512 KiB stack and a five-second JS execution budget. Normal calls have five seconds of wall time and 256 callbacks. Plugins declaring binaries and workers declaring HTTPS have up to 35 seconds of wall time, or 305 seconds for a native provider, with up to 16,384 callbacks. JSON frames must fit in 4 MiB. A host callback can finish after the worker deadline. QuickJS exposes no ambient Bun, Node, filesystem or network API. This process boundary lacks an OS sandbox.
+Each invocation starts a fresh QuickJS subprocess with a 32 MiB JS heap, a 512 KiB stack and a five-second JS execution budget. Normal calls have five seconds of wall time and 256 callbacks. Plugins declaring binaries and workers declaring HTTPS have up to 35 seconds of wall time with up to 16,384 callbacks. Live provider sessions have up to 48 hours plus five seconds for worker shutdown. Their five seconds of JS time and 16,384 callbacks renew every five minutes without accumulating unused capacity. JSON frames must fit in 4 MiB. A host callback can finish after the worker deadline. QuickJS exposes no ambient Bun, Node, filesystem or network API. This process boundary lacks an OS sandbox.
 
-An active provider can opt into `process.spawn({binary, operation, captureImages: true})` for JSON stdio operations. The host can receive up to 32 MiB per line and 128 MiB total in this mode. It replaces large (at least 512 KiB) base64 PNG, JPEG and WebP strings with `{imageRef, mime}` before passing each frame to JavaScript. The remaining message must still fit the IPC limit. Submit a reference with `turn.image({name, mime, data: {imageRef}})` before stopping the process. References are single-use, private to that process and evicted oldest first above 32 MiB. Core validates the bytes and limits outputs to 16 images and 24 MiB of base64 combined per turn.
+An active provider can opt into `process.spawn({binary, operation, captureImages: true})` for JSON stdio operations. This raises the per-line limit from 4 to 32 MiB and the stream budget from 16 to 128 MiB. For provider streams longer than five minutes, only the stream budget renews every five minutes. The host replaces large (at least 512 KiB) base64 PNG, JPEG and WebP strings with `{imageRef, mime}` before passing each frame to JavaScript. The remaining message must still fit the IPC limit. Submit a reference with `turn.image({name, mime, data: {imageRef}})` before stopping the process. References are single-use, private to that process and evicted oldest first above 32 MiB. Core validates the bytes and limits outputs to 16 images and 24 MiB of base64 combined per turn.
 
 ## Child chats
 
@@ -197,7 +197,7 @@ For an array of objects, declare an explicit `items` schema with `type: "object"
 
 A trusted bundled plugin declares a `tool` and the private `tool.run` method. Register the handler with `ctx.tools.register`. A provider discovers tools through `ctx.turn.tools()` and invokes one through `ctx.turn.callTool` during its own turn. Core supplies the caller identity and routes the operation to the tool owner. Public RPC cannot invoke `tool.run`. See [Inf Control](../../plugins/inf-control/README.md) and the [provider adapter](src/tools.ts). Use `ctx.runtime.sessionId()` to scope temporary approvals to the current activation.
 
-Grant `turn.ask` to let a trusted tool call `ctx.turn.askForm({ question, questions })` during its invocation. Core binds the form to the active chat and returns selected values by question ID. The wait ends after 240 seconds or at the provider session deadline, whichever comes first. Cancellation and expiry supply no answer. A tool with this permission has the provider's 305-second worker timeout. Public RPCs and jobs cannot open a form.
+Grant `turn.ask` to let a trusted tool call `ctx.turn.askForm({ question, questions })` during its invocation. Core binds the form to the active chat and returns selected values by question ID. The wait ends after 240 seconds or at the provider session deadline, whichever comes first. Cancellation and expiry supply no answer. A tool with this permission has a 305-second worker timeout. Public RPCs and jobs cannot open a form.
 
 Use `"fallbackFor": "questions"` inside `tool` for a questionnaire that supplements providers without native support. Providers with `"nativeQuestions": true` in `provider` cannot discover or call that fallback. Only declare it if interactive questions are available in every mode. Codex handles native questions and keeps the optional tool available for ordinary conversations. The [Ask User Question plugin](../../plugins/ask-user-question/) returns the questions and an `answers` object keyed by prompt. The ACP adapter can continue once in its existing session with the submitted answers.
 
@@ -238,6 +238,8 @@ Core drops response headers, suppresses transport errors containing URLs and rej
 
 Declare binary names and operations in the manifest, with fixed `args`, `mode` (`run` or `stdio`), `cwd` (`private` or the active turn's `workspace`) and an optional `timeoutMs`. Source `installed` uses an existing local executable. Source `bundled` supplies a `targets` map such as `{ "aarch64-apple-darwin": "bin/agent" }`. The builder copies each target and writes its SHA-256 digest.
 
+`timeoutMs` defaults to 30,000. Core 1.3.1 accepts 1–172,800,000 ms for a provider's `stdio` operations and 1–300,000 ms otherwise. The deadline is capped by the remaining session time. Outside a provider turn, native operations share 30 seconds. A timeout change requires a matching owner binding or grant.
+
 Installed providers and bundled plugins with discoverable CLIs can use a local owner binding through `binaries.list`, `binaries.bind` and `binaries.unbind`. The binding pins the executable digest, plugin version and complete set of operations. This permits the selected CLI to use the local user's profile. Review the selected executable and its configuration before binding.
 
 On macOS and Linux, Core can bind enabled, bundled plugins with `autoDiscover: true` on an installed binary. The plugin version and binary declarations must match those compiled into the host. Core checks standard installation paths at startup and on local enable. The desktop Providers view checks again on focus for missing CLIs using the local-only `binaries.discover` operation. Discovery verifies the executable without running it. Downloads cannot opt themselves in. Set `INF_DISABLE_PROVIDER_DISCOVERY=1` to skip automatic binding.
@@ -250,7 +252,7 @@ For granular manual grants use `<profile>/trusted-binaries.json`, a private file
 [
   {
     "plugin": "inf.provider-acp",
-    "version": "0.1.0",
+    "version": "0.1.1",
     "binary": "agent",
     "operation": "session",
     "source": "installed",
@@ -260,7 +262,7 @@ For granular manual grants use `<profile>/trusted-binaries.json`, a private file
       "args": [],
       "mode": "stdio",
       "cwd": "workspace",
-      "timeoutMs": 300000
+      "timeoutMs": 172800000
     }
   }
 ]

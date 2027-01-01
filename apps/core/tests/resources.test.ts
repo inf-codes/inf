@@ -156,7 +156,10 @@ native(
       ).toEqual({ exitCode: 0, stdout: "v1\n" });
       await expect(
         original.plugin(plugin, "run", { ...run, operation: "hang" }),
-      ).rejects.toMatchObject({ code: "process_timeout" });
+      ).rejects.toMatchObject({
+        code: "process_timeout",
+        message: expect.stringContaining("timeoutMs=75"),
+      });
       expect(
         JSON.stringify(await original.call("state.snapshot")),
       ).not.toContain(value);

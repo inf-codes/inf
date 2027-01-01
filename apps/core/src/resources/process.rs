@@ -3,6 +3,7 @@ use crate::{
     Core, Error, Result,
     database::{emit, id, private_directory},
 };
+use inf_plugin_host::StreamBudget;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -436,9 +437,7 @@ impl Session<'_> {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
-        let deadline = self
-            .deadline
-            .min(Instant::now() + Duration::from_millis(op.timeout_ms.unwrap_or(30000)));
+        let deadline = ProcessDeadline::new(Instant::now(), self.deadline, op.timeout());
         ensure_active(self.core, self.turn_id, deadline)?;
         let child = command
             .spawn()
@@ -448,7 +447,14 @@ impl Session<'_> {
             child,
             deadline,
             buffer: Vec::new(),
-            received: 0,
+            output: StreamBudget::new(
+                if request.capture_images {
+                    images::MAX_STREAM
+                } else {
+                    MAX_STREAM
+                },
+                stdio && self.turn_id.is_some() && deadline.limit > inf_plugin_host::STREAM_WINDOW,
+            ),
             images: request.capture_images.then(images::Images::default),
             cancellation: None,
         };
@@ -630,20 +636,44 @@ fn nonblocking(pipe: &impl std::os::fd::AsRawFd) -> Result<()> {
 pub(super) struct Running {
     id: String,
     child: Child,
-    deadline: Instant,
+    deadline: ProcessDeadline,
     buffer: Vec<u8>,
-    received: usize,
+    output: StreamBudget,
     images: Option<images::Images>,
     cancellation: Option<Vec<u8>>,
 }
 
-fn ensure_active(core: &Core, turn: Option<&str>, deadline: Instant) -> Result<()> {
-    if Instant::now() >= deadline {
-        return Err(Error::new(
-            "process_timeout",
-            "Native operation exceeded its deadline",
-        ));
+#[derive(Clone, Copy)]
+struct ProcessDeadline {
+    at: Instant,
+    limit: Duration,
+}
+
+impl ProcessDeadline {
+    fn new(now: Instant, session_end: Instant, timeout: Duration) -> Self {
+        let limit = timeout.min(session_end.saturating_duration_since(now));
+        Self {
+            at: now + limit,
+            limit,
+        }
     }
+
+    fn check(self, now: Instant) -> Result<()> {
+        if now < self.at {
+            return Ok(());
+        }
+        Err(Error::new(
+            "process_timeout",
+            format!(
+                "Native operation exceeded its deadline (timeoutMs={})",
+                self.limit.as_millis()
+            ),
+        ))
+    }
+}
+
+fn ensure_active(core: &Core, turn: Option<&str>, deadline: ProcessDeadline) -> Result<()> {
+    deadline.check(Instant::now())?;
     if let Some(id) = turn {
         workspace(core, id)?;
     }
@@ -699,13 +729,7 @@ impl Running {
         match pipe.read(&mut chunk) {
             Ok(0) => return Ok(false),
             Ok(n) => {
-                self.received += n;
-                let stream_limit = if self.images.is_some() {
-                    images::MAX_STREAM
-                } else {
-                    MAX_STREAM
-                };
-                if self.received > stream_limit
+                if !self.output.consume(n)
                     || self.buffer.len() + n > self.line_limit() + chunk.len()
                 {
                     return Err(invalid_output());
@@ -803,5 +827,34 @@ impl Drop for Running {
         }
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn provider_deadline_survives_five_minutes_and_expires_at_48_hours() {
+        let now = Instant::now();
+        let end = now + Duration::from_secs(48 * 60 * 60);
+        let deadline = ProcessDeadline::new(now, end, inf_plugin_host::PROVIDER_TIMEOUT);
+        assert!(deadline.check(now + Duration::from_secs(306)).is_ok());
+        assert!(deadline.check(end - Duration::from_nanos(1)).is_ok());
+        let error = deadline.check(end).unwrap_err();
+        assert_eq!(error.code, "process_timeout");
+        assert!(error.message.contains("timeoutMs=172800000"));
+
+        let short = ProcessDeadline::new(now, end, Duration::from_secs(15));
+        assert!(short.check(now + Duration::from_secs(15)).is_err());
+        let resumed =
+            ProcessDeadline::new(end - Duration::from_secs(2), end, Duration::from_secs(15));
+        assert!(
+            resumed
+                .check(end)
+                .unwrap_err()
+                .message
+                .contains("timeoutMs=2000")
+        );
     }
 }

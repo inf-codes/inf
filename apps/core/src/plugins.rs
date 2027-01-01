@@ -5,6 +5,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     path::Path,
     sync::{Arc, Mutex, RwLock},
+    time::Duration,
 };
 mod admission;
 mod context;
@@ -816,16 +817,16 @@ impl Core {
             &m.permissions,
             turn_id,
         );
-        let timeout = if context || admission || schedule {
-            2
-        } else if turn_id.is_some()
-            || (matches!(invocation, Invocation::Tool { .. }) && m.has("turn.ask"))
-        {
-            305
+        let timeout = if turn_id.is_some() {
+            inf_plugin_host::PROVIDER_WATCHDOG
+        } else if context || admission || schedule {
+            Duration::from_secs(2)
+        } else if matches!(invocation, Invocation::Tool { .. }) && m.has("turn.ask") {
+            inf_plugin_host::TOOL_WATCHDOG
         } else if m.binaries.is_empty() && m.tool.is_none() && m.http.is_empty() {
-            5
+            Duration::from_secs(5)
         } else {
-            35
+            Duration::from_secs(35)
         };
         let mut chain = ancestors.to_vec();
         chain.push(id);
@@ -853,7 +854,7 @@ impl Core {
             &plugin.source,
             &method,
             params,
-            std::time::Duration::from_secs(timeout),
+            timeout,
             |op, args| {
                 // Scheduling is a pure function of an immutable host snapshot.
                 if schedule {

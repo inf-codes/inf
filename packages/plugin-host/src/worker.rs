@@ -7,6 +7,7 @@ use rquickjs::{
 };
 use serde_json::{Value, json};
 use std::{
+    cell::Cell,
     io,
     sync::{
         Arc,
@@ -22,7 +23,8 @@ pub fn main() -> io::Result<()> {
 }
 
 fn execute(request: Request) -> PluginResult {
-    let deadline = Instant::now() + wire::TIMEOUT;
+    let start = Instant::now();
+    let deadline = start + wire::TIMEOUT;
     let waits = Arc::new(AtomicU64::new(0));
     let budget = waits.clone();
     let expired =
@@ -33,7 +35,7 @@ fn execute(request: Request) -> PluginResult {
     runtime.set_interrupt_handler(Some(Box::new(expired.clone())));
     let context = Context::full(&runtime).map_err(engine_error)?;
     context.with(|ctx| {
-        let output = dispatch(&ctx, request, waits)
+        let output = dispatch(&ctx, request, start, waits)
             .catch(&ctx)
             .map_err(|error| {
                 if expired() {
@@ -64,12 +66,22 @@ fn engine_error(error: rquickjs::Error) -> Value {
 fn dispatch<'js>(
     ctx: &Ctx<'js>,
     request: Request,
+    start: Instant,
     waits: Arc<AtomicU64>,
 ) -> rquickjs::Result<String> {
+    let renew_at = Cell::new(start + crate::STREAM_WINDOW);
     let bridge = move |method: String, params: String| {
         let started = Instant::now();
         let reply = call_host(method, params);
-        waits.fetch_add(started.elapsed().as_micros() as u64, Ordering::Relaxed);
+        let now = Instant::now();
+        // Renew only on return from the host. A busy JS loop always hits
+        // the interrupt handler within five seconds, even after a long wait.
+        if request.streaming && now >= renew_at.get() {
+            renew_at.set(now + crate::STREAM_WINDOW);
+            waits.store((now - start).as_micros() as u64, Ordering::Relaxed);
+        } else {
+            waits.fetch_add((now - started).as_micros() as u64, Ordering::Relaxed);
+        }
         reply
     };
     ctx.globals()

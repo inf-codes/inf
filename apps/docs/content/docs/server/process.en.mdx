@@ -50,6 +50,8 @@ return result.stdout;
 
 ## Keep a session open
 
+Starting with Core 1.3.1, a provider can set `timeoutMs` up to `172800000` (48 hours) for a `stdio` operation. Codex, Claude Code, ACP and Antigravity use this limit for agent sessions. The default is 30 seconds. The host applies the shorter of the operation timeout and the time left in the session. Outside a provider turn, native operations share a 30-second budget. Changing the timeout changes the approved operation. Existing connections may need to be confirmed again in **Settings → Providers**.
+
 For an operation in `mode: "stdio"`, call `await ctx.process.spawn({ binary: "agent", operation: "session" })` with its own `process.run:agent/session` grant. This mode handles newline-delimited JSON and cannot use `secretEnv`. A `cwd` of `workspace` requires a live turn. Use `private` for a standalone check.
 
 | `NativeStream` member | Purpose |
@@ -61,4 +63,4 @@ For an operation in `mode: "stdio"`, call `await ctx.process.spawn({ binary: "ag
 | `closeInput()` | End writes when the process waits for end of input |
 | `stop()` | Stop the process. Call from `finally` |
 
-For live providers, `captureImages: true` allows up to 32 MiB per line and 128 MiB in total. Core returns a single-use `imageRef` for large images. Submit it [before stopping the process](/en/ai/providers). See the [ACP adapter](/en/ai/acp) for a complete protocol.
+The output limit is 4 MiB per line and 16 MiB per stream. For live providers, `captureImages: true` raises these limits to 32 MiB per line and 128 MiB per stream. For provider streams longer than five minutes, the byte budget renews every five minutes. The line limit always applies. Core returns a single-use `imageRef` for large images. Submit it [before stopping the process](/en/ai/providers). See the [ACP adapter](/en/ai/acp) for a complete protocol.

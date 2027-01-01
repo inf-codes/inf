@@ -1,5 +1,5 @@
 //! Re-exec this test just like the CLI or embedded desktop executable.
-use inf_plugin_host::{PluginResult, invoke, worker_main};
+use inf_plugin_host::{PROVIDER_WATCHDOG, PluginResult, invoke, invoke_with_timeout, worker_main};
 use serde_json::{Value, json};
 use std::env;
 
@@ -80,6 +80,18 @@ fn main() {
 
     let hung = run("export default () => { for (;;) {} }", no_calls).unwrap_err();
     assert_eq!(hung["code"], "plugin_timeout");
+    // The long watchdog must not give a busy provider 48 hours of JS.
+    // Bound the loop itself so a broken interrupt fails the test promptly.
+    let busy = invoke_with_timeout(
+        &env::current_exe().unwrap(),
+        "export default () => { const end = Date.now() + 8000; while (Date.now() < end) {} return true; }",
+        "provider.run",
+        json!({}),
+        PROVIDER_WATCHDOG,
+        no_calls,
+    )
+    .unwrap_err();
+    assert_eq!(busy["code"], "plugin_timeout");
     assert_eq!(run("export default () => true", no_calls), Ok(json!(true)));
     println!("Passed QuickJS worker process checks");
 }

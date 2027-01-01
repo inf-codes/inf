@@ -1,6 +1,7 @@
 {
   "id": "inf.provider-codex",
-  "version": "0.1.3",
+  "version": "0.1.4",
+  "minCoreVersion": "1.3.1",
   "name": "Codex",
   "description": "Connect to the local Codex app server.",
   "author": "inf.codes",
@@ -125,7 +126,7 @@
           "args": ["app-server", "--listen", "stdio://"],
           "mode": "stdio",
           "cwd": "workspace",
-          "timeoutMs": 300000
+          "timeoutMs": 172800000
         },
         "assist": {
           "args": ["app-server", "--listen", "stdio://"],

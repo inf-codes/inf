@@ -230,6 +230,56 @@ discovery(
 );
 
 discovery(
+  "extending the Codex session keeps the path but requires a fresh approval",
+  async () => {
+    const { env, standalone } = await installation();
+    const profile = newProfile();
+    const first = start(profile, productionCatalog, env);
+    let before: Tool;
+    try {
+      before = byBinary(await first.call("binaries.list")).codex;
+      expect(before).toMatchObject({ configured: true, path: standalone });
+    } finally {
+      await first.stop();
+    }
+
+    const db = new Database(join(profile, "core.sqlite"), { create: false });
+    try {
+      db.run(`UPDATE native_bindings SET version='0.1.3',
+                operations=json_set(operations,'$.session.timeoutMs',300000)
+              WHERE binary='codex'`);
+    } finally {
+      db.close();
+    }
+
+    const core = start(profile, productionCatalog, env);
+    try {
+      const current = async () =>
+        byBinary(await core.call("binaries.list")).codex;
+      expect(await current()).toMatchObject({
+        path: standalone,
+        configured: false,
+        bindingRevision: before.bindingRevision,
+        operations: { session: { timeoutMs: 172800000 } },
+      });
+      await expect(core.plugin(codex, "check")).rejects.toMatchObject({
+        code: "binary_untrusted",
+      });
+      await core.call("binaries.bind", {
+        plugin: codex,
+        binary: "codex",
+        path: standalone,
+      });
+      const approved = await current();
+      expect(approved.configured).toBe(true);
+      expect(approved.bindingRevision).toBeGreaterThan(before.bindingRevision);
+    } finally {
+      await core.stop();
+    }
+  },
+);
+
+discovery(
   "disabled plugins, restricted grants and non-bundled versions block pin refresh",
   async () => {
     const { home, env, standalone } = await installation();
@@ -442,6 +492,26 @@ test("desktop ships real adapters, excludes the fixture and enforces disabled st
   try {
     const ids = (items: Entry[]) => items.map((p) => p.id);
     const bundled = await state();
+    const tools = byBinary(await core.call("binaries.list"));
+    const session = { mode: "stdio", timeoutMs: 48 * 60 * 60 * 1000 };
+    expect(tools).toMatchObject({
+      codex: {
+        operations: {
+          session,
+          check: { timeoutMs: 15000 },
+          assist: { timeoutMs: 28000 },
+        },
+      },
+      agent: { operations: { session, catalog: { timeoutMs: 12000 } } },
+      agy: {
+        operations: {
+          session,
+          catalog: { timeoutMs: 20000 },
+          limits: { timeoutMs: 20000 },
+        },
+      },
+      claude: { operations: { prompt: session } },
+    });
     expect(ids(bundled)).not.toContain("inf.provider-test");
     expect(
       ids(
