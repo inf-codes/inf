@@ -1,4 +1,5 @@
 export const pluginId = "inf.push-notifications";
+export const appName = "inf.codes";
 export const channels = { web: 1, desktop: 2, mobile: 4 } as const;
 export type Channel = keyof typeof channels;
 export const levels = {
@@ -41,7 +42,7 @@ export type Sync = {
   next: number;
 };
 export function message({ id, nodeId, chatId, kind }: Notice) {
-  return { id, nodeId, chatId, title: "Inf", body: bodies[kind] };
+  return { id, nodeId, chatId, title: appName, body: bodies[kind] };
 }
 
 export function accepts(

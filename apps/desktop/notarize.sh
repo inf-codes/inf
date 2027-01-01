@@ -21,6 +21,10 @@ tar -xzf "$RUNNER_TEMP/desktop-input.tar.gz" -C "$image"
 
 verify_app() {
   local bundle="$1"
+  test "$(plutil -extract CFBundleName raw "$bundle/Contents/Info.plist")" = inf.codes
+  test "$(plutil -extract CFBundleDisplayName raw "$bundle/Contents/Info.plist")" = inf.codes
+  test "$(plutil -extract CFBundleIconFile raw "$bundle/Contents/Info.plist")" = icon.icns
+  cmp apps/desktop/src-tauri/icons/icon.icns "$bundle/Contents/Resources/icon.icns"
   test "$(plutil -extract CFBundleIdentifier raw "$bundle/Contents/Info.plist")" = codes.inf.ade
   test "$(plutil -extract CFBundleShortVersionString raw "$bundle/Contents/Info.plist")" = "$VERSION"
   test "$(plutil -extract CFBundleExecutable raw "$bundle/Contents/Info.plist")" = inf-desktop

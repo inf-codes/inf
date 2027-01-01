@@ -5,6 +5,8 @@ use serde_json::Value;
 use tauri::Manager;
 
 mod local_plugins;
+#[cfg(all(target_os = "macos", dev))]
+mod macos;
 mod notifications;
 mod profiles;
 mod updates;
@@ -49,6 +51,8 @@ fn main() {
         inf_core::worker_main().expect("Plugin worker failed");
         return;
     }
+    #[cfg(all(target_os = "macos", dev))]
+    macos::launch_local_app().expect("Could not start the local macOS app");
     let mut context = tauri::generate_context!();
     if profiles::separate_window() {
         context.config_mut().app.windows[0].create = false;

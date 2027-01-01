@@ -228,7 +228,7 @@ fn pick(window: WebviewWindow, core: Core) -> Result<Value> {
         let warning = if isolated {
             "Unsigned folder plugin. Its interface runs in isolation on this computer and paired clients. Approve only the access you trust."
         } else {
-            "Publisher-signed interface. It runs alongside Inf and can access your local data. Only install code you trust."
+            "Publisher-signed interface. It runs alongside inf.codes and can access your local data. Only install code you trust."
         };
         let details = format!(
             "Install {} {} on this computer?\n\n{}\n\nInterface permissions\n{}\n\nServer permissions\n{}\n\nInterface slots\n{}",

@@ -157,7 +157,7 @@ test("same-origin tabs make one claim and clicks focus Inf and navigate to the c
   ).toEqual([true, false]);
   expect(await make().display(row, granted, hidden)).toBe(false);
   expect(shown).toHaveLength(1);
-  expect(shown[0].title).toBe("Inf");
+  expect(shown[0].title).toBe("inf.codes");
   expect(shown[0].options.body).toBe(bodies.input);
   expect(shown[0].options.tag).toContain("node:chat");
   shown[0].onclick?.();
@@ -190,7 +190,7 @@ test("native desktop payload contains only the routing fields and fixed text", a
       id: row.id,
       nodeId: row.nodeId,
       chatId: row.chatId,
-      title: "Inf",
+      title: "inf.codes",
       body: bodies.error,
     },
   });

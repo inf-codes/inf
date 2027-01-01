@@ -117,7 +117,10 @@ export default defineView((ui) => {
     "chat.selection.actions/v1",
     ({ canCompose, quotation, insertText }) =>
       canCompose ? (
-        <button type="button" onClick={() => insertText(`Explain this passage.\n\n${quotation}`)}>
+        <button
+          type="button"
+          onClick={() => insertText(`Explain this passage.\n\n${quotation}`)}
+        >
           Explain
         </button>
       ) : null,

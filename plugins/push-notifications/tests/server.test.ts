@@ -367,7 +367,7 @@ test("a background tick sends a private Expo alert once, and a silent dismissal 
     body: [
       {
         to: token,
-        title: "Inf",
+        title: "inf.codes",
         body: "An agent needs your input.",
         sound: "default",
         priority: "high",

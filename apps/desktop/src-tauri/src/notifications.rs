@@ -86,7 +86,7 @@ pub(super) fn call(window: &WebviewWindow, method: &str, params: Value) -> Resul
                 service
                     .builder()
                     .id(tag)
-                    .title("Inf")
+                    .title(window.package_info().name.clone())
                     .body(field("body")?)
                     .extra("target", target)
                     .show()

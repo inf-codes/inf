@@ -360,9 +360,9 @@ export function Settings({
                   : mobile
                     ? registered
                       ? "This device is registered with Expo."
-                      : "Register this device to receive alerts through Expo even when Inf is closed."
+                      : "Register this device to receive alerts through Expo even when inf.codes is closed."
                     : ready
-                      ? "Notifications are allowed while Inf is running."
+                      ? "Notifications are allowed while inf.codes is running."
                       : "Allow system notifications to receive chat updates here."}
         </p>
         {enabled &&

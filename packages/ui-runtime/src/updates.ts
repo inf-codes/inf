@@ -262,12 +262,19 @@ export class LocalViews {
       }
       const prefix = `inf.views.v1.${state.identity.nodeId}.`;
       const previous = this.#profile;
-      const changed =
+      const newComputer =
         !previous ||
-        previous.lifetime.signal.aborted ||
+        previous.client !== client ||
         previous.prefix !== prefix ||
         previous.peer !== selected;
+      const changed = newComputer || previous.lifetime.signal.aborted;
       if (changed) {
+        // A transient disconnect must cancel workers and pending requests,
+        // but toggling bundled views off drops their open pages and drafts.
+        const sameCatalog =
+          !newComputer &&
+          previous.revision !== undefined &&
+          previous.revision === state.viewsRevision;
         previous?.lifetime.abort();
         retry = 1000;
         this.#profile = {
@@ -283,9 +290,15 @@ export class LocalViews {
         };
         this.#candidates.clear();
         this.notice = "";
-        for (const id of [...this.#active.keys()]) {
-          this.#reset(id);
+        for (const [id, active] of [...this.#active]) {
           const bundled = this.#bundled.get(id);
+          if (
+            sameCatalog &&
+            previous.rows.has(id) &&
+            active.manifest === bundled
+          )
+            continue;
+          this.#reset(id);
           if (bundled)
             this.registry.setEnabled(id, this.#initiallyEnabled(bundled));
         }
@@ -305,7 +318,7 @@ export class LocalViews {
       syncing = current;
       let success = false;
       void this.#enqueue(async (profile) => {
-        profile.revision = state.viewsRevision;
+        // Only views.list can confirm the revision of the cached rows.
         await this.#sync(profile, false, changed);
         success = !this.notice;
       })

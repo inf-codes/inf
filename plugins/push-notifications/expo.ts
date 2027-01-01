@@ -6,7 +6,7 @@ import {
   scan,
   schedule,
 } from "./delivery.ts";
-import { bodies, channels, day, releaseAt } from "./model.ts";
+import { appName, bodies, channels, day, releaseAt } from "./model.ts";
 import { type Db, preferences } from "./store.ts";
 
 type Phone = { id: string; token: string };
@@ -108,7 +108,7 @@ async function deliver(
           }
         : {
             to: token,
-            title: "Inf",
+            title: appName,
             body: bodies[kind],
             data: { id, nodeId, chatId, kind },
             channelId: "chats",

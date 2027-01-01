@@ -7,6 +7,14 @@ import {
   releaseFiles,
   stableVersion,
 } from "./release";
+import tauri from "./src-tauri/tauri.conf.json";
+import linux from "./src-tauri/tauri.linux.conf.json";
+
+test("the Debian upgrade keeps the installed package and restart path", () => {
+  // v1.0.0 runs the original executable again after dpkg replaces the package.
+  expect(tauri.productName).toBe("inf.codes");
+  expect(linux.mainBinaryName).toBe("inf-codes-desktop");
+});
 
 test("the Android entry pins the tagged APK and hashes its exact bytes", async () => {
   const apk = new Blob(["a", "bc"]);

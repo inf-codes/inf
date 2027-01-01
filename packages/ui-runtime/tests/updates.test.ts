@@ -28,10 +28,15 @@ async function setup(publisher = "pinned") {
     };
   });
   const requests: unknown[] = [];
+  const host = { online: true, revision: 1, catalogAvailable: true };
   const client = new Client(async (method, params) => {
+    if (!host.online) throw Error("Offline");
     if (method === "state.snapshot")
-      return { identity: { nodeId: "desktop" }, viewsRevision: 1 };
-    if (method === "views.list") return { views: rows, revision: 1 };
+      return { identity: { nodeId: "desktop" }, viewsRevision: host.revision };
+    if (method === "views.list") {
+      if (!host.catalogAvailable) throw Error("Catalog unavailable");
+      return { views: rows, revision: host.revision };
+    }
     if (method === "views.get") {
       requests.push(params);
       throw { code: "io_error", message: "Catalog unavailable" };
@@ -40,8 +45,35 @@ async function setup(publisher = "pinned") {
   });
   await client.refresh();
   const disconnect = views.connect(client);
-  return { rows, views, requests, registry, disconnect };
+  return { rows, views, requests, registry, disconnect, client, host };
 }
+
+test("reconnect only preserves bundled pages from the same confirmed catalog", async () => {
+  const { rows, views, registry, disconnect, client, host } = await setup();
+  for (const row of rows) row.bundledVersion = "1.0.0";
+  async function reconnect() {
+    host.online = false;
+    await client.refresh();
+    host.online = true;
+    await client.refresh();
+    await expect(views.scan()).rejects.toThrow("Catalog unavailable");
+  }
+  try {
+    await views.scan();
+    expect(registry.enabled("inf.memory")).toBe(true);
+    host.catalogAvailable = false;
+    await reconnect();
+    expect(registry.enabled("inf.memory")).toBe(true);
+    host.revision++;
+    await reconnect();
+    expect(registry.enabled("inf.memory")).toBe(false);
+    host.catalogAvailable = true;
+    await views.scan();
+    expect(registry.enabled("inf.memory")).toBe(true);
+  } finally {
+    disconnect();
+  }
+});
 
 test("a server upgrade without matching signed views names affected plugins and recovers after versions match", async () => {
   const { rows, views, requests, registry, disconnect } = await setup();
