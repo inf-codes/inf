@@ -80,7 +80,9 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     expect((await overview()).proposals).toHaveLength(0);
     expect((await core.call("state.snapshot")).chats).toHaveLength(2);
     expect(await button("Delegate task").count()).toBe(0);
-    const task = "Check the release notes";
+    // Keep enough history to scroll past the entire panel on the phone.
+    const task =
+      "Check the release notes for all three platforms. Compare the desktop and phone instructions, verify the installation steps, and list any differences in the update and rollback sections. Send a short report when you finish.";
     const assignment = await core.plugin("inf.inf-control", "request", {
       chatId: owner.id,
       arguments: { action: "send", chat: worker.id, message: task },
@@ -201,15 +203,60 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     await page.keyboard.press("Escape");
     await inbox.waitFor({ state: "hidden" });
     expect(await button("Delegate task").count()).toBe(0);
+    const proofreader = "Proofreader for the complete release notes";
     await core.plugin("inf.inf-control", "request", {
       chatId: worker.id,
       arguments: {
         action: "start",
-        title: "Proofreader",
+        title: proofreader,
         message: "Check spelling",
       },
     });
-    await button("Open Proofreader").waitFor();
+    const open = button(`Open ${proofreader}`);
+    await open.waitFor();
+    expect(
+      await page
+        .locator("[data-chat-widgets]")
+        .evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    // Probe the painted result. A viewport can extend under the entire
+    // composer while a mask or clip still hides every message behind it.
+    await page.mouse.move(1, 1);
+    const viewport = page.locator("[data-slot=message-viewport]");
+    await viewport.evaluate((el) => (el.scrollTop = 0));
+    const jump = button("Jump to latest");
+    await jump.waitFor();
+    const tasksBox = await chatTasks.boundingBox();
+    const jumpBox = await jump.boundingBox();
+    if (!tasksBox || !jumpBox) throw Error("Missing task bar controls");
+    expect(jumpBox.x).toBeGreaterThanOrEqual(tasksBox.x + tasksBox.width);
+    expect(Math.abs(jumpBox.y - tasksBox.y)).toBeLessThan(2);
+    expect(await jump.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(
+      "none",
+    );
+    await shot("inf-control-overlay");
+    for (const surface of [
+      open,
+      chatTasks,
+      page.getByRole("form", { name: "Message composer" }),
+      page.locator("[data-chat-destination]"),
+    ]) {
+      const sample = (color: string) =>
+        surface.screenshot({
+          animations: "disabled",
+          style: `[data-virtual-row] { background-color: ${color} }`,
+        });
+      const dark = await sample("black");
+      const light = await sample("white");
+      expect(dark.equals(light), surface.toString()).toBe(false);
+    }
+    await jump.click();
+    await jump.waitFor({ state: "hidden" });
+    expect(await inbox.isVisible()).toBe(false);
+    const last = await page.locator("[data-virtual-row]").last().boundingBox();
+    const panel = await page.locator("[data-chat-composer]").boundingBox();
+    if (!last || !panel) throw Error("Missing last message or composer");
+    expect(last.y + last.height).toBeLessThanOrEqual(panel.y);
     // A provider link is an invitation, never an unsolicited chat switch.
     expect(
       await page
@@ -223,10 +270,10 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     expect(await messages.count()).toBe(2);
     await inbox.getByText(result, { exact: true }).waitFor();
     await shot("inf-control-multiple-mobile");
-    await inbox.getByRole("button", { name: "Open Proofreader" }).click();
+    await inbox.getByRole("button", { name: `Open ${proofreader}` }).click();
     await inbox.waitFor({ state: "hidden" });
     await page
-      .getByRole("heading", { name: "Proofreader", exact: true })
+      .getByRole("heading", { name: proofreader, exact: true })
       .waitFor();
     expect((await overview()).deliveries).toHaveLength(3);
     const composer = page.getByRole("textbox", {

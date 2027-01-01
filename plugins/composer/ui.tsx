@@ -852,7 +852,7 @@ function Editor({
       ref={fresh ? undefined : measureComposer}
       data-chat-composer=""
       data-new-chat={fresh ? "" : undefined}
-      className="pointer-events-none relative flex min-h-0 max-h-[calc(100%-5rem)] shrink-0 flex-col bg-linear-to-t from-background from-[0.75rem] to-transparent to-[3.5rem] px-[var(--chat-gutter,0.75rem)] pb-1 text-(length:--text-ui) sm:pb-2"
+      className="pointer-events-none relative flex min-h-0 max-h-[calc(100%-5rem)] shrink-0 flex-col bg-linear-to-t from-background/60 to-transparent to-[3.5rem] px-[var(--chat-gutter,0.75rem)] pb-1 text-(length:--text-ui) sm:pb-2"
     >
       <div
         data-chat-widgets=""
@@ -895,7 +895,7 @@ function Editor({
         <form
           ref={form}
           aria-label="Message composer"
-          className="pointer-events-auto relative min-w-0 rounded-[14px] border border-input bg-card p-1.5 shadow-sm transition-[border-color] duration-200 ease-out focus-within:border-foreground/25 motion-reduce:transition-none supports-backdrop-filter:bg-card/90 supports-backdrop-filter:backdrop-blur-lg"
+          className="pointer-events-auto relative min-w-0 rounded-[14px] border border-input bg-card/55 p-1.5 shadow-sm transition-[border-color] duration-200 ease-out focus-within:border-foreground/25 motion-reduce:transition-none"
           onSubmit={(event) => {
             event.preventDefault();
             input.current?.focus();

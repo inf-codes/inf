@@ -1,3 +1,4 @@
+import { MessageJumpSlot } from "@inf.codes/ui/agents/message";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   ArrowDown,
@@ -362,7 +363,7 @@ export function ChatTasks({
       {link && chats.has(link.chatId) && (
         <div className="flex min-w-0 items-center gap-2">
           <Button
-            className="min-h-10 min-w-0"
+            className="min-h-10 min-w-0 shrink hover:bg-muted/70"
             variant="outline"
             onClick={() => {
               dismiss(link.id);
@@ -374,29 +375,36 @@ export function ChatTasks({
             </span>
             <ArrowUpRight />
           </Button>
-          <Button variant="ghost" onClick={() => dismiss(link.id)}>
+          <Button
+            variant="ghost"
+            className="bg-background hover:bg-muted/70"
+            onClick={() => dismiss(link.id)}
+          >
             Dismiss
           </Button>
         </div>
       )}
       {!open && <Notice session={session} />}
       {tasks.length > 0 && (
-        <Button
-          className="flex min-h-10 w-full min-w-0 justify-start gap-2 rounded-xl border border-border bg-background px-3 text-sm"
-          variant="ghost"
-          aria-haspopup="dialog"
-          onClick={() => setOpen(true)}
-        >
-          <MessagesSquare aria-hidden="true" className="size-4 shrink-0" />
-          <span className="shrink-0">Chat tasks</span>
-          <bdi className="min-w-0 flex-1 truncate text-start text-xs font-normal text-muted-foreground">
-            {activeTasks[0] && chats.get(target(activeTasks[0][0]))?.label}
-          </bdi>
-          <span className="flex items-center gap-1 text-xs text-muted-foreground">
-            {activeTasks.length ? `${activeTasks.length} active` : "History"}
-          </span>
-          <ChevronRight className="size-4" aria-hidden="true" />
-        </Button>
+        <div className="flex h-10 w-full min-w-0 items-center rounded-xl border border-border bg-background">
+          <Button
+            className="h-full min-w-0 flex-1 justify-start gap-2 rounded-[11px] px-3 text-sm hover:bg-muted/70"
+            variant="ghost"
+            aria-haspopup="dialog"
+            onClick={() => setOpen(true)}
+          >
+            <MessagesSquare aria-hidden="true" className="size-4 shrink-0" />
+            <span className="shrink-0">Chat tasks</span>
+            <bdi className="min-w-0 flex-1 truncate text-start text-xs font-normal text-muted-foreground">
+              {activeTasks[0] && chats.get(target(activeTasks[0][0]))?.label}
+            </bdi>
+            <span className="flex items-center gap-1 text-xs text-muted-foreground">
+              {activeTasks.length ? `${activeTasks.length} active` : "History"}
+            </span>
+            <ChevronRight className="size-4" aria-hidden="true" />
+          </Button>
+          {MessageJumpSlot && <MessageJumpSlot />}
+        </div>
       )}
       <Sheet
         open={open && !reply}

@@ -1,6 +1,18 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind v4 utilities are compiled per plugin. */
 @tailwind utilities;
 
+/* Resolve the theme colors on the parent before tinting the widget slot.
+   The same cards in the timeline and in dialogs keep their normal fill. */
+[data-chat-composer]:not([data-new-chat]) {
+  --widget-background: color-mix(in srgb, var(--background) 45%, transparent);
+  --widget-card: color-mix(in srgb, var(--card) 55%, transparent);
+
+  & > [data-chat-widgets] {
+    --background: var(--widget-background);
+    --card: var(--widget-card);
+  }
+}
+
 [data-prompt-body]:has([data-composer-prediction]) textarea {
   touch-action: pan-y pinch-zoom;
 }

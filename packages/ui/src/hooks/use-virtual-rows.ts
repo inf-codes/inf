@@ -219,6 +219,7 @@ export function useVirtualRows({
     const pinned = pin === undefined ? -1 : (layout.indices.get(pin) ?? -1);
     let previous: View | undefined;
     let inset = 0;
+    let viewportHeight = 0;
     let height = 0;
     let width = 0;
     let extent = 0;
@@ -286,7 +287,9 @@ export function useVirtualRows({
           settle = window.setTimeout(captureLine, 80);
       }
 
-      const range = layout.window(relative, height, previous);
+      // Paint through the translucent composer. Keep navigation and scroll
+      // anchors in the unobstructed part of the viewport.
+      const range = layout.window(relative, viewportHeight, previous);
       const following = !!position.following;
       const active = !follow
         ? -1
@@ -313,7 +316,7 @@ export function useVirtualRows({
         range !== previous &&
         ((previous.first > 0 && relative < layout.offset(previous.first)) ||
           (previous.end < length &&
-            relative + height > layout.offset(previous.end)));
+            relative + viewportHeight > layout.offset(previous.end)));
       const next = {
         layout,
         first: range.first,
@@ -384,9 +387,10 @@ export function useVirtualRows({
       }
       inset = layoutTop(list) - layoutTop(box) - box.clientTop;
       const previousHeight = height;
+      viewportHeight = box.clientHeight;
       height = Math.max(
         1,
-        box.clientHeight -
+        viewportHeight -
           (Number.parseFloat(getComputedStyle(box).scrollPaddingBottom) || 0),
       );
       // When a panel folds, or before the composer is first measured on

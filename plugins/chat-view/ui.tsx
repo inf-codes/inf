@@ -1,4 +1,5 @@
 import pencil from "@iconify-icons/ph/pencil-simple";
+import { MessageJumpProvider } from "@inf.codes/ui/agents/message";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   Dialog,
@@ -15,11 +16,14 @@ import {
   Slot,
   useCore,
 } from "@inf.codes/ui-runtime";
-import { useState } from "react";
+import { Fragment, useState } from "react";
 import { AttachmentPreview } from "./attachments";
 import { SyntaxTheme } from "./code";
 import { Questions } from "./questions";
 import { EmptyChat, Timeline } from "./timeline";
+
+// Older hosts only have the floating jump button.
+const JumpProvider = MessageJumpProvider ?? Fragment;
 
 function Rename({ chat }: { chat: Chat }) {
   const { plugin } = useCore();
@@ -149,7 +153,7 @@ function Conversation(context: Selection) {
   );
   const rich = !!waiting?.questions?.length;
   return (
-    <>
+    <JumpProvider>
       <SyntaxTheme>
         <Timeline
           key={JSON.stringify([
@@ -168,7 +172,7 @@ function Conversation(context: Selection) {
       ) : (
         composer
       )}
-    </>
+    </JumpProvider>
   );
 }
 

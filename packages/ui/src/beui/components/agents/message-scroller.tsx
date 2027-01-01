@@ -5,14 +5,18 @@
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import {
   type ComponentPropsWithRef,
+  createContext,
+  type ReactNode,
   type Ref,
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import { ArrowDown } from "../../../components/icons";
 import { forwardChatWheel } from "../../../lib/chat-wheel";
 import { cn } from "../../../lib/utils";
@@ -28,6 +32,25 @@ import { Tooltip } from "../motion/tooltip";
 // The jump button rises in from the bottom edge and drops back out, faster.
 const JUMP_IN = { duration: 0.2, ease: EASE_OUT } as const;
 const JUMP_OUT = { duration: 0.14, ease: EASE_OUT } as const;
+
+// A sibling toolbar can host the jump button without taking ownership of
+// the scroller's focus, wheel handling or virtual list navigation.
+const JumpTarget = createContext<HTMLDivElement | null>(null);
+const JumpRef = createContext<Ref<HTMLDivElement>>(null);
+
+export function MessageJumpProvider({ children }: { children: ReactNode }) {
+  const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  return (
+    <JumpRef.Provider value={setTarget}>
+      <JumpTarget.Provider value={target}>{children}</JumpTarget.Provider>
+    </JumpRef.Provider>
+  );
+}
+
+export function MessageJumpSlot() {
+  const ref = useContext(JumpRef);
+  return ref ? <div ref={ref} className="shrink-0 empty:hidden" /> : null;
+}
 
 export const messageScrollerMessages = {
   label: "Conversation",
@@ -263,6 +286,7 @@ export function MessageScroller({
 }: MessageScrollerProps) {
   const reduce = useReducedMotion() ?? false;
   const t = useMessages("messageScroller", messageScrollerMessages, labels);
+  const jumpTarget = useContext(JumpTarget);
   const viewportRef = useRef<HTMLElement>(null);
   const contentRef = useRef<HTMLDivElement>(null);
   const followingRef = useRef(followOutput);
@@ -671,6 +695,59 @@ export function MessageScroller({
   const showJump =
     jumpButton && followOutput && !(history?.following ?? atLiveEdge);
 
+  const jump = (
+    <AnimatePresence>
+      {showJump ? (
+        <motion.div
+          key="jump"
+          ref={scrollOverJump}
+          initial={
+            reduce || jumpTarget
+              ? { opacity: 0 }
+              : { opacity: 0, y: 8, scale: 0.95 }
+          }
+          animate={{ opacity: 1, y: 0, scale: 1, transition: JUMP_IN }}
+          exit={
+            reduce || jumpTarget
+              ? { opacity: 0, transition: JUMP_OUT }
+              : { opacity: 0, y: 8, scale: 0.95, transition: JUMP_OUT }
+          }
+          data-slot="message-jump"
+          className={
+            jumpTarget
+              ? "flex items-center before:h-5 before:border-s before:border-border"
+              : "pointer-events-none absolute inset-x-0 bottom-[calc(var(--jump-gap,0.75rem)+var(--message-overlap,0px))] flex justify-center"
+          }
+        >
+          <Tooltip content={t("jumpToLatest")} side="top">
+            <button
+              type="button"
+              // Preserve the draft caret on a pointer click. When activated
+              // from the keyboard, return focus before the button exits.
+              onMouseDown={(event) => {
+                if (event.button === 0) event.preventDefault();
+              }}
+              onClick={(event) => {
+                if (event.detail === 0)
+                  viewportRef.current?.focus({ preventScroll: true });
+                jumpToLatest();
+              }}
+              aria-label={t("jumpToLatest")}
+              className={cn(
+                "pointer-events-auto inline-flex items-center justify-center text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring",
+                jumpTarget
+                  ? "h-9.5 w-10 rounded-[11px] hover:bg-muted/70"
+                  : "size-8 rounded-full border border-(--color-border-strong) bg-card active:scale-[0.97]",
+              )}
+            >
+              <ArrowDown aria-hidden="true" className="size-4" />
+            </button>
+          </Tooltip>
+        </motion.div>
+      ) : null}
+    </AnimatePresence>
+  );
+
   return (
     <div
       data-slot="message-scroller"
@@ -705,47 +782,7 @@ export function MessageScroller({
       ) : (
         viewport
       )}
-      {/* Back to the live edge, once the reader has scrolled away from it. */}
-      <AnimatePresence>
-        {showJump ? (
-          <motion.div
-            key="jump"
-            ref={scrollOverJump}
-            initial={
-              reduce ? { opacity: 0 } : { opacity: 0, y: 8, scale: 0.95 }
-            }
-            animate={{ opacity: 1, y: 0, scale: 1, transition: JUMP_IN }}
-            exit={
-              reduce
-                ? { opacity: 0, transition: JUMP_OUT }
-                : { opacity: 0, y: 8, scale: 0.95, transition: JUMP_OUT }
-            }
-            className="pointer-events-none absolute inset-x-0 bottom-[calc(var(--jump-gap,0.75rem)+var(--message-overlap,0px))] flex justify-center"
-          >
-            <Tooltip content={t("jumpToLatest")} side="top">
-              <button
-                type="button"
-                // Preserve the draft caret on a pointer click. When activated
-                // from the keyboard, return focus before the button exits.
-                onMouseDown={(event) => {
-                  if (event.button === 0) event.preventDefault();
-                }}
-                onClick={(event) => {
-                  if (event.detail === 0)
-                    viewportRef.current?.focus({ preventScroll: true });
-                  jumpToLatest();
-                }}
-                aria-label={t("jumpToLatest")}
-                // Card fill and the strong border: it floats over messages
-                // that share the background, and must read as a control.
-                className="pointer-events-auto inline-flex size-8 items-center justify-center rounded-full border border-(--color-border-strong) bg-card text-muted-foreground shadow-[0_8px_24px_-8px_rgb(0_0_0/0.16)] outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring active:scale-[0.97]"
-              >
-                <ArrowDown aria-hidden="true" className="size-4" />
-              </button>
-            </Tooltip>
-          </motion.div>
-        ) : null}
-      </AnimatePresence>
+      {jumpTarget ? createPortal(jump, jumpTarget) : jump}
     </div>
   );
 }

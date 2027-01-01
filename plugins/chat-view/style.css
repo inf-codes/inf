@@ -102,77 +102,54 @@
   position: absolute;
   inset: 0;
   padding-bottom: var(--message-overlap);
+
+  /* One backdrop for the whole stack, including gaps between widgets. */
+  &::after {
+    content: "";
+    position: absolute;
+    inset: auto 0 0;
+    height: calc(var(--message-overlap) + var(--jump-gap));
+    pointer-events: none;
+    background: color-mix(in srgb, var(--background) 60%, transparent);
+    backdrop-filter: blur(1.5px);
+    mask-image: linear-gradient(transparent, black 0.5rem);
+    /* WebKit can report neither value for this preference. */
+    @media (prefers-reduced-transparency: reduce) {
+      background: color-mix(in srgb, var(--background) 85%, transparent);
+      backdrop-filter: none;
+    }
+  }
 }
 .chat-history .chat-viewport {
   --message-tail: var(--message-spacing, 1.5rem);
+  isolation: isolate;
   height: calc(100% + var(--message-overlap, 0px));
   padding-bottom: calc(var(--message-tail) + var(--message-overlap, 0px));
   scroll-padding-bottom: var(--message-overlap, 0px);
 }
-.chat-history:has(~ [data-chat-composer]) .chat-viewport {
-  --edge: calc(100% - var(--message-overlap));
-  --fade-edge: var(--edge);
-  --fade: max(1.25rem, var(--message-spacing, 2.5rem));
-  --message-fade: linear-gradient(
-    to bottom,
-    black calc(var(--fade-edge) - var(--fade)),
-    rgb(0 0 0 / 82%) calc(var(--fade-edge) - var(--fade) * 0.5),
-    rgb(0 0 0 / 15%) var(--fade-edge),
-    transparent calc(var(--fade-edge) + 0.5rem)
-  );
-  mask-image: var(--message-fade);
-  /* Exclude invisible links from hit testing. Keep both empty gutters
-     scrollable alongside the composer, including beside its footer. */
-  --side: max(
-    var(--chat-gutter, 1.25rem),
-    (100% - var(--container-3xl, 48rem)) /
-    2
-  );
-  --end: calc(var(--edge) + 0.5rem);
-  clip-path: polygon(
-    0 0,
-    100% 0,
-    100% 100%,
-    calc(100% - var(--side)) 100%,
-    calc(100% - var(--side)) var(--end),
-    var(--side) var(--end),
-    var(--side) 100%,
-    0 100%
-  );
+/* Without a toolbar, keep the button clear of the export action. */
+.chat-history > [data-slot="message-jump"] {
+  justify-content: flex-end;
+  padding-inline-end: max(2.5rem, (100% - 48rem) / 2);
 }
-/* Fade the whole line behind the jump button. Keep the extra fade out
-   of short panes where the keyboard and terminal leave only a few lines. */
-.chat-history[data-jump-visible]:has(~ [data-chat-composer]) .chat-viewport {
-  --fade-edge: calc(
-    var(--edge) -
-    clamp(0px, var(--edge) - 5rem, var(--message-tail) + var(--jump-gap))
-  );
-  mask-image:
-    var(--message-fade),
-    radial-gradient(
-      circle at 50% calc(var(--edge) - var(--jump-gap) - 1rem),
-      transparent 1rem,
-      black 2.5rem
-    );
-  mask-composite: intersect;
 
-  /* The mask hides pixels but leaves links clickable. Start at the end
-     of the content box, just inside the bottom padding. Keep this strip
-     in the scrollport so wheel and touch gestures still reach the chat. */
+.chat-history[data-jump-visible]:has(~ [data-chat-composer]) .chat-viewport {
+  /* Intercept clicks on covered links without taking wheel and touch
+     gestures out of the scrollport. */
   &::before {
     content: "";
     display: block;
     position: sticky;
-    top: 100%;
+    top: calc(100% + var(--message-tail));
     z-index: 1;
-    height: calc(var(--message-tail) + 0.5rem);
-    margin-bottom: calc(-1 * (var(--message-tail) + 0.5rem));
+    height: var(--message-overlap);
+    margin-bottom: calc(-1 * var(--message-overlap));
   }
 }
 @layer base {
   /* Let individual controls, including incoming reports, set their own
-     scroll margins. Other keyboard targets should clear the fade. */
-  .chat-history[data-jump-visible]:has(~ [data-chat-composer])
+     scroll margins. Other keyboard targets should clear the jump button. */
+  .chat-history:has(> [data-slot="message-jump"])
     .chat-viewport
     :focus-visible {
     scroll-margin-bottom: 4rem;

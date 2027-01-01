@@ -20,7 +20,11 @@ export {
   MessageBubbleGroup,
 } from "./message-bubble";
 export type { MessageScrollerProps } from "./message-scroller";
-export { MessageScroller } from "./message-scroller";
+export {
+  MessageJumpProvider,
+  MessageJumpSlot,
+  MessageScroller,
+} from "./message-scroller";
 
 export type MessageFrom = "user" | "assistant";
 
