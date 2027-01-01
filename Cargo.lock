@@ -2204,7 +2204,7 @@ dependencies = [
 
 [[package]]
 name = "inf-core"
-version = "1.3.2"
+version = "1.4.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -2238,7 +2238,7 @@ dependencies = [
 
 [[package]]
 name = "inf-desktop"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "inf-core",
  "reqwest",
@@ -2252,7 +2252,7 @@ dependencies = [
 
 [[package]]
 name = "inf-plugin-host"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "rquickjs",
  "serde",
@@ -2261,7 +2261,7 @@ dependencies = [
 
 [[package]]
 name = "inf-relay"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "futures-util",
  "inf-transport",
@@ -2272,7 +2272,7 @@ dependencies = [
 
 [[package]]
 name = "inf-transport"
-version = "1.3.0"
+version = "1.4.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",

@@ -11,7 +11,7 @@
     },
     "apps/desktop": {
       "name": "app-desktop",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "devDependencies": {
         "@inf.codes/tsconfig": "workspace:*",
         "@tauri-apps/cli": "catalog:",
@@ -21,7 +21,7 @@
     },
     "apps/docs": {
       "name": "docs",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@fontsource-variable/geist": "6.0.0",
         "fflate": "0.8.4",
@@ -47,7 +47,7 @@
     },
     "apps/mobile": {
       "name": "app-mobile",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "expo": "58.1.5",
         "expo-camera": "~58.0.15",
@@ -69,7 +69,7 @@
     },
     "apps/web": {
       "name": "web",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@fontsource-variable/geist": "6.0.0",
         "@inf.codes/ui": "workspace:*",
@@ -90,7 +90,7 @@
     },
     "packages/plugin-sdk": {
       "name": "@inf.codes/plugin-sdk",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "devDependencies": {
         "@types/bun": "catalog:",
         "typescript": "catalog:",
@@ -101,7 +101,7 @@
     },
     "packages/ui": {
       "name": "@inf.codes/ui",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@base-ui/react": "1.10.0",
         "@floating-ui/dom": "1.8.1",
@@ -137,7 +137,7 @@
     },
     "packages/ui-runtime": {
       "name": "@inf.codes/ui-runtime",
-      "version": "1.3.1",
+      "version": "1.4.0",
       "dependencies": {
         "@inf.codes/ui": "workspace:*",
         "react": "catalog:",
@@ -577,7 +577,7 @@
     },
     "plugins/provider-codex": {
       "name": "@inf.codes/plugin-provider-codex",
-      "version": "0.1.5",
+      "version": "0.1.7",
       "dependencies": {
         "@inf.codes/plugin-sdk": "workspace:*",
       },

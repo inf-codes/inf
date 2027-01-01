@@ -27,7 +27,7 @@ function object(value: unknown): Input {
 async function initialize(server: NativeStream, experimental = false) {
   const info = await request(server, 1, "initialize", {
     ...(experimental ? { capabilities: { experimentalApi: true } } : {}),
-    clientInfo: { name: "inf_codes", title: "inf.codes", version: "1.3.0" },
+    clientInfo: { name: "inf_codes", title: "inf.codes", version: "1.4.0" },
   });
   await server.write({ method: "initialized" });
   return info;

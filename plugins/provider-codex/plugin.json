@@ -1,6 +1,6 @@
 {
   "id": "inf.provider-codex",
-  "version": "0.1.5",
+  "version": "0.1.7",
   "minCoreVersion": "1.3.2",
   "name": "Codex",
   "description": "Connect to the local Codex app server.",
