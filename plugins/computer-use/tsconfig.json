@@ -1,5 +1,5 @@
 {
-  "extends": "@inf.codes/tsconfig/base.json",
-  "include": ["*.ts", "tests/*.test.ts"],
+  "extends": "@inf.codes/tsconfig/react.json",
+  "include": ["*.ts", "*.tsx", "tests/*.test.ts"],
   "compilerOptions": { "allowImportingTsExtensions": true, "types": ["bun"] }
 }

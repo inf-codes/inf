@@ -133,7 +133,10 @@ impl Core {
                 self.discover_binaries(None)?;
                 self.bindings("binaries.list", params)
             }
-            "binaries.list" | "binaries.bind" | "binaries.unbind" => self.bindings(method, params),
+            "binaries.list" | "binaries.bind" | "binaries.unbind" if local => {
+                self.bindings(method, params)
+            }
+            "binaries.install" if local => self.install_binary(params),
             "market.refresh" => self.0.official.refresh(self),
             "market.list" => {
                 let mut list = self.marketplace(method, params)?;

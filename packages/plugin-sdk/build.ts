@@ -229,6 +229,7 @@ interface ServerManifest extends SkillSource {
     string,
     {
       source: string;
+      install?: string | Record<string, unknown>;
       targets?: Record<string, string>;
       hashes?: Record<string, string>;
     }
@@ -289,6 +290,20 @@ export async function buildServer(
   manifest.entries.server = "server.js";
   const result = { manifest, source: js };
   const binaries = Object.values(manifest.binaries ?? {});
+  // Resolve the release descriptor while compiling the plugin. Hosts and
+  // signed catalogs see immutable pins, never a path supplied by a client.
+  for (const entry of binaries) {
+    if (typeof entry.install !== "string") continue;
+    if (entry.source !== "installed" || !entry.install.endsWith(".json"))
+      throw Error("Expected a JSON release descriptor for an installed binary");
+    const file = Bun.file(localFile(directory, entry.install));
+    if (file.size > 64 * 1024)
+      throw Error("Binary release descriptor too large");
+    const descriptor = await file.json();
+    if (!descriptor?.version || !descriptor?.targets)
+      throw Error("Missing binary package version or targets");
+    entry.install = descriptor;
+  }
   if (!writeDist) {
     if (binaries.some((entry) => entry.source === "bundled"))
       throw Error("Signed combined releases cannot include bundled binaries");

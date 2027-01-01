@@ -33,6 +33,8 @@ pub(crate) type Binaries = BTreeMap<String, Binary>;
 #[serde(deny_unknown_fields)]
 pub(crate) struct Binary {
     source: Source,
+    #[serde(default)]
+    pub(crate) install: Option<process::Install>,
     #[serde(default, rename = "autoDiscover")]
     pub(crate) auto_discover: bool,
     #[serde(default)]
@@ -72,6 +74,8 @@ struct Operation {
     // Keep existing serialized owner bindings byte-for-byte identical.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     turn_args: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    desktop_session: bool,
     #[serde(default)]
     mode: Mode,
     #[serde(default)]
@@ -126,6 +130,9 @@ pub(crate) fn validate(binaries: &Binaries, permissions: &[String]) -> Result<()
         if !name(binary)
             || entry.operations.is_empty()
             || (entry.auto_discover && entry.source != Source::Installed)
+            || entry.install.as_ref().is_some_and(|install| {
+                entry.source != Source::Installed || entry.auto_discover || !install.valid()
+            })
             || entry.targets.len() != entry.hashes.len()
             || (entry.source == Source::Installed) != entry.targets.is_empty()
         {
@@ -154,6 +161,7 @@ pub(crate) fn validate(binaries: &Binaries, permissions: &[String]) -> Result<()
                 || op.args.iter().any(|a| a.len() > 4096 || a.contains('\0'))
                 || (op.turn_args
                     && (!provider || op.mode != Mode::Stdio || op.cwd != Cwd::Workspace))
+                || (op.desktop_session && (op.mode != Mode::Stdio || op.cwd != Cwd::Private))
                 || op.timeout().is_zero()
                 || op.timeout() > max_timeout
                 || (op.mode == Mode::Stdio && !op.secret_env.is_empty())

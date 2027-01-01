@@ -487,6 +487,27 @@ export const captions = {
     "Manage local view versions",
   ],
   AppUpdate: ["Статус обновления приложения", "Application update status"],
+  BinaryBinding: [
+    "Программа и разрешённые локальные операции",
+    "Executable and approved local operations",
+  ],
+  BinaryPackage: [
+    "Проверенная сборка для этого компьютера",
+    "Pinned package for this computer",
+  ],
+  BindingReceipt: [
+    "Путь, контрольная сумма и ревизия подключения",
+    "Path, digest and binding revision",
+  ],
+  nativeBinaries: [
+    "Установить или подключить программу в локальном интерфейсе",
+    "Install or connect an executable from a local view",
+  ],
+  PrivacyPane: ["Раздел системных разрешений macOS", "macOS privacy pane"],
+  openPrivacyPane: [
+    "Открыть настройки разрешений macOS",
+    "Open macOS privacy settings",
+  ],
   AppUpdateAction: [
     "Действие с обновлением приложения",
     "Application update action",

@@ -1,3 +1,4 @@
+import { registerComputerUse } from "@inf.codes/plugin-computer-use/settings";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   ArrowLeft,
@@ -446,6 +447,7 @@ export default defineView((ui) => {
     label: "Appearance",
     order: 3,
   });
+  registerComputerUse(ui, settings);
   const screen = ui.pages.register({
     area: pages,
     id: "settings",

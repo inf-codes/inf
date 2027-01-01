@@ -1,14 +1,14 @@
 {
   "name": "@inf.codes/settings",
-  "version": "1.5.1",
+  "version": "1.5.3",
   "private": true,
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@inf.codes/plugin-computer-use": "workspace:*",
     "@inf.codes/plugin-theme-assist": "workspace:*",
-    "@iconify-icons/ph": "2.0.0",
     "@inf.codes/ui-runtime": "workspace:*",
     "react": "catalog:",
     "@inf.codes/ui": "workspace:*"

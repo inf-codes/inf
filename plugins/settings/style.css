@@ -1,2 +1,4 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind compiles the utilities for this view. */
 @tailwind utilities;
+/* biome-ignore lint/suspicious/noUnknownAtRules: Shared settings page from a workspace dependency. */
+@source "../computer-use/settings.tsx";

@@ -31,6 +31,7 @@ import {
 } from "./navigation";
 
 export type { AppUpdate, AppUpdateAction } from "./app-updates";
+export * from "./binaries";
 export * from "./client";
 export {
   type Catalog,

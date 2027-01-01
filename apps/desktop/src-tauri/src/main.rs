@@ -5,6 +5,7 @@ use serde_json::Value;
 use tauri::Manager;
 
 mod local_plugins;
+mod local_settings;
 #[cfg(all(target_os = "macos", dev))]
 mod macos;
 mod notifications;
@@ -25,6 +26,21 @@ async fn call(
     method: String,
     params: Value,
 ) -> Result<Value, inf_core::Error> {
+    if method.starts_with("binaries.") || method == "privacy.open" {
+        updates::local(&window).map_err(|_| {
+            inf_core::Error::new(
+                "permission_denied",
+                "Only the desktop can manage local software",
+            )
+        })?;
+        if matches!(method.as_str(), "binaries.pick" | "privacy.open") {
+            return tauri::async_runtime::spawn_blocking(move || {
+                local_settings::call(&window, &method, params)
+            })
+            .await
+            .map_err(|_| inf_core::Error::new("internal", "Settings worker stopped"))?;
+        }
+    }
     if method == "plugins.installFolder" {
         return local_plugins::install(window, core.inner().clone(), params).await;
     }

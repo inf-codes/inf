@@ -6,8 +6,8 @@ import {
   PluginError,
   type ToolRequest,
 } from "@inf.codes/plugin-sdk/server";
-import { access } from "./access.ts";
-import { connect, object } from "./driver.ts";
+import { access, appName } from "./access.ts";
+import { connect, object, permissions } from "./driver.ts";
 
 function safe(value: unknown, limit: number): value is string {
   return (
@@ -26,7 +26,9 @@ function invalid(): never {
 }
 
 const restricted =
-  /^(inf|inf\.codes|arc|zen|bb)$|chrome|chromium|safari|firefox|brave|browser|edge|terminal|iterm|kitty|alacritty|wezterm|ghostty|keychain|password|keepass|bitwarden|securityagent|loginwindow|system settings|system preferences|pinentry/i;
+  /^(inf|inf\.codes|inf-desktop|arc|zen|bb|cmd|pwsh|powershell|conhost|consent|credentialuiBroker|logonui|xterm|konsole|gnome-control-center)(\.exe)?$|chrome|chromium|safari|firefox|brave|browser|edge|terminal|iterm|kitty|alacritty|wezterm|ghostty|keychain|password|keepass|bitwarden|securityagent|loginwindow|system ?settings|system preferences|pinentry|polkit|keyring|kwallet|askpass/i;
+
+const fields = new Set(["AXTextField", "Edit", "entry", "text"]);
 
 function parse(input: Input) {
   const { action, app, title, role, label, text } = input;
@@ -57,7 +59,7 @@ function parse(input: Input) {
   const target = { app, title, pid, windowId, role, label };
   if (action === "click" && text === undefined)
     return { action, ...target } as const;
-  if (action === "type" && role === "AXTextField" && safe(text, 256))
+  if (action === "type" && fields.has(role) && safe(text, 256))
     return { action, ...target, text } as const;
   return invalid();
 }
@@ -77,18 +79,25 @@ function positive(value: unknown) {
     : undefined;
 }
 
-async function windowsFor(call: Call, request: Request) {
+async function windowsFor(
+  call: Call,
+  request: Request,
+  platform: keyof typeof roles,
+) {
   const { windows } = await call("list_windows", {
     on_screen_only: true,
     ...(request.action !== "read" && { pid: request.pid }),
   });
   const matches = [];
+  const expected = appName(request.app, platform);
   if (!Array.isArray(windows))
     throw new PluginError("driver_protocol", "Missing window list.");
   for (const w of windows) {
     if (
       !object(w) ||
-      w.app_name !== request.app ||
+      !expected ||
+      !safe(w.app_name, 100) ||
+      appName(w.app_name, platform) !== expected ||
       w.is_on_screen !== true ||
       w.minimized === true ||
       w.on_current_space === false ||
@@ -122,27 +131,54 @@ async function windowsFor(call: Call, request: Request) {
   return matches;
 }
 
-const roles = new Set([
-  "AXButton",
-  "AXCheckBox",
-  "AXRadioButton",
-  "AXTab",
-  "AXMenuItem",
-  "AXComboBox",
-  "AXTextField",
-  "AXLink",
-  "AXSwitch",
-]);
+const roles = {
+  macos: new Set([
+    "AXButton",
+    "AXCheckBox",
+    "AXRadioButton",
+    "AXTab",
+    "AXMenuItem",
+    "AXComboBox",
+    "AXTextField",
+    "AXLink",
+    "AXSwitch",
+  ]),
+  windows: new Set([
+    "Button",
+    "CheckBox",
+    "RadioButton",
+    "TabItem",
+    "MenuItem",
+    "ComboBox",
+    "Edit",
+    "Hyperlink",
+  ]),
+  linux: new Set([
+    "button",
+    "push button",
+    "toggle button",
+    "check box",
+    "radio button",
+    "page tab",
+    "menu item",
+    "combo box",
+    "entry",
+    "text",
+    "link",
+    "switch",
+  ]),
+};
 
-function control(row: unknown) {
+function control(row: unknown, platform: keyof typeof roles) {
   if (
     !object(row) ||
     row.is_password === true ||
+    (row.role === "Edit" && row.is_password !== false) ||
     row.subrole === "AXSecureTextField" ||
     row.in_web_content === true ||
     row.enabled === false ||
     typeof row.role !== "string" ||
-    !roles.has(row.role)
+    !roles[platform].has(row.role)
   )
     return;
   const label = [row.label, row.title, row.placeholder].find((v) =>
@@ -151,7 +187,7 @@ function control(row: unknown) {
   const token = row.element_token;
   if (
     !label ||
-    (row.role === "AXTextField" && label === row.value) ||
+    (fields.has(row.role) && label === row.value) ||
     typeof token !== "string" ||
     !/^s[0-9a-f]{8}:\d{1,10}$/.test(token)
   )
@@ -164,29 +200,26 @@ async function execute(
   request: Request,
   grant: Awaited<ReturnType<typeof access>>,
 ) {
-  const permissions = await call("check_permissions", {
-    prompt: false,
-    probe_direct_capture: false,
-  });
-  if (
-    permissions.accessibility !== true ||
-    permissions.screen_recording !== true ||
-    permissions.secure_event_input_enabled === true
-  )
+  const status = await permissions(call);
+  if (!status.ready)
     throw new PluginError(
       "driver_permissions",
-      "Check Mac Accessibility, Screen Recording and Secure Input.",
+      "Open Settings → Computer Use on the computer running the agent and check desktop access.",
     );
-  const windows = await windowsFor(call, request);
+  const windows = await windowsFor(call, request, status.platform);
   const window = windows[0];
   if (request.action === "read") {
-    await grant.approve(window.pid);
+    await grant.approve(window.pid, status.platform);
     if (windows.length > 1) return { windows: windows.slice(0, 32) };
     // The approval dialog may have been open while the window changed.
-    const [current] = await windowsFor(call, {
-      ...request,
-      title: window.title,
-    });
+    const [current] = await windowsFor(
+      call,
+      {
+        ...request,
+        title: window.title,
+      },
+      status.platform,
+    );
     if (current.pid !== window.pid || current.windowId !== window.windowId)
       throw new PluginError("window_changed", "Read the app again.");
   }
@@ -201,7 +234,6 @@ async function execute(
   if (
     positive(state.pid) !== window.pid ||
     positive(state.window_id) !== window.windowId ||
-    state.degraded === true ||
     !Array.isArray(state.elements) ||
     state.elements.length > 120
   )
@@ -209,7 +241,14 @@ async function execute(
       "window_changed",
       "Cua Driver could not verify the requested window.",
     );
-  const controls = state.elements.map(control).filter((c) => c !== undefined);
+  if (state.degraded === true)
+    throw new PluginError(
+      "control_unavailable",
+      "The app did not expose a reliable accessibility tree. Check the window and its accessibility settings.",
+    );
+  const controls = state.elements
+    .map((row) => control(row, status.platform))
+    .filter((c) => c !== undefined);
   if (request.action === "read")
     return {
       ...window,
@@ -224,7 +263,7 @@ async function execute(
       "Expected one matching accessible control.",
     );
   // Recheck identity after the tree walk. Only the original token can receive input.
-  await windowsFor(call, request);
+  await windowsFor(call, request, status.platform);
   const args = {
     target: { kind: "window", ...target },
     delivery_mode: "background",
@@ -239,7 +278,20 @@ async function execute(
             text: request.text,
             literal: true,
           });
-    if (result.verified === true && result.effect === "confirmed")
+    // Current Cua releases attach evidence to confirmed effects. Older
+    // drivers expose a separate verified bit. Never infer success from prose.
+    if (
+      result.effect === "confirmed" &&
+      (result.verified === true ||
+        (result.verified === undefined &&
+          Array.isArray(result.evidence) &&
+          result.evidence.some(
+            (item) =>
+              object(item) &&
+              typeof item.kind === "string" &&
+              item.kind.length > 0,
+          )))
+    )
       return { effect: "confirmed" };
   } catch {
     // The OS may already have received the event, even if the stream closed.
@@ -250,28 +302,28 @@ async function execute(
   );
 }
 
-async function run(ctx: PluginContext, tool: ToolRequest) {
-  const request = parse(tool.arguments);
-  const grant = await access(ctx, tool, request.app);
-  if (request.action === "disconnect") return grant.disconnect();
-  if (request.action !== "read") grant.require(request.pid);
+async function withDriver<T>(
+  ctx: PluginContext,
+  action: Parameters<typeof connect>[1],
+  use: (call: Call) => Promise<T>,
+) {
   const stream = await ctx.process
     .spawn({ binary: "cua-driver", operation: "mcp" })
     .catch((error) => {
       if (error instanceof PluginError && error.code === "binary_untrusted")
         throw new PluginError(
           error.code,
-          "The Mac owner must authorize cua-driver in trusted-binaries.json. See the Computer Use README.",
+          "Install or reconnect Cua Driver in Settings → Computer Use on the computer running the agent.",
         );
       throw error;
     });
   try {
-    return await execute(await connect(stream, request.action), request, grant);
+    return await use(await connect(stream, action));
   } catch (error) {
     // The native deadline runs during a live chat question. An approved
     // read can resume in a fresh invocation without another prompt.
     if (
-      request.action === "read" &&
+      action === "read" &&
       error instanceof PluginError &&
       error.code === "process_timeout"
     )
@@ -285,6 +337,20 @@ async function run(ctx: PluginContext, tool: ToolRequest) {
   }
 }
 
+async function run(ctx: PluginContext, tool: ToolRequest) {
+  const request = parse(tool.arguments);
+  const grant = await access(ctx, tool, request.app);
+  if (request.action === "disconnect") return grant.disconnect();
+  if (request.action !== "read") await grant.require(request.pid);
+  return withDriver(ctx, request.action, (call) =>
+    execute(call, request, grant),
+  );
+}
+
 export default definePlugin((ctx) => {
+  ctx.rpc.handle("check", (input) => {
+    if (Object.keys(input).length) invalid();
+    return withDriver(ctx, "check", permissions);
+  });
   ctx.tools.register((tool) => run(ctx, tool));
 });

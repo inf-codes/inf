@@ -4,6 +4,7 @@
   "globalPassThroughEnv": [
     "BB_THREAD_STORAGE",
     "INF_UI_EVIDENCE",
+    "INF_TEST_CUA",
     "INF_TEST_LAN_IP"
   ],
   "tasks": {

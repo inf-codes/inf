@@ -38,6 +38,41 @@ The owner chooses a CLI on the execution computer. The host binds the path, dige
 A native program runs with the node user's OS access. Check the executable and its configuration before binding. Keep user text inside protocol messages.
 </Callout>
 
+## Offer installation in a trusted local view
+
+Core 1.4.0 supports an `install` descriptor for a binary with `source: "installed"`. Set `install` to a JSON path inside the plugin and leave `autoDiscover` off. The builder embeds the parsed descriptor. See the [declaration](https://github.com/inf-codes/inf/blob/main/plugins/computer-use/plugin.json) and [six release targets](https://github.com/inf-codes/inf/blob/main/plugins/computer-use/driver-release.json).
+
+Use a semantic `version` and a `targets` object keyed by target triple. Each target pins an HTTPS `url`, archive `format` (`tar.gz` or `zip`), exact `bytes`, lowercase `sha256`, optional top-level `prefix`, relative `executable` and a `files` map from relative paths to lowercase SHA-256 digests. Include the executable and every helper. The host writes only matching regular files and checks them before activation. Changes to these declarations require a new host release.
+
+The installer follows HTTPS redirects on the release host. If a CDN serves the archive, add a top-level `redirectHosts` array with up to four exact lowercase hostnames, for example `["downloads.example.org"]`. Leave out schemes, ports, paths and wildcards.
+
+Register the setup page with `localOnly: true`. Use the desktop host's `local` transport in a trusted view. Each write belongs to a separate user action. A server plugin, an isolated view or a paired computer cannot install a package.
+
+```ts
+import { nativeBinaries, openPrivacyPane, useCore } from "@inf.codes/ui-runtime";
+
+function useToolSetup() {
+  const { local } = useCore();
+  const api = nativeBinaries(local);
+  return {
+    load: () => api.list("inf.computer-use"),
+    install: api.install,
+    pick: api.pick,
+    connect: api.bind,
+    disconnect: api.unbind,
+    openAccess: () => openPrivacyPane(local, "accessibility"),
+  };
+}
+```
+
+- `load()` returns `BinaryBinding[]`. Show the `BinaryPackage` in `row.install` if present. For a supported target, display the version, host and download size. Hide the download action if `supported` is false.
+- `install(row)` asks Core to install that exact digest in the local profile and returns a `BindingReceipt`. A valid cached copy works offline. A client cannot pass an arbitrary URL or script.
+- `pick()` returns an absolute path or `null` on cancellation. Show it for review before `connect(row, path)`. Connecting pins the file and operation policy. A separate plugin check can then start the program.
+- `disconnect(row)` removes the binding and retains the installed files. Reload the row after every change. On `revision_conflict` present the new state before asking for another decision.
+- On macOS, `openPrivacyPane` accepts a `PrivacyPane` of `accessibility` or `screenRecording`. The user grants access in System Settings. Handle `settings_unavailable` with manual instructions.
+
+For a program that needs to communicate with a graphical session, declare `desktopSession: true` on a private stdio operation. Core passes a fixed set of display, desktop and session variables on Linux and user profile and system locations on Windows. Core sets `DO_NOT_TRACK=1` for programs that honor it. The operation cannot request arbitrary environment variables. Keep the driver's protocol in TypeScript. [Computer Use](/en/computer-use) shows the complete setup.
+
 ## Get a result
 
 ```ts

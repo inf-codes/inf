@@ -2,9 +2,10 @@ import { expect, test } from "bun:test";
 import { chmod, realpath } from "node:fs/promises";
 import { join } from "node:path";
 import { buildServer, readPlugin } from "../../../packages/plugin-sdk/build";
-import { catalog, newProfile, root, start } from "./harness";
+import { catalog, newProfile, productionCatalog, root, start } from "./harness";
 
 const plugin = "inf.computer-use";
+const binary = { plugin, binary: "cua-driver" };
 const provider = "fixture.cua";
 const read = { action: "read", app: "Calculator" };
 const click = {
@@ -27,13 +28,14 @@ const type = {
 // This executable speaks only to the fixture's stdio pipes.
 const fake = `#!${process.execPath} --no-env-file
 if(process.argv.slice(2).join(" ") !== "mcp --direct --legacy-mcp") throw Error("args");
+if(process.env.DO_NOT_TRACK !== "1" || process.env.INF_FIXTURE_SECRET) throw Error("environment");
 const tools = ["check_permissions","list_windows","get_window_state","click","type_text"];
 for await(const line of console){
   const {id,method,params} = JSON.parse(line);
   if(method==="notifications/initialized") continue;
   let result;
   if(method==="initialize") result={protocolVersion:params.protocolVersion,serverInfo:{name:"cua-driver"}};
-  else if(method==="tools/list") result={tools:tools.map(name=>({name,inputSchema:{type:"object"}}))};
+  else if(method==="tools/list") result={tools:tools.map(name=>({name,inputSchema:{type:"object",properties:name==="check_permissions"?{prompt:{},probe_direct_capture:{}}:{}}}))};
   else {
     const {name,arguments:a}=params;
     const target={pid:42,window_id:7};
@@ -95,7 +97,10 @@ test.skipIf(process.platform === "win32")(
     );
     const file = join(profile, "plugins.json");
     await Bun.write(file, JSON.stringify([...entries, installed, fixture]));
-    const core = start(profile, file);
+    const core = start(profile, file, {
+      ...process.env,
+      INF_FIXTURE_SECRET: "private",
+    });
     try {
       const { chat } = await core.open();
       const send = async (args: object[], chatId = chat.id) =>
@@ -182,6 +187,58 @@ test.skipIf(process.platform === "win32")(
       const again = await send([read]);
       await respond(again, true);
       expect((await result(again))[0].pid).toBe(42);
+      // Connecting a new executable invalidates old chat approvals, even
+      // for an identical file. A later disconnect must not fall through
+      // to the legacy grant above.
+      const rows = await core.call("binaries.list", { plugin });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        ...binary,
+        path: null,
+        configured: false,
+        bindingRevision: 0,
+        install: { version: "0.91.1" },
+      });
+      const connect = (expectedRevision: number) =>
+        core.call("binaries.bind", { ...binary, path, expectedRevision });
+      await expect(
+        core.call("binaries.bind", { ...binary, path }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+      const receipt = await connect(0);
+      expect(receipt.bindingRevision).toBeGreaterThan(0);
+      expect(await core.plugin(plugin, "check")).toMatchObject({
+        platform: "macos",
+        ready: true,
+      });
+      expect(await result(await send([click]))).toEqual(["read_required"]);
+      await expect(connect(0)).rejects.toMatchObject({
+        code: "revision_conflict",
+      });
+      const disconnect = (expectedRevision: number) =>
+        core.call("binaries.unbind", { ...binary, expectedRevision });
+      await expect(core.call("binaries.unbind", binary)).rejects.toMatchObject({
+        code: "invalid_params",
+      });
+      await expect(disconnect(0)).rejects.toMatchObject({
+        code: "revision_conflict",
+      });
+      const connected = await send([read, click]);
+      await respond(connected, true);
+      expect((await result(connected))[1]).toEqual(confirmed);
+      await disconnect(receipt.bindingRevision);
+      await expect(core.plugin(plugin, "check")).rejects.toMatchObject({
+        code: "binary_untrusted",
+      });
+      expect(await result(await send([click, read]))).toEqual([
+        "read_required",
+        "binary_untrusted",
+      ]);
+      const [detached] = await core.call("binaries.list", { plugin });
+      expect(detached.path).toBeNull();
+      await connect(detached.bindingRevision);
+      const final = await send([read]);
+      await respond(final, true);
+      expect((await result(final))[0].pid).toBe(42);
       for (const enabled of [false, true])
         await core.call("plugins.enable", { id: plugin, enabled });
       expect(await result(await send([click]))).toEqual(["read_required"]);
@@ -190,4 +247,118 @@ test.skipIf(process.platform === "win32")(
     }
   },
   15000,
+);
+
+test("local installer rejects stale requests and never accepts a client URL or destination", async () => {
+  const core = start();
+  try {
+    const [row] = await core.call("binaries.list", { plugin });
+    expect(row.install).toMatchObject({ version: "0.91.1" });
+    if (!row.install.supported) return;
+    const request = {
+      ...binary,
+      sha256: row.install.sha256,
+      expectedRevision: row.bindingRevision,
+    };
+    for (const extra of [
+      { url: "https://example.org/other" },
+      { path: "/tmp/other" },
+      { args: ["other"] },
+    ]) {
+      await expect(
+        core.call("binaries.install", { ...request, ...extra }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+    }
+    for (const stale of [
+      { sha256: "0".repeat(64) },
+      { expectedRevision: -1 },
+    ]) {
+      await expect(
+        core.call("binaries.install", { ...request, ...stale }),
+      ).rejects.toMatchObject({ code: "revision_conflict" });
+    }
+    await core.call("plugins.enable", { id: plugin, enabled: false });
+    await expect(core.call("binaries.install", request)).rejects.toMatchObject({
+      code: "plugin_disabled",
+    });
+    expect(await core.call("binaries.list", { plugin })).toEqual([row]);
+  } finally {
+    await core.stop();
+  }
+});
+
+// Explicit opt-in. Start a real driver in a fresh profile and query only its
+// capabilities and permissions. Do not enumerate windows or send any input.
+test.skipIf(process.env.INF_TEST_CUA !== "1")(
+  "verified Cua setup survives restart, detects tampering and reconnects from cache",
+  async () => {
+    const profile = await realpath(newProfile());
+    const env = {
+      ...process.env,
+      HOME: profile,
+      TMPDIR: profile,
+      INF_OFFICIAL_CATALOG: "off",
+      INF_DISABLE_PROVIDER_DISCOVERY: "1",
+    };
+    let core = start(profile, productionCatalog, env);
+    const inspect = async () =>
+      (await core.call("binaries.list", { plugin }))[0];
+    const install = async () => {
+      const row = await inspect();
+      expect(row.install.supported).toBe(true);
+      return core.call("binaries.install", {
+        ...binary,
+        sha256: row.install.sha256,
+        expectedRevision: row.bindingRevision,
+      });
+    };
+    try {
+      const receipt = await install();
+      expect(receipt.path).toContain(
+        join("native-packages", plugin, binary.binary),
+      );
+      expect((await inspect()).install.managed).toBe(true);
+      const status = await core.plugin(plugin, "check");
+      expect(status.version).toBe((await inspect()).install.version);
+      expect(status.platform).toBe(
+        process.platform === "win32"
+          ? "windows"
+          : process.platform === "darwin"
+            ? "macos"
+            : "linux",
+      );
+      await core.stop();
+      core = start(profile, productionCatalog, env);
+      expect((await inspect()).configured).toBe(true);
+      expect((await core.plugin(plugin, "check")).version).toBe(status.version);
+      await core.call("binaries.unbind", {
+        ...binary,
+        expectedRevision: receipt.bindingRevision,
+      });
+      expect((await inspect()).install.cached).toBe(true);
+      await expect(core.plugin(plugin, "check")).rejects.toMatchObject({
+        code: "binary_untrusted",
+      });
+      expect((await install()).path).toBe(receipt.path);
+      const companion = join(
+        profile,
+        "native-packages",
+        plugin,
+        binary.binary,
+        (await inspect()).install.sha256,
+        "LICENSE",
+      );
+      await Bun.write(companion, "fixture");
+      expect((await inspect()).configured).toBe(false);
+      await expect(core.plugin(plugin, "check")).rejects.toMatchObject({
+        code: "binary_untrusted",
+      });
+      const repaired = await install();
+      expect(repaired.sha256).toBe(receipt.sha256);
+      expect((await inspect()).configured).toBe(true);
+    } finally {
+      await core.stop();
+    }
+  },
+  420000,
 );

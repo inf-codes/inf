@@ -271,13 +271,18 @@
     },
     "plugins/computer-use": {
       "name": "@inf.codes/plugin-computer-use",
-      "version": "1.0.0",
+      "version": "1.0.3",
       "dependencies": {
+        "@iconify-icons/ph": "2.0.0",
         "@inf.codes/plugin-sdk": "workspace:*",
+        "@inf.codes/ui": "workspace:*",
+        "@inf.codes/ui-runtime": "workspace:*",
+        "react": "catalog:",
       },
       "devDependencies": {
         "@inf.codes/tsconfig": "workspace:*",
         "@types/bun": "catalog:",
+        "@types/react": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -630,9 +635,9 @@
     },
     "plugins/settings": {
       "name": "@inf.codes/settings",
-      "version": "1.5.1",
+      "version": "1.5.3",
       "dependencies": {
-        "@iconify-icons/ph": "2.0.0",
+        "@inf.codes/plugin-computer-use": "workspace:*",
         "@inf.codes/plugin-theme-assist": "workspace:*",
         "@inf.codes/ui": "workspace:*",
         "@inf.codes/ui-runtime": "workspace:*",
