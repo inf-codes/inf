@@ -34,6 +34,7 @@ test("pair two independent nodes, switch without losing drafts and recover when 
     const shot = (name: string) =>
       process.env.INF_UI_EVIDENCE &&
       a.screenshot({ path: join(home, `${name}.png`), animations: "disabled" });
+    await a.bringToFront();
     await message.fill("Local draft");
     await button(a, "Devices").click();
     const settings = (page: Page) =>
@@ -97,6 +98,7 @@ test("pair two independent nodes, switch without losing drafts and recover when 
     );
     await button(a, "Hide invitation code").click();
     const token = await a.getByLabel("Invitation token").inputValue();
+    await b.bringToFront();
     await b.keyboard.press("ControlOrMeta+Shift+d");
     await button(b, "Join network").click();
     await b.getByLabel("Invitation token").fill(token);
@@ -108,11 +110,14 @@ test("pair two independent nodes, switch without losing drafts and recover when 
     expect(await settings(a).locator("[data-pairing-emoji]").innerText()).toBe(
       symbols,
     );
-    for (const page of [a, b])
+    for (const page of [a, b]) {
+      await page.bringToFront();
       await settings(page).getByText("Full fingerprint").click();
+    }
     const fingerprint = await settings(b).locator("code").innerText();
     expect(await settings(a).locator("code").innerText()).toBe(fingerprint);
     expect(await button(a, "Approve pairing").isDisabled()).toBe(true);
+    await a.bringToFront();
     await a.getByRole("checkbox", { name: "The emoji match" }).click();
     await button(a, "Approve pairing").click();
     await button(b, "Use desktop").waitFor();
@@ -136,7 +141,9 @@ test("pair two independent nodes, switch without losing drafts and recover when 
     await button(a, "Use ID").click();
     await button(a, "Save name").click();
     await button(a, "Use laptop").waitFor();
+    await b.bringToFront();
     await button(b, "Close settings").click();
+    await a.bringToFront();
     await button(a, "Use laptop").click();
     await button(a, "Open repository").waitFor();
     await laptop.useEchoFixture();

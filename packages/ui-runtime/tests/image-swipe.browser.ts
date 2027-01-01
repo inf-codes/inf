@@ -150,6 +150,17 @@ test("phone swipes dismiss fitted images without losing a draft, zoom or annotat
     const scroll = await viewport.evaluate((el) => el.scrollTop);
     await swipe(viewport, 0, 140);
     expect(await viewport.evaluate((el) => el.scrollTop)).toBeLessThan(scroll);
+    // A rapid CDP drag can still have pending scroll and pointer events.
+    // Wait for the panned viewport to settle before the next touch sequence.
+    await viewport.evaluate(async (el) => {
+      let last = el.scrollTop;
+      let stable = 0;
+      while (stable < 3) {
+        await new Promise(requestAnimationFrame);
+        stable = el.scrollTop === last ? stable + 1 : 0;
+        last = el.scrollTop;
+      }
+    });
     await fit.tap();
     // Let Chrome commit the fitted layout before computing touch coordinates.
     await fit.waitFor({ state: "detached" });

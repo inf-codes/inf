@@ -568,12 +568,23 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     await page.reload();
     const generation = log.locator("[data-slot=image-generation]");
     await generation.waitFor();
+    const captionLine = log.getByText(caption, { exact: true });
+    await captionLine.waitFor();
     for (const width of [1230, 390]) {
       await page.setViewportSize({ width, height: 850 });
-      const box = await generation.locator(":scope > div").boundingBox();
-      const line = await log.getByText(caption, { exact: true }).boundingBox();
-      expect(box?.width).toBeLessThanOrEqual(209);
-      expect(Math.abs((box?.x ?? -1000) - (line?.x ?? 0))).toBeLessThan(2);
+      // The responsive sidebar can move the entire log between two CDP
+      // calls. Read both positions in the same layout pass.
+      const box = generation.locator(":scope > div");
+      await expect
+        .poll(() =>
+          box.or(captionLine).evaluateAll((elements) => {
+            if (elements.length !== 2) return Infinity;
+            const [a, b] = elements.map((el) => el.getBoundingClientRect());
+            return a.width && b.width ? Math.abs(a.x - b.x) : Infinity;
+          }),
+        )
+        .toBeLessThan(2);
+      expect((await box.boundingBox())?.width).toBeLessThanOrEqual(209);
       await shot(`timeline-image-${width}`);
     }
     // Complete the same turn with a real, high-entropy PNG above the IPC limit.

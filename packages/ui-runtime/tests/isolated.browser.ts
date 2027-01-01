@@ -130,10 +130,24 @@ test("isolated TSX from a folder uses the real worker, pages, slots, SQLite and 
       .getByRole("button", { name: "Quick notes", exact: true })
       .last()
       .click();
-    await page
-      .frameLocator(setting)
-      .getByRole("button", { name: "Open notes" })
-      .click();
+    // The sandbox renders its button before the parent receives the frame
+    // size. Wait for the host to enable pointer input and fit the content.
+    const settingsFrame = page.locator(`${setting}[data-ready="true"]`);
+    const openNotes = settingsFrame
+      .contentFrame()
+      .getByRole("button", { name: "Open notes" });
+    await openNotes.waitFor();
+    await page.waitForFunction((selector) => {
+      const frame = document.querySelector(selector);
+      return (
+        frame &&
+        frame.clientHeight > 1 &&
+        getComputedStyle(frame).pointerEvents === "auto"
+      );
+    }, setting);
+    await settingsFrame.scrollIntoViewIfNeeded();
+    await openNotes.click();
+    await page.locator(frame).waitFor();
     await content
       .getByText("Confirm the release checklist", { exact: true })
       .waitFor();

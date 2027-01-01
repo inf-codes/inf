@@ -37,6 +37,7 @@ test("local secrets require a source grant, queued jobs move to a peer, remote s
       process.env.INF_UI_EVIDENCE &&
       a.screenshot({ path: join(home, `${name}.png`), animations: "disabled" });
     for (const page of [a, b]) {
+      await page.bringToFront();
       await button(page, "Settings").click();
       await button(page, "Secrets").click();
       await page.getByText("No secrets yet").waitFor();
@@ -49,6 +50,9 @@ test("local secrets require a source grant, queued jobs move to a peer, remote s
         0,
       );
     }
+    // Keep the node under test in the foreground. On Linux, Chrome can
+    // throttle animation frames in a background tab to one per second.
+    await a.bringToFront();
     const canary = crypto.randomUUID();
     const ref = { set: "personal", key: "TOKEN" };
     const password = a.getByLabel("Value", { exact: true });
@@ -82,17 +86,21 @@ test("local secrets require a source grant, queued jobs move to a peer, remote s
     await button(a, "Share personal/TOKEN").click();
     await button(a, "Send secret").click();
     await a.getByText(/Delivery failed/).waitFor();
+    await b.bringToFront();
     await button(b, "Sharing").click();
     await b.getByLabel("Key", { exact: true }).fill("TOKEN");
     await b.getByText("Not set · Revision 0").waitFor();
     await button(b, "Allow source").click();
     await b.getByText("Accepting updates from desk.").waitFor();
+    await a.bringToFront();
     await button(a, "Send secret").click();
     await a.getByText("Sent revision 1 to laptop.").waitFor();
     await shot("secrets-sharing");
     await button(a, "Done").click();
+    await b.bringToFront();
     await button(b, "Check status").click();
     await b.getByText("Configured · Revision 1").waitFor();
+    await a.bringToFront();
     await button(a, "Remove personal/TOKEN").click();
     await button(a, "Remove secret").click();
     await button(a, "Share removal").click();
@@ -103,8 +111,10 @@ test("local secrets require a source grant, queued jobs move to a peer, remote s
       configured: false,
       revision: 2,
     });
+    await b.bringToFront();
     await button(b, "Revoke source").click();
     await b.getByText("Stopped accepting updates from desk.").waitFor();
+    await a.bringToFront();
     await button(a, "Done").click();
     await add();
     await row.getByText(/Revision 3/).waitFor();
