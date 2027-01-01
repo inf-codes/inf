@@ -1,8 +1,15 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { access, guides } from "../lib/access";
 import api from "../lib/api.generated.json";
+import {
+  filterReference,
+  groups,
+  symbolCount,
+  symbolResults,
+} from "../lib/reference";
+import { sources } from "../lib/starter";
 import { readReference } from "../scripts/reference";
 
 const docs = resolve(import.meta.dir, "../content/docs");
@@ -17,6 +24,7 @@ test("both translations are complete and reachable through their own navigation"
   expect(pages.filter((file) => file.endsWith(".en.mdx"))).toEqual(
     ru.map((file) => file.replace(/\.mdx$/, ".en.mdx")).sort(),
   );
+  const order: string[][] = [];
   for (const suffix of ["", ".en"]) {
     const listed: string[] = [];
     async function walk(dir: string) {
@@ -25,14 +33,23 @@ test("both translations are complete and reachable through their own navigation"
       ).json();
       for (const name of meta.pages as string[]) {
         if (name.startsWith("---")) continue;
-        const path = dir + name;
+        const path = join(dir, name);
         if (existsSync(resolve(docs, path))) await walk(`${path}/`);
         else listed.push(`${path}.mdx`);
       }
     }
     await walk("");
-    expect(listed.sort()).toEqual(ru);
+    order.push(listed);
+    expect([...listed].sort()).toEqual(ru);
   }
+  expect(order[0]).toEqual(order[1]);
+  expect(order[0].slice(0, 5)).toEqual([
+    "index.mdx",
+    "quickstart.mdx",
+    "tutorial/save.mdx",
+    "tutorial/edit.mdx",
+    "tutorial/share.mdx",
+  ]);
 });
 
 test("internal links, GitHub source paths, JSON and shared code listings resolve", async () => {
@@ -44,6 +61,12 @@ test("internal links, GitHub source paths, JSON and shared code listings resolve
     expect(mdx, file).toMatch(/^---\ntitle: ".+"\ndescription: ".+"\n---\n/);
     for (const [, href] of mdx.matchAll(/(?:\]\(|href=")(\/[^"\s)]*)/g)) {
       if (href === "/starter.zip") continue;
+      if (href.startsWith("/examples/")) {
+        expect(
+          Object.keys(sources).map((name) => `/examples/${name}.zip`),
+        ).toContain(href);
+        continue;
+      }
       expect(/^\/en(?:\/|$)/.test(href), `${file} → ${href}`).toBe(en);
       const slug =
         href.replace(/^\/(?:en(?:\/|$))?/, "").split("#")[0] || "index";
@@ -101,4 +124,69 @@ test("every context method has an access rule and usage in both guides", async (
       expect(await Bun.file(resolve(docs, file)).text(), file).toContain(name);
     }
   }
+});
+
+test("the two languages link to the same articles, anchors, examples and downloads", async () => {
+  const downloads = new Set<string>();
+  const references = async (file: string) => {
+    const mdx = await Bun.file(resolve(docs, file)).text();
+    const links = Array.from(
+      mdx.matchAll(/(?:\]\(|href=")(\/[^"\s)]*)/g),
+      ([, href]) => href.replace(/^\/en\//, "/"),
+    );
+    for (const link of links) if (link.endsWith(".zip")) downloads.add(link);
+    const files = Array.from(
+      mdx.matchAll(/<include [^>]+>([^<]+)<\/include>/g),
+      ([, path]) => path,
+    );
+    return { links: links.sort(), files: files.sort() };
+  };
+  for (const file of pages.filter((f) => !f.endsWith(".en.mdx"))) {
+    expect(await references(file), file).toEqual(
+      await references(file.replace(".mdx", ".en.mdx")),
+    );
+  }
+  expect([...downloads].sort()).toEqual(
+    Object.keys(sources)
+      .map((name) =>
+        name === "scratchpad" ? "/starter.zip" : `/examples/${name}.zip`,
+      )
+      .sort(),
+  );
+});
+
+test("each declaration has a unique address and can be found from search in both languages", () => {
+  const symbols = groups.flatMap((group) => group.entries);
+  expect(symbolCount).toBe(
+    Object.values(api).reduce(
+      (total, section) => total + Object.keys(section).length,
+      0,
+    ),
+  );
+  expect(new Set(symbols.map((symbol) => symbol.id)).size).toBe(symbolCount);
+  for (const { id, name, label } of symbols) {
+    for (const en of [true, false]) {
+      const link = `${en ? "/en" : ""}/reference#${id}`;
+      const entry = symbolResults(name, en).find((entry) => entry.url === link);
+      expect(entry?.content, link).toContain(label[en ? 1 : 0]);
+    }
+  }
+});
+
+test("reference searches by a task, a namespace or a server permission", () => {
+  const names = (query: string, section = "", level = "") =>
+    filterReference(query, section, level).matches.flatMap((group) =>
+      group.entries.map((entry) => entry.name),
+    );
+  for (const query of ["список чатов", "list chats", "ctx.chats.list()"])
+    expect(names(query)).toEqual(["ctx.chats.list"]);
+  for (const query of ["прочитать файл", "read a file"])
+    expect(names(query)).toEqual(["ctx.files.read"]);
+  expect(names("values.own", "ctx", "folder")).toEqual([
+    "ctx.values.get",
+    "ctx.values.set",
+  ]);
+  expect(names("", "ctx.files", "folder")).toEqual([]);
+  expect(names("", "ctx.files", "trusted")).toContain("ctx.files.write");
+  expect(names("", "ctx.turns")).not.toContain("ctx.turn.tools");
 });

@@ -23,14 +23,9 @@
   border: 1px solid transparent;
 }
 
-.request-steps span,
 .request-detail span {
   color: var(--color-fd-muted-foreground);
   font: 0.8125rem var(--font-mono);
-}
-
-.request-steps span {
-  margin-inline-end: 0.375rem;
 }
 
 @media (hover: hover) {
@@ -43,10 +38,6 @@
   border-color: var(--color-fd-primary);
   background: var(--diagram);
   color: var(--color-fd-primary);
-}
-
-.request-steps [aria-pressed="true"] span {
-  color: inherit;
 }
 
 .request-detail {

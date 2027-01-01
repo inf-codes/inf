@@ -3,6 +3,8 @@ title: "Background jobs"
 description: "Register a worker, calculate a time in the user's time zone and track an individual run."
 ---
 
+Use a [trusted server](/en/release/local) to schedule work. This example has two methods. A client calls `schedule` once. At the requested time, Core calls `worker.report`. The computer running Core must stay available even when the view is closed.
+
 ## Jobs and runs
 
 A job is a named function in a trusted plugin. It can have a `Schedule` and many `JobRun` records. All operations need `jobs.run`. Merge these fields into the manifest and register the handler with `ctx.jobs.register`.

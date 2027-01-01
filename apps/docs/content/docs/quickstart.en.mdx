@@ -1,49 +1,42 @@
 ---
-title: "Your first plugin"
-description: "Build Scratchpad, a private note stored on the selected computer. You need the desktop app and Bun."
+title: "Install Scratchpad"
+description: "Run the example plugin from a folder and save your first note."
 ---
 
-## Install the example
+## What you need
 
-[Download the Scratchpad sources (.zip)](/starter.zip)
+Install [inf.codes for desktop](https://inf.codes/en#downloads) and [Bun](https://bun.sh/) on the same computer. Check that `bun --version` prints a version number in your terminal. Have a code editor handy. You can complete all four steps without a repository checkout, keys or an agent.
 
-1. Extract the archive. The `scratchpad` directory contains `plugin.json`, `server.ts`, `ui.tsx` and `style.css`. You can also create the four files from the listings below.
-2. Make sure the app can find the `bun` executable. Desktop ships the compiler and SDK sources. You can skip dependency installation in the example folder.
-3. Open **This computer → Plugins → Install from folder** and select the directory containing `plugin.json`. Check the ID `example.scratchpad`, version `1.0.0`, two slots and permissions. Choose **Install isolated**.
-4. Select **Scratchpad** on the tool rail. Enter `Hello` and press **Save**. A new note shows **Revision 1**. Go back and reopen the page to see the saved text.
+## Open the folder in inf.codes
 
-<Callout title="Installing without Bun">
-On a machine with Bun, run `bun run plugin:folder apps/docs/examples/scratchpad ./dist/scratchpad-v1` from the repository root. Share the separate folder containing `isolated.json` and select it in the picker. See [packaging](/en/release/distribution) for details.
-</Callout>
+<a className="starter-download" href="/starter.zip" download>Download Scratchpad (.zip)</a>
 
-## Declare entries and permissions
+1. Extract the archive. Open `scratchpad` and check for the four files below.
+2. In the desktop app select **This computer**, open **Plugins** on the sidebar and click **Install from folder**.
+3. Select the directory containing `plugin.json`. Verify the name **Scratchpad**, ID `example.scratchpad` and version `1.0.0`. Click **Install isolated**.
 
-The [manifest](/en/manifest) connects the view and server through `entries`. The server needs only its own key-value store. The view can call exactly two methods on its own server. The `save` schema rejects extra fields before running a handler.
+The app builds the plugin for you. Keep the directory so you can edit the source later.
 
-<include meta="[plugin.json]">../../examples/scratchpad/plugin.json</include>
+```text
+scratchpad/
+  plugin.json   name, version and permissions
+  ui.tsx        note page and Save button
+  server.ts     loading and saving the note
+  style.css     page styles
+```
 
-## Store the note
+## Save your first note
 
-`definePlugin` registers handlers on every invocation. An initial `values.get` returns `null`, so `load` starts with an empty string at revision `0`. A save validates the input and passes the last known revision to [storage](/en/server/storage).
+Click the **Scratchpad** pencil icon on the sidebar. On first install you will see an empty field and **Revision 0**. Enter `Hello` and press **Save**.
 
-<include meta="[server.ts]">../../examples/scratchpad/server.ts</include>
+**Check your work.** You should see **Revision 1** below the button. Click **Back** and reopen Scratchpad. The field still contains `Hello`. The revision counts successful saves.
 
-## Open a page from the rail
+<details>
+<summary>If the note did not open</summary>
 
-`ui.pages.register` returns the full page ID. The `workbench.tools/v1` button opens that page with `useArea`. The component fetches the note on mount and keeps edits local until you press **Save**. A failed save keeps the draft intact.
+- Missing **Install from folder**. Check that you are on desktop with **This computer** selected.
+- Bun was not found. Restart inf.codes after installing Bun and check that Bun is on the application's `PATH`.
+- Missing manifest. Choose the inner `scratchpad` folder containing the four files.
+- You already use Scratchpad. To keep the existing note and start from zero, give your copy a separate ID such as `example.lesson` before installation. Replace `example.scratchpad` in `plugin.json` (the ID and both `rpc:` entries) and `const id` in `ui.tsx`. Keep this ID throughout the tutorial and in CLI commands.
 
-<include meta="[ui.tsx]">../../examples/scratchpad/ui.tsx</include>
-
-## Style the page
-
-The [isolated renderer](/en/ui/isolation) accepts plain CSS and host theme variables. Folder builds do not compile Tailwind directives.
-
-<include meta="[style.css]">../../examples/scratchpad/style.css</include>
-
-## Check a conflict and an update
-
-Open the same revision on two clients of one computer. Save on the first, then try a different edit on the second. The `expectedRevision` check in [`ctx.values.set`](/en/reference#ctx.values.set) prevents an overwrite. Copy the second draft and reopen the page to compare it with the latest version.
-
-Change the button label, increment `version` to `1.0.1` and choose the folder again. Desktop imports a snapshot. Edits on disk take effect on the next install. For your own project, choose a unique ID and change it in the manifest, both `rpc:` grants and `ui.tsx`. A new ID starts with separate storage.
-
-Next, [review permissions](/en/permissions) or [test an RPC with the CLI](/en/release/testing).
+</details>

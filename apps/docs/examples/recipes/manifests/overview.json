@@ -1,0 +1,13 @@
+{
+  "id": "example.overview",
+  "name": "Overview",
+  "version": "1.0.0",
+  "entries": {
+    "view": "ui.tsx"
+  },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.header.trailing/v1", "workbench.right/v1"]
+  },
+  "permissions": ["chats.read"]
+}

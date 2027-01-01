@@ -1,4 +1,4 @@
 {
   "title": "Test and release",
-  "pages": ["testing", "distribution", "updates", "errors"]
+  "pages": ["testing", "local", "distribution", "updates"]
 }

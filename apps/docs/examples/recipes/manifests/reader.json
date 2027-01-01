@@ -1,0 +1,13 @@
+{
+  "id": "example.reader",
+  "name": "Reading options",
+  "version": "1.0.0",
+  "entries": {
+    "view": "ui.tsx"
+  },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["settings.pages/v1"]
+  },
+  "permissions": []
+}

@@ -3,6 +3,8 @@ title: "Isolated views"
 description: "Check allowed imports, projected fields, JSX limits and actions that require user interaction."
 ---
 
+[Scratchpad](/en/tutorial/save) and other plugins installed with **Install isolated** use this view runtime. First check imports in `ui.tsx` and [view permissions](/en/permissions#view) in `plugin.json`. Then check which data and events are available below.
+
 After folder installation, the client verifies the selected digest and runs a dedicated opaque-origin worker. The digest confirms matching bytes. It carries no publisher identity. The worker describes elements to the host. A built-in renderer displays them in a separate document.
 
 ## Allowed imports

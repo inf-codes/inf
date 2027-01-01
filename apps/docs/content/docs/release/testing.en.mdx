@@ -1,46 +1,75 @@
 ---
-title: "Testing and CLI"
-description: "Check each layer from argument schemas to persistence and updates on a second device."
+title: "Test a method with the CLI"
+description: "Read the note saved in the tutorial, then test how the server handles two writes at the same revision."
 ---
 
-## Prepare the sources
+The CLI lets you call `load` without opening Scratchpad. It connects to the Core process that runs the plugin on your computer. Leave inf.codes running.
 
-The [first plugin](/en/quickstart) only needs the archive. For the builder and CLI, use a checkout and the Bun version from `packageManager` in the root `package.json`.
+## Get the repository [#checkout]
+
+The [tutorial](/en/quickstart) only needs a ZIP. The CLI and packaging tool are in the inf.codes repository. Use Git and the Bun version in `packageManager` in the root `package.json`. Skip this step if you already have a checkout with dependencies installed.
 
 ```sh
 git clone https://github.com/inf-codes/inf.git
 cd inf
 bun install --frozen-lockfile
-bun run test:docs
 ```
 
-The last command checks examples and the [reference](/en/reference) against the SDK. In an existing checkout run commands from its root.
+Run the remaining commands from the repository root.
 
-## Check an installed method
+## Select the running profile
 
-On macOS or Linux, keep the app or Core running. Set `INF_PROFILE` to the absolute directory of the running Core profile. The CLI uses its local Unix socket. It does not start a server.
+On macOS or Linux, set `INF_PROFILE` in the same terminal. Use the profile where you installed Scratchpad. If the desktop app started with a custom `INF_PROFILE`, use that absolute directory. Otherwise choose the command for your OS.
+
+**macOS**
 
 ```sh
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin list
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin info example.scratchpad
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad save --help
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad load
+export INF_PROFILE="$HOME/Library/Application Support/codes.inf.ade/default"
 ```
 
-With Scratchpad installed in an empty test profile, `load` returns `{ "value": "", "revision": 0 }`. This next call creates a record only when no note exists.
+**Linux**
 
 ```sh
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad save --body "Hello" --revision 0
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad load
+export INF_PROFILE="${XDG_DATA_HOME:-$HOME/.local/share}/codes.inf.ade/default"
 ```
 
-Check for `value: "Hello"` and `revision: 1`. Repeating `save` at revision 0 should give `revision_conflict`. Use a separate test profile to protect working data. Success prints JSON to stdout. Failures produce JSON on stderr and a nonzero exit code.
+The CLI reads `endpoint` in that directory and connects to the local Unix socket. If it cannot connect, check the app and profile path. An explicit `--profile "$INF_PROFILE"` before `plugin` overrides the environment.
+
+## Read the note [#load]
+
+```sh
+bun apps/cli/index.ts plugin list
+bun apps/cli/index.ts plugin info example.scratchpad
+bun apps/cli/index.ts plugin example.scratchpad save --help
+bun apps/cli/index.ts plugin example.scratchpad load
+```
+
+Look for `example.scratchpad` in the list. The next two commands show its version and methods, then the accepted arguments for `save`. Compare the final response with the text and revision in the view.
+
+| Where you stopped | Expected `load` result |
+| --- | --- |
+| [First save](/en/quickstart) or [reset](/en/tutorial/edit) | `{ "value": "Hello", "revision": 1 }` |
+| [Final check](/en/tutorial/share) | `{ "value": "Hello again", "revision": 2 }` |
+| A fresh profile with no saved note | `{ "value": "", "revision": 0 }` |
+
+## Reproduce a revision conflict [#conflict]
+
+This example changes the note. Use a test profile with `Hello again` at revision `2`. If you have other data, stop after the read.
+
+```sh
+bun apps/cli/index.ts plugin example.scratchpad save --body "CLI check" --revision 2
+bun apps/cli/index.ts plugin example.scratchpad load
+```
+
+You should see `CLI check` at revision `3`. Run the same `save` command with `--revision 2` again. Expect `revision_conflict`. Run `load` to confirm the note is still at revision `3`. Reopen Scratchpad to read the new text in the app.
+
+Success prints JSON to stdout. Failures write JSON to stderr and return a nonzero exit code.
 
 ## Arguments and remote computers
 
 - With `schemas`, the CLI accepts both `--workspace-id` and `--workspaceId` for the same field. Numbers convert according to type. For booleans use `--flag` and `--no-flag`. Repeat a flag for string arrays.
-- Pass nested data as a single object, for example `--json '{"body":"Hello","revision":0}'`. Use `--input -` for stdin. Without a schema named flags carry strings.
-- `bun apps/cli/index.ts --profile "$INF_PROFILE" devices` lists connected devices. Insert `--node "$PEER"` after the profile path and before `plugin` to target a paired computer. Set `$PEER` to its device ID.
+- Pass nested data as a single object, for example `--json '{"body":"CLI check","revision":2}'`. Use `--input -` for stdin. Without a schema named flags carry strings.
+- `bun apps/cli/index.ts devices` lists connected devices. Insert `--node "$PEER"` before `plugin` to target a paired computer. Set `$PEER` to its device ID.
 
 ## Before releasing
 
@@ -49,4 +78,4 @@ Check for `value: "Hello"` and `revision: 1`. Repeating `save` at revision 0 sho
 3. Check disabling and re-enabling, migration from the old schema, missing grants and an unavailable node. Switching computers should hide data from the old profile.
 4. For a view, test keyboard input, narrow windows and a phone. For a provider, test cancellation, waiting for input, duplicate calls and an interrupted stream.
 
-The monorepo includes `bun test ./packages/plugin-sdk` and `bun test ./packages/ui-runtime/tests`. The integration suites `bun run test:unified`, `bun run test:official` and `bun run test:views` need the Core build toolchain. The last also requires Chrome. See [troubleshooting](/en/release/errors).
+Run `bun run test:docs` to verify the repository examples against the SDK. It does not check your installed plugin. The monorepo also includes `bun test ./packages/plugin-sdk` and `bun test ./packages/ui-runtime/tests`. The integration suites `bun run test:unified`, `bun run test:official` and `bun run test:views` need the Core build toolchain. The last also requires Chrome. See [troubleshooting](/en/release/errors).

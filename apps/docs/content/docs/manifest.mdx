@@ -1,11 +1,39 @@
 ---
 title: "Манифест plugin.json"
-description: "Свяжите файлы плагина с его ID, точками входа, методами и правами."
+description: "В одном файле в корне папки укажите ID плагина, версию, точки входа и разрешения."
 ---
 
-## Выберите состав плагина
+## Как читать манифест Scratchpad [#scratchpad]
 
-В корне папки нужен один `plugin.json`. Самый короткий вариант добавляет интерфейс без сервера.
+Откройте `plugin.json` из [архива](/quickstart). По этим полям приложение определяет, что и где запускать.
+
+| Поле | Роль в Scratchpad |
+| --- | --- |
+| `id`, `version` | По `example.scratchpad` приложение находит плагин и его данные. В третьем шаге меняется только версия на `1.0.1`. |
+| `entries` | Интерфейс загружает `ui.tsx` и `style.css`. На выбранном компьютере Core запускает `server.ts`. |
+| `requires` | Интерфейсу нужны UI API версии 1 и два [слота](/ui/slots) для кнопки и страницы. |
+| `methods`, `schemas` | Доступны вызовы `load` и `save`. Для `save` обязательны `body` и `revision`. Подробнее о [схеме аргументов](/server/rpc#schema). |
+| `viewPermissions`, `permissions` | Интерфейс вызывает `load` и `save`. Сервер хранит заметку с правом `values.own`. Подробнее о [разрешениях](/permissions). |
+
+<details>
+<summary>Полный plugin.json из Scratchpad 1.0.0</summary>
+
+<include meta="[plugin.json]">../../examples/scratchpad/plugin.json</include>
+
+</details>
+
+## Как выбрать состав плагина [#parts]
+
+| Состав | Файлы в `entries` | Остальные поля |
+| --- | --- | --- |
+| Только интерфейс | `view`, необязательный `style` | `requires`, права UI в `permissions` |
+| UI и сервер | `view`, `server`, `style` (для изолированной папки стиль необязателен) | `requires`, `methods`, права сервера в `permissions`, права UI в `viewPermissions` |
+| Только сервер | `server` | `methods`, `permissions`. Используйте [серверную сборку](/release/distribution#server), установка из исходной папки требует UI |
+
+Для [миграций базы данных](/server/storage) положите `migrations.ts` рядом с `plugin.json`.
+
+<details>
+<summary>Пример интерфейса без сервера из двух файлов</summary>
 
 ```json title="plugin.json"
 {
@@ -26,13 +54,7 @@ export default defineView((ui) => {
 });
 ```
 
-| Состав | Файлы в `entries` | Остальные поля |
-| --- | --- | --- |
-| Только интерфейс | `view`, необязательный `style` | `requires`, права UI в `permissions` |
-| UI и сервер | `view`, `server`, `style` (для изолированной папки стиль необязателен) | `requires`, `methods`, права сервера в `permissions`, права UI в `viewPermissions` |
-| Только сервер | `server` | `methods`, `permissions`. Используйте [серверную сборку](/release/distribution), установка из исходной папки требует UI |
-
-Для совместного пакета см. [полный манифест Scratchpad](/quickstart). В поле `schemas` задайте [схемы RPC](/server/rpc). Для [миграций](/server/storage) создайте отдельный файл `migrations.ts` рядом с манифестом.
+</details>
 
 ## Правила для изолированной папки
 

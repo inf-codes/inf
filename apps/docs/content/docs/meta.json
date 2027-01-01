@@ -1,27 +1,18 @@
 {
   "title": "inf.codes",
   "pages": [
-    "---Начало работы---",
     "index",
-    "quickstart",
+    "tutorial",
+    "---Руководства---",
+    "ui",
+    "server",
+    "ai",
+    "release",
+    "---Справочники---",
     "manifest",
     "permissions",
     "reference",
-    "---Разработка---",
-    "server",
-    "ui",
-    "ai",
-    "release",
-    "---Приложение---",
-    "plugins",
-    "agents",
-    "chats",
-    "worktrees",
-    "mobile",
-    "settings",
-    "terminal",
-    "browser",
-    "computer-use",
-    "inf-control"
+    "release/errors",
+    "app"
   ]
 }

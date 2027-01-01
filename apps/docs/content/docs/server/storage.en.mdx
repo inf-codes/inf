@@ -3,7 +3,18 @@ title: "Storage and SQLite migrations"
 description: "Save a setting with a revision check or give records their own tables."
 ---
 
-## Small values
+For a single note, use `ctx.values`. For a list of notes you can sort and filter, use `ctx.db`. Both run in `server.ts` on the selected computer and support [installation from a folder](/en/permissions#server).
+
+## Save one note [#values]
+
+[Scratchpad](/en/tutorial/save#source) stores one value under `{ scope: "profile", key: "note" }`. The following code belongs in a server handler. After step 4, `saved` contains `{ value: "Hello again", revision: 2 }`.
+
+```ts
+const key = { scope: "profile", key: "note" } as const;
+const saved = await ctx.values.get(key);
+```
+
+### Store a separate value per chat
 
 With `values.own`, storage belongs to your ID in the computer's profile. A `ValueKey` has a nonblank `key` of up to 256 bytes and a `scope`. Use just those fields for `profile`. For `project`, `workspace` and `chat`, add the entity's `id`.
 
@@ -19,7 +30,20 @@ const saved = await ctx.values.set({
 
 `ctx.values.get` returns a `StoredValue` with `value` and `revision`, or `null` for a missing key. A stored `value: null` is distinct from a missing key. `ctx.values.set` accepts JSON and returns the new pair. Revision `0` allows creation only. Omitting `expectedRevision` permits overwrites. On `revision_conflict`, reload the record and present both versions while preserving the user's draft.
 
-## Own a schema
+## Multiple notes in SQLite [#sqlite]
+
+[Download notes.zip](/examples/notes.zip) · [Install from a folder](/en/release/distribution#install)
+
+**Notes** is a separate plugin with its own empty table. Open **Notes** in the sidebar, enter `Hello` and press **Add**. Add a second note. Reopen Notes and check that the most recent note appears first. Your original Scratchpad note stays in its own storage.
+
+<details>
+<summary>View plugin.json and ui.tsx</summary>
+
+<include meta="[plugin.json]">../../../examples/recipes/manifests/notes.json</include>
+
+<include meta="[ui.tsx]">../../../examples/recipes/notes-view.tsx</include>
+
+</details>
 
 For sorting and queries, request `db.own`. Core opens the plugin's private `data.sqlite`. Add `migrations.ts` or `migrations.js` at the root. Export a literal array of `Migration` records. The builder reads data without executing code, so skip function calls, imports and interpolation.
 
@@ -32,6 +56,8 @@ Number versions consecutively from 1. Each `sql` element holds one nonempty stat
 List `add` and `recent` in `methods`. Bind note contents through `params` so quotes and newlines stay in the data.
 
 <include meta="[server.ts]">../../../examples/recipes/notes.ts</include>
+
+On a fresh database, call `add` with `{ "body": "Hello" }`. Expect `{ "id": 1, "body": "Hello" }`. Calling `recent` with `{}` returns an array with that row. When calling from a view, grant both methods in [`viewPermissions`](/en/permissions#view).
 
 - `ctx.db.run` accepts one write `Statement` without `RETURNING`. Its `RunResult` contains `changes` and `lastInsertRowid`.
 - `ctx.db.get<T>` returns the first row or `null`. `ctx.db.all<T>` returns an array. Both require read-only statements.

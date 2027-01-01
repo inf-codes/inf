@@ -1,46 +1,75 @@
 ---
-title: "Проверка и CLI"
-description: "Проверьте плагин по слоям, от схемы аргументов до сохранения данных и обновления на втором устройстве."
+title: "Проверка метода через CLI"
+description: "Прочитайте заметку из урока в терминале и проверьте, что произойдёт при двух записях с одной ревизией."
 ---
 
-## Подготовить исходники
+Через CLI можно вызвать `load`, не открывая Scratchpad. Команда подключается к Core, части inf.codes, которая запускает серверные методы на вашем компьютере. Оставьте приложение запущенным.
 
-Для [первого плагина](/quickstart) достаточно архива. Для работы со сборщиком и CLI нужен репозиторий. Используйте версию Bun из `packageManager` в корневом `package.json`.
+## Подготовьте репозиторий [#checkout]
+
+Для [урока](/quickstart) достаточно архива. CLI и сборщик пакетов находятся в репозитории inf.codes. Понадобятся Git и версия Bun из поля `packageManager` в корневом `package.json`. Если вы уже скачали проект и установили зависимости, пропустите этот шаг.
 
 ```sh
 git clone https://github.com/inf-codes/inf.git
 cd inf
 bun install --frozen-lockfile
-bun run test:docs
 ```
 
-Последняя команда сверяет примеры и [справочник](/reference) с SDK. При работе внутри существующего репозитория выполняйте команды из его корня.
+Дальше выполняйте команды из корня репозитория.
 
-## Проверить установленный метод
+## Выберите профиль приложения
 
-На macOS или Linux оставьте приложение или Core запущенным. Укажите в `INF_PROFILE` абсолютный путь к каталогу профиля, где запущен Core. CLI использует его локальный Unix-сокет. Он не запускает сервер.
+На macOS или Linux задайте `INF_PROFILE` в том же терминале. Нужен профиль, в котором вы устанавливали Scratchpad. Если при запуске приложения вы указали свой `INF_PROFILE`, используйте тот же абсолютный путь. Для стандартного профиля выберите команду под свою ОС.
+
+**macOS**
 
 ```sh
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin list
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin info example.scratchpad
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad save --help
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad load
+export INF_PROFILE="$HOME/Library/Application Support/codes.inf.ade/default"
 ```
 
-В пустом тестовом профиле после установки Scratchpad метод `load` вернёт `{ "value": "", "revision": 0 }`. Следующий вызов создаст запись только при отсутствии заметки.
+**Linux**
 
 ```sh
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad save --body "Hello" --revision 0
-bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad load
+export INF_PROFILE="${XDG_DATA_HOME:-$HOME/.local/share}/codes.inf.ade/default"
 ```
 
-Проверьте `value: "Hello"` и `revision: 1`. Повтор `save` с ревизией 0 должен дать `revision_conflict`. Используйте отдельный тестовый профиль, чтобы не менять рабочие данные. Успех возвращает JSON в stdout. Ошибка пишет JSON в stderr и ненулевой код выхода.
+CLI читает файл `endpoint` в этой папке и подключается к локальному Unix-сокету. При ошибке соединения проверьте, что приложение открыто и путь совпадает. Явный аргумент `--profile "$INF_PROFILE"` перед `plugin` имеет приоритет над переменной окружения.
+
+## Прочитайте заметку [#load]
+
+```sh
+bun apps/cli/index.ts plugin list
+bun apps/cli/index.ts plugin info example.scratchpad
+bun apps/cli/index.ts plugin example.scratchpad save --help
+bun apps/cli/index.ts plugin example.scratchpad load
+```
+
+Найдите `example.scratchpad` в списке. Следующие две команды покажут версию и методы плагина, затем аргументы `save`. Сравните результат последней команды с текстом и ревизией в окне приложения.
+
+| Где вы остановились | Что вернёт `load` |
+| --- | --- |
+| [Первое сохранение](/quickstart) или [сброс черновика](/tutorial/edit) | `{ "value": "Hello", "revision": 1 }` |
+| [Финальная проверка](/tutorial/share) | `{ "value": "Hello again", "revision": 2 }` |
+| Чистый профиль без сохранений | `{ "value": "", "revision": 0 }` |
+
+## Воспроизведите конфликт ревизий [#conflict]
+
+Следующий пример меняет заметку. Выполните его в тестовом профиле, где осталась строка `Hello again` с ревизией `2`. Если у вас другие данные, остановитесь на чтении.
+
+```sh
+bun apps/cli/index.ts plugin example.scratchpad save --body "CLI check" --revision 2
+bun apps/cli/index.ts plugin example.scratchpad load
+```
+
+Вы увидите `CLI check` и ревизию `3`. Повторите команду `save` с прежним `--revision 2`. Сервер ответит `revision_conflict`. Проверьте через `load`, что ревизия осталась равна `3`. Откройте Scratchpad заново, чтобы увидеть новый текст в приложении.
+
+При успехе CLI печатает JSON в stdout. При ошибке он выводит JSON в stderr и завершается с ненулевым кодом.
 
 ## Аргументы и удалённый компьютер
 
 - При наличии `schemas` CLI примет `--workspace-id` и `--workspaceId` для одного поля. Числа преобразуются по типу. Для логических полей есть `--flag` и `--no-flag`. Для массива строк повторите флаг.
-- Вложенные данные передайте целиком, например `--json '{"body":"Hello","revision":0}'`. Через стандартный ввод используйте `--input -`. Без схемы значения именованных аргументов передаются строками.
-- `bun apps/cli/index.ts --profile "$INF_PROFILE" devices` показывает подключённые устройства. Вставьте `--node "$PEER"` после пути профиля до `plugin` для запроса на сопряжённом компьютере. `$PEER` — его ID устройства.
+- Вложенные данные передайте целиком, например `--json '{"body":"CLI check","revision":2}'`. Через стандартный ввод используйте `--input -`. Без схемы значения именованных аргументов передаются строками.
+- `bun apps/cli/index.ts devices` показывает подключённые устройства. Вставьте `--node "$PEER"` перед `plugin` для запроса на сопряжённом компьютере. `$PEER` — его ID устройства.
 
 ## Перед выпуском
 
@@ -49,4 +78,4 @@ bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad load
 3. Проверьте отключение и повторное включение, обновление со старой схемы, отсутствие прав и недоступный узел. Убедитесь, что смена компьютера не выводит данные прежнего профиля.
 4. Для UI проверьте клавиатуру, узкое окно и телефон. Для провайдера — отмену, ожидание ввода, дубликат вызова и обрыв стрима.
 
-В монорепозитории доступны `bun test ./packages/plugin-sdk` и `bun test ./packages/ui-runtime/tests`. Интеграционные наборы `bun run test:unified`, `bun run test:official` и `bun run test:views` требуют инструментов сборки Core, последний также Chrome. См. [диагностику](/release/errors).
+Команда `bun run test:docs` проверяет примеры из репозитория и соответствие справочника SDK. Установленный у вас плагин в этот тест не входит. В монорепозитории также доступны `bun test ./packages/plugin-sdk` и `bun test ./packages/ui-runtime/tests`. Интеграционные наборы `bun run test:unified`, `bun run test:official` и `bun run test:views` требуют инструментов сборки Core, последний также Chrome. См. [диагностику](/release/errors).

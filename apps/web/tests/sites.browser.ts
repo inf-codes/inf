@@ -249,7 +249,7 @@ for (const lang of ["ru", "en"] as const) {
     }
   }, 25000);
 
-  test(`docs in ${lang} offer a working starter and link from signatures to guides`, async () => {
+  test(`docs in ${lang} connect all four lessons, downloads, API entries and guides`, async () => {
     const page = await browser.newPage({
       viewport: { width: lang === "ru" ? 320 : 1360, height: 800 },
       colorScheme: lang === "ru" ? "dark" : "light",
@@ -259,7 +259,27 @@ for (const lang of ["ru", "en"] as const) {
     page.on("pageerror", (e) => errors.push(e.message));
     try {
       page.setDefaultTimeout(9000);
-      await page.goto(new URL(`${prefix}/quickstart`, docs).href);
+      const route = (path: string) => new URL(`${prefix}${path}`, docs).href;
+      await page.goto(new URL(home, docs).href, { waitUntil: "networkidle" });
+      const lessons = [
+        "/quickstart",
+        "/tutorial/save",
+        "/tutorial/edit",
+        "/tutorial/share",
+      ];
+      const list = page.locator("article .tutorial-index li a");
+      expect(
+        await list.evaluateAll((links) =>
+          links.map((a) => a.getAttribute("href")),
+        ),
+      ).toEqual(lessons.map((slug) => prefix + slug));
+      await list.first().click();
+      await page.waitForURL(route("/quickstart"));
+      const label = page.locator("article .step-label");
+      const next = page.locator('article .step-links a[rel="next"]');
+      expect(await label.textContent()).toContain(
+        lang === "ru" ? "Шаг 1 из 4" : "Step 1 of 4",
+      );
       const link = page.locator('article a[href="/starter.zip"]');
       const [download] = await Promise.all([
         page.waitForEvent("download"),
@@ -267,6 +287,42 @@ for (const lang of ["ru", "en"] as const) {
       ]);
       expect(download.suggestedFilename()).toBe("scratchpad.zip");
       expect(await download.failure()).toBeNull();
+      for (const [i, path] of lessons.entries()) {
+        if (i > 0) {
+          await next.click();
+          await page.waitForURL(route(path));
+        }
+        expect(await label.textContent()).toContain(
+          lang === "ru" ? `Шаг ${i + 1} из 4` : `Step ${i + 1} of 4`,
+        );
+        expect(await page.locator("article").textContent()).toContain(
+          i < 2 ? "Hello" : "Reset draft",
+        );
+        if (i === 1) {
+          const trace = page.locator(".request-steps button");
+          for (let index = 0; index < 4; index++) {
+            await trace.nth(index).click();
+            expect(await trace.nth(index).getAttribute("aria-pressed")).toBe(
+              "true",
+            );
+          }
+          expect(
+            await page.locator(".request-detail code").textContent(),
+          ).toContain('"revision": 1');
+          await page.locator("#source summary").click();
+          expect(await page.locator("#source pre").count()).toBe(4);
+        }
+      }
+      expect(await next.count()).toBe(0);
+      await page
+        .locator('article a[href$="/release/distribution#folder"]')
+        .click();
+      await page.waitForURL(route("/release/distribution#folder"));
+      await page.locator("article #folder").waitFor();
+      expect(await page.locator("article").textContent()).toContain(
+        "scratchpad-1.0.1",
+      );
+      await page.goto(route("/tutorial/save"));
       await page
         .locator('article a[href$="/reference#ctx.values.set"]')
         .click();
@@ -274,7 +330,15 @@ for (const lang of ["ru", "en"] as const) {
       await method.waitFor();
       expect(await method.textContent()).toContain("expectedRevision");
       const reference = page.locator("article");
-      await reference.getByRole("searchbox").fill("ctx.values.set");
+      const field = reference.getByRole("searchbox");
+      await field.fill(lang === "ru" ? "список чатов" : "List chats");
+      expect(await reference.locator("details").count()).toBe(1);
+      expect(
+        await reference.locator("details").first().getAttribute("id"),
+      ).toBe("ctx.chats.list");
+      await field.fill("ctx.values.set");
+      if (!(await method.count()))
+        await reference.locator('details[id="ctx.values.set"] summary').click();
       await reference.getByRole("combobox").last().selectOption("folder");
       expect(await reference.locator("details").count()).toBe(1);
       expect(
@@ -282,14 +346,81 @@ for (const lang of ["ru", "en"] as const) {
           () => document.documentElement.scrollWidth <= innerWidth,
         ),
       ).toBe(true);
-      await method.locator('a[href$="/server/storage"]').click();
-      await page.waitForURL(new URL(`${prefix}/server/storage`, docs).href);
-      await page.getByRole("heading", { level: 1 }).first().waitFor();
+      await method.locator('a[href$="/server/storage#values"]').click();
+      await page.waitForURL(
+        new URL(`${prefix}/server/storage#values`, docs).href,
+      );
+      await page.locator("article #values").waitFor();
+      const [notes] = await Promise.all([
+        page.waitForEvent("download"),
+        page.locator('article a[href="/examples/notes.zip"]').click(),
+      ]);
+      expect(notes.suggestedFilename()).toBe("notes.zip");
+      expect(await notes.failure()).toBeNull();
       expect(errors).toEqual([]);
     } finally {
       await page.close();
     }
-  }, 30000);
+  }, 45000);
+
+  test(`docs in ${lang} keep the SDK and app sidebars separate and search exact API names`, async () => {
+    const mobile = lang === "ru";
+    const page = await browser.newPage({
+      viewport: { width: mobile ? 375 : 1360, height: 840 },
+      reducedMotion: "reduce",
+    });
+    try {
+      page.setDefaultTimeout(9000);
+      await page.goto(new URL(home, docs).href, { waitUntil: "networkidle" });
+      const areas = page.locator(".doc-areas:visible");
+      const drawer = async () => {
+        if (mobile && !(await areas.count()))
+          await page.locator("#nd-subnav button").last().click();
+        await areas.waitFor();
+      };
+      await drawer();
+      expect(await areas.locator("[aria-current]").getAttribute("href")).toBe(
+        home,
+      );
+      await areas.locator(`a[href="${prefix}/agents"]`).click();
+      await page.waitForURL(new URL(`${prefix}/agents`, docs).href);
+      await page.locator("article h1").waitFor();
+      await drawer();
+      expect(await areas.locator("[aria-current]").getAttribute("href")).toBe(
+        `${prefix}/agents`,
+      );
+      expect(
+        await page.locator(`aside a[href="${prefix}/quickstart"]`).count(),
+      ).toBe(0);
+      await areas.locator(`a[href="${home}"]`).click();
+      await page.waitForURL(new URL(home, docs).href);
+      await page.locator(".tutorial-index").waitFor();
+      const lookup = async (name: string) => {
+        await page.keyboard.press("Control+k");
+        const dialog = page
+          .getByRole("dialog")
+          .filter({ has: page.getByRole("combobox") });
+        await dialog.getByRole("combobox").fill(name);
+        await dialog
+          .getByRole("option")
+          .filter({ hasText: name })
+          .first()
+          .click();
+        await page.waitForURL(
+          new URL(`${prefix}/reference#${name}`, docs).href,
+        );
+        await page.locator(`details[id="${name}"][open] pre`).waitFor();
+      };
+      await lookup("ctx.values.set");
+      await page
+        .locator("article")
+        .getByRole("searchbox")
+        .fill("ctx.values.get");
+      await lookup("ctx.files.read");
+    } finally {
+      await page.close();
+    }
+  }, 35000);
 
   test(`docs in ${lang} link back to the site and search opens a local article`, async () => {
     const page = await browser.newPage({ locale: lang });
@@ -354,6 +485,9 @@ for (const [base, origin] of [
         "settings",
         "terminal",
         "quickstart",
+        "tutorial/save",
+        "tutorial/edit",
+        "tutorial/share",
         "reference",
         "server/storage",
         "ui/slots",

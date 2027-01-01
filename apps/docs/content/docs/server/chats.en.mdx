@@ -3,6 +3,8 @@ title: "Chats and messages"
 description: "Find a conversation, load its history and choose between a child chat, a fork and a forwarded note."
 ---
 
+A [folder install](/en/permissions#server) can read history. Save the example below as `history.ts` next to `server.ts`. Import `recent` in a [handler](/en/server/rpc#handle) and pass it `ctx` and a chat ID. It returns up to three pages of messages. Creating or editing chats requires a community package or trusted plugin.
+
 ## Read history
 
 `ctx.chats.list({ workspaceId })` with `chats.read` returns a `Chat` array. Omitting the filter covers every workspace. `ctx.chats.get({ chatId })` returns one chat with a title, `revision`, `archived`, `pinned` and an optional `parentChatId`. These fields are enough for title search.

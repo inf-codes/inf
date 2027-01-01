@@ -3,6 +3,8 @@ title: "SKILL.md skills"
 description: "Give the agent instructions for one request and optionally bind them to a plugin method."
 ---
 
+Use a skill when the user chooses whether an instruction applies to a request. First [run chat search](/en/release/local) against sample data. This guide explains the files of the same plugin and how its method becomes available for an agent request.
+
 ## Choose a skill type
 
 Community and trusted servers can request `skills.provide`. For guidance alone, supply a file with `name`, `description` and Markdown. Add `method` for an action. The agent gets that tool only when the user explicitly selects the skill. A [permanent tool](/en/ai/tools) requires a trusted owner.
@@ -48,8 +50,8 @@ List ordinary UTF-8 files inside the plugin under `skills`. The builder embeds t
 
 ## Invoke and verify
 
-1. [Build the server](/en/release/distribution) and enable the plugin on the selected computer. Isolated folder installs cannot grant `skills.provide`.
-2. Type `$` or `/` in the composer, select the skill and send `$example.chats:find invoice`. The prefix before the colon is the plugin ID.
+1. [Build the server](/en/release/distribution#server) and enable the plugin on the selected computer. Isolated folder installs cannot grant `skills.provide`.
+2. Type `$` or `/` in the composer, select the skill and send `$example.chats:find sdk`. The prefix before the colon is the plugin ID.
 3. Check that the agent receives up to ten titles. A fresh request without the mention has no access to this skill tool.
 
 A provider can call `ctx.turn.skills()` during the current turn. Each `ProviderSkill` has `plugin`, `name`, `description`, `body` and an optional `tool`. Pass the text at user-request level with [providerTools](/en/ai/adapter). Use the returned tool name. Bind an ordinary public method with an [input schema](/en/server/rpc). Private Core entries are excluded.

@@ -3,9 +3,24 @@ title: "Handlers and RPC"
 description: "Accept one object, check the input and return a JSON result."
 ---
 
-## Register a method
+An RPC is a request from a view or the CLI to a named server method on the selected computer. In [Scratchpad](/en/tutorial/save), `plugin(id, "save", { body: "Hello", revision: 0 })` calls the function registered as `ctx.rpc.handle("save", …)` in `server.ts`. Core checks the request and runs that function. The SDK passes the plugin's API into `definePlugin` as `ctx`.
 
-Import `definePlugin` from `@inf.codes/plugin-sdk/server` or the package root. Declare `"methods": ["titles"]` and `"permissions": ["chats.read"]` for this example. The handler returns titles of active chats in a workspace.
+## Register a method [#handle]
+
+[Download titles.zip](/examples/titles.zip) · [Install from a folder](/en/release/distribution#install)
+
+**Chat count** is a standalone plugin. Open a chat in a workspace and press **Count chats** in its header. The button displays the number of active chats in that workspace.
+
+<details>
+<summary>View plugin.json and ui.tsx</summary>
+
+<include meta="[plugin.json]">../../../examples/recipes/manifests/titles.json</include>
+
+<include meta="[ui.tsx]">../../../examples/recipes/titles-view.tsx</include>
+
+</details>
+
+Open `plugin.json`. The view reads the workspace ID with `workspaces.read` and calls `rpc:example.titles/titles`. The server has `chats.read`. Open `server.ts` to see how `titles` returns a list of active chat titles.
 
 <include meta="[server.ts]">../../../examples/recipes/titles.ts</include>
 
@@ -13,28 +28,23 @@ On every invocation, `definePlugin` creates a handler map and passes a `PluginCo
 
 `Input` is a `Record<string, unknown>`. A handler can return `Json` or a promise. `text(input, "workspaceId")` checks for a nonblank string and returns the original whitespace intact. `integer(input, "limit")` accepts a safe nonnegative integer. Use `throw new PluginError("invalid_params", "Choose a workspace")` for a domain error. Explain the next action and leave secrets out of the message.
 
-## Describe input for Core and the CLI
+## Validate input for Core and the CLI [#schema]
 
-Merge this fragment into your manifest. Core validates requests before dispatch. The [CLI](/en/release/testing) uses it to describe arguments.
-
-```json
-{
-  "schemas": {
-    "titles": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "workspaceId": { "type": "string", "maxLength": 128 }
-      },
-      "required": ["workspaceId"]
-    }
-  }
-}
-```
+Look at `schemas.titles` in the manifest above. It requires a string field named `workspaceId` of up to 128 characters. Core checks arguments before calling `titles`. The [CLI](/en/release/testing#load) uses the same schema for `--help`.
 
 Each schema belongs to a declared method. The root is a closed object. Use `lowerCamelCase` keys and list mandatory fields in `required`. Unknown keys fail validation. Supported types are strings with `enum` and `maxLength` in characters, `integer` with `minimum`, `number`, `boolean`, `object` and `array`. Set array `items` to a string schema or a closed object. Nesting is limited to four levels. Validate semantics and the contents of arbitrary object fields in your handler.
 
-## Call another plugin
+## Check the result [#result]
+
+Pass an actual workspace ID as `workspaceId`. In a component, take `plugin` from `useCore()` and call it in an event handler.
+
+```ts
+const titles = await plugin<string[]>("example.titles", "titles", { workspaceId });
+```
+
+With two active chats you might receive `["Release notes", "Tests"]`. A workspace without active chats returns `[]`. Omitting `workspaceId` fails validation before the query runs.
+
+## Call another plugin [#call]
 
 In a community or trusted server, request `rpc:example.titles/titles`. The method must be public and the target installed and enabled on this computer.
 

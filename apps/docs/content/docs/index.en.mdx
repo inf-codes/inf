@@ -1,41 +1,22 @@
 ---
-title: "Plugin SDK"
-description: "Build an inf.codes extension in TypeScript. Add a page to the app, store data on a computer or give an agent a tool."
+title: "Plugin development"
+description: "Start with Scratchpad, a plugin that saves a single note. In four steps you will run it in inf.codes, change the code and share your version with someone else."
 ---
 
-import { RequestPath } from "@/components/request-path";
+## Find a guide by task
 
-## Start here
-
-<Cards>
-  <Card title="Your first plugin" href="/en/quickstart" description="Download Scratchpad, install it from a folder and save your first note." />
-  <Card title="API reference" href="/en/reference" description="Find a method by name, inspect its arguments and result, and check its grants." />
-</Cards>
-
-## Follow a request
-
-Select a step to trace the first save. The view runs on the device in your hand. Server code and the database stay on the selected computer, even when you press **Save** on your phone.
-
-<RequestPath lang="en" />
-
-## Choose an SDK
-
-| Task | Entry point |
+| Goal | Guides |
 | --- | --- |
-| Register methods and work with Core data | [`@inf.codes/plugin-sdk/server`](/en/server/rpc) or `@inf.codes/plugin-sdk` |
-| Mount a React action, panel or page | [`@inf.codes/ui-runtime`](/en/ui/views) |
-| Validate a palette or a saved theme library | [`@inf.codes/plugin-sdk/themes`](/en/ui/themes) |
-| Connect skills and tools to a provider | [`@inf.codes/plugin-sdk/tools`](/en/ai/adapter) |
-| Connect an ACP agent | [`@inf.codes/plugin-sdk/acp`](/en/ai/acp) |
+| Add a button, panel or page | [React views](/en/ui/views) · [Slot map](/en/ui/slots#map) |
+| Save data on the computer | [Request handlers](/en/server/rpc) · [Values and SQLite](/en/server/storage) |
+| Read a conversation or send a task | [Chats and messages](/en/server/chats) · [Agent turns](/en/server/turns) |
+| Teach an agent a new action | [Skills](/en/ai/skills) · [Tools](/en/ai/tools) |
+| Connect an agent | [Providers](/en/ai/providers) · [ACP](/en/ai/acp) |
+| Test an installed method or a server without a view | [CLI](/en/release/testing) · [Local test](/en/release/local) |
+| Share a plugin or publish an update | [Distribution](/en/release/distribution) · [Versions](/en/release/updates) |
 
-Choose a [distribution channel](/en/permissions) first. A folder plugin can request chat reads. Starting a native process requires a trusted server plugin.
+## Look up an API
 
-## Recipes
+The [API reference](/en/reference) includes signatures, permissions and examples. Check [plugin.json fields](/en/manifest) and [permissions](/en/permissions) when configuring your plugin. For a failed call, look up the [error code](/en/release/errors).
 
-- [Store data in SQLite](/en/server/storage) and evolve the schema without losing records.
-- [Add a text selection action](/en/ui/slots) to quote a message in a draft.
-- [Bind SKILL.md to a method](/en/ai/skills) so an agent can find chats by title.
-- [Schedule a background job](/en/server/jobs) and call a [named HTTPS endpoint](/en/server/http).
-- [Package and share a plugin](/en/release/distribution).
-
-To use the app, [download inf.codes](https://inf.codes/en#downloads), [set up an agent](/en/agents) and [open the catalog](/en/plugins).
+To use inf.codes, [download the app](https://inf.codes/en#downloads) and [connect an agent](/en/agents).

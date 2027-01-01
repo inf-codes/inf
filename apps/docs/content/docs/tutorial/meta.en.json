@@ -1,0 +1,4 @@
+{
+  "title": "Your first plugin",
+  "pages": ["../quickstart", "save", "edit", "share"]
+}

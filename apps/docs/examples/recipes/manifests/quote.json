@@ -1,0 +1,13 @@
+{
+  "id": "example.quote",
+  "name": "Quote",
+  "version": "1.0.0",
+  "entries": {
+    "view": "ui.tsx"
+  },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["chat.selection.actions/v1"]
+  },
+  "permissions": ["messages.read", "composer.insertText"]
+}

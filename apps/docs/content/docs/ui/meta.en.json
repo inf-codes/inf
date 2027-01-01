@@ -1,4 +1,4 @@
 {
-  "title": "UI runtime",
-  "pages": ["views", "pages", "slots", "isolation", "client", "themes"]
+  "title": "User interface",
+  "pages": ["views", "isolation", "slots", "pages", "themes", "client"]
 }

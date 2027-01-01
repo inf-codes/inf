@@ -53,6 +53,37 @@ html {
   background: var(--sidebar);
 }
 
+.doc-areas {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  background: var(--color-fd-muted);
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.625rem;
+  padding: 0.1875rem;
+  font-size: 0.8125rem;
+  line-height: 1.25;
+  font-weight: 500;
+}
+
+.doc-areas a {
+  display: grid;
+  place-items: center;
+  text-align: center;
+  padding: 0.375rem 0.125rem;
+  border-radius: 0.4375rem;
+  min-height: 2rem;
+  color: var(--color-fd-muted-foreground);
+}
+
+.site-link {
+  display: flex;
+  gap: 0.5rem;
+  align-items: center;
+  font-size: 0.875rem;
+  color: var(--color-fd-muted-foreground);
+  padding: 0.625rem 0.375rem 0;
+}
+
 .brand {
   display: inline-flex;
   align-items: center;
@@ -82,6 +113,12 @@ html {
   overflow-wrap: anywhere;
 }
 
+.tutorial-index h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-bottom: 0.875rem;
+}
+
 #nd-page h1,
 #nd-page h2 {
   line-height: 1.2;
@@ -94,8 +131,147 @@ html {
 }
 
 #nd-page[data-overview] h1 {
-  font-size: clamp(2.125rem, 4vw, 3rem);
+  font-size: clamp(2rem, 3.75vw, 2.75rem);
   letter-spacing: -0.04em;
+}
+
+.tutorial-index {
+  margin-block: 0.875rem 1rem;
+}
+
+.tutorial-index li + li {
+  border-top: 1px solid var(--color-fd-border);
+}
+
+.tutorial-index a {
+  display: grid;
+  align-items: center;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 1rem;
+  padding: 1rem;
+  border-radius: 0.75rem;
+}
+
+.tutorial-index strong {
+  font-size: 1.0625rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+
+.tutorial-index strong + span {
+  display: block;
+  font-size: 0.9375rem;
+  line-height: 1.45;
+  color: var(--color-fd-muted-foreground);
+  margin-top: 0.125rem;
+}
+
+.tutorial-index .step-number {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  aspect-ratio: 1;
+  border-radius: 50%;
+  background: var(--color-fd-muted);
+  font-variant-numeric: tabular-nums;
+  font-weight: 550;
+}
+
+.tutorial-index li:nth-child(2) {
+  border: 0;
+}
+
+.step-label,
+.step-links {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  color: var(--color-fd-muted-foreground);
+  font-size: 0.875rem;
+  gap: 0.5rem;
+}
+
+.step-label a {
+  color: var(--color-fd-primary);
+}
+
+.step-links {
+  margin-block-start: 1.75rem;
+  border-block-start: 1px solid var(--color-fd-border);
+  padding-block-start: 1.25rem;
+  justify-content: space-between;
+}
+
+.step-links a {
+  display: inline-flex;
+  gap: 0.625rem;
+  min-height: 2.75rem;
+  align-items: center;
+  font-weight: 500;
+}
+
+.step-links a[rel="next"] {
+  padding: 0.625rem 1rem;
+  border-radius: 0.625rem;
+}
+
+.doc-areas a[aria-current] {
+  background: var(--color-fd-background);
+  box-shadow: 0 0 0 1px var(--color-fd-border);
+  color: var(--color-fd-foreground);
+  font-weight: 600;
+}
+
+.site-link:hover,
+.doc-areas a:hover {
+  color: var(--color-fd-primary);
+}
+
+.tutorial-index a:hover strong,
+.step-label a:hover,
+.step-links a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.tutorial-index li:first-child a {
+  background: var(--diagram);
+  color: var(--color-fd-primary);
+}
+
+.step-links a[rel="next"],
+.tutorial-index li:first-child .step-number {
+  color: var(--color-fd-primary-foreground);
+  background: var(--color-fd-primary);
+}
+
+#nd-page .prose > details {
+  padding-inline: 1rem;
+  border: 1px solid var(--color-fd-border);
+  border-radius: 0.625rem;
+}
+
+#nd-page .prose > details > summary {
+  cursor: pointer;
+  font-weight: 550;
+  padding-block: 0.875rem;
+}
+
+#nd-page .prose .starter-download {
+  display: inline-flex;
+  align-items: center;
+  background: var(--color-fd-primary);
+  color: var(--color-fd-primary-foreground);
+  border-radius: 0.625rem;
+  padding: 0.625rem 1rem;
+  font-weight: 550;
+  min-height: 2.75rem;
+  text-decoration: none;
+}
+
+#nd-page .prose .starter-download:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
 #nd-page p {
@@ -132,6 +308,22 @@ html {
 }
 
 @media (width < 36rem) {
+  .tutorial-index a {
+    padding: 0.875rem 0.625rem;
+    column-gap: 0.625rem;
+    align-items: start;
+  }
+
+  .tutorial-index .step-number {
+    width: 1.5rem;
+    font-size: 0.875rem;
+  }
+
+  .step-links a[rel="next"] {
+    width: 100%;
+    justify-content: center;
+  }
+
   #nd-page .prose table,
   #nd-page .prose tbody {
     display: block;

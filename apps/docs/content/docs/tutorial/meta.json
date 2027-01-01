@@ -1,0 +1,4 @@
+{
+  "title": "Первый плагин",
+  "pages": ["../quickstart", "save", "edit", "share"]
+}

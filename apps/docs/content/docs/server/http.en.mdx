@@ -3,6 +3,8 @@ title: "HTTPS, secrets and LAN"
 description: "Declare a destination and authentication scheme in advance. Core binds the secret at request time."
 ---
 
+Consider a plugin that checks a feed when the user clicks a button. Put the endpoint and key declaration in the [trusted server's](/en/release/local) `plugin.json`. Put the request inside an async [handler](/en/server/rpc#handle) in `server.ts`. It returns `{ configured: false }` until the key is configured, then reports the response status and body.
+
 ## Named requests
 
 Network operations require a trusted server. Replace the illustrative domain with your service's exact URL in the manifest. This example allows requests from a direct client RPC.

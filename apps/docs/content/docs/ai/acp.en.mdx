@@ -3,6 +3,8 @@ title: "Connect an ACP agent"
 description: "Connect a local Agent Client Protocol executable to the model catalog and turn handler."
 ---
 
+If the local agent program speaks the Agent Client Protocol, use `createAcp` in `server.ts` to handle the exchange. Start with [provider basics](/en/ai/providers) and [running processes](/en/server/process).
+
 ## Declare two operations
 
 `createAcp` from `@inf.codes/plugin-sdk/acp` runs in a trusted provider. This package assumes an agent that speaks JSON over stdio with no flags. If your CLI needs startup arguments, set them in both operations before [binding the binary](/en/server/process).

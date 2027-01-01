@@ -7,6 +7,8 @@ All methods here require a trusted server. A `Project` groups working copies of 
 
 ## Connect a repository
 
+Save this helper as `projects.ts` next to `server.ts`. Call `connect(ctx, path)` inside a [trusted server handler](/en/release/local). It returns the project and its working directory as `{ project, workspace }`.
+
 <include meta="[projects.ts]">../../../examples/recipes/projects.ts</include>
 
 1. Supply an absolute repository path on the execution computer. `ctx.projects.create({ path, name? })` with `projects.write` returns a project. Its name defaults to the directory name. A known Git common directory resolves to the existing project.

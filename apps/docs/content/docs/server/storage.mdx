@@ -3,7 +3,18 @@ title: "Данные и миграции SQLite"
 description: "Сохраните настройку с проверкой версии или заведите собственные таблицы для записей."
 ---
 
-## Небольшие значения
+Для одной заметки используйте `ctx.values`. Для списка заметок с сортировкой и фильтрами подойдёт `ctx.db`. Оба API работают в `server.ts` на выбранном компьютере и доступны при [установке из папки](/permissions#server).
+
+## Одна заметка [#values]
+
+[Scratchpad](/tutorial/save#source) хранит одну запись по ключу `{ scope: "profile", key: "note" }`. Этот код выполняется внутри серверного обработчика. После четвёртого шага в `saved` лежит `{ value: "Hello again", revision: 2 }`.
+
+```ts
+const key = { scope: "profile", key: "note" } as const;
+const saved = await ctx.values.get(key);
+```
+
+### Отдельная настройка для каждого чата
 
 С `values.own` данные доступны только вашему ID в профиле компьютера. `ValueKey` состоит из непустого `key` до 256 байт и области `scope`. Для `profile` передайте только ключ и область. Для `project`, `workspace` и `chat` добавьте `id` соответствующей сущности.
 
@@ -19,7 +30,20 @@ const saved = await ctx.values.set({
 
 `ctx.values.get` возвращает `StoredValue` с `value` и `revision` или `null` при отсутствии ключа. Записанный `value: null` отличается от отсутствующего ключа. `ctx.values.set` принимает JSON и возвращает новую пару. Ревизия `0` допускает только создание. Пропущенная `expectedRevision` разрешает перезапись. При `revision_conflict` перечитайте запись и покажите обе версии, сохранив черновик пользователя.
 
-## Своя схема
+## Несколько заметок в SQLite [#sqlite]
+
+[Скачать notes.zip](/examples/notes.zip) · [Как установить из папки](/release/distribution#install)
+
+**Notes** — отдельный плагин со своей пустой таблицей. На боковой панели нажмите **Notes**, введите `Hello` и нажмите **Add**. Добавьте вторую заметку. Откройте Notes заново и проверьте, что последняя запись идёт первой. Исходная заметка Scratchpad остаётся в своём хранилище.
+
+<details>
+<summary>Посмотреть plugin.json и ui.tsx</summary>
+
+<include meta="[plugin.json]">../../../examples/recipes/manifests/notes.json</include>
+
+<include meta="[ui.tsx]">../../../examples/recipes/notes-view.tsx</include>
+
+</details>
 
 Для сортировки и выборок запросите `db.own`. Core открывает приватный `data.sqlite` плагина. В корень добавьте `migrations.ts` или `migrations.js`. Экспортируйте литеральный массив `Migration[]`. Сборщик читает данные без выполнения кода, поэтому вызовы функций, импорты и интерполяция не подойдут.
 
@@ -32,6 +56,8 @@ const saved = await ctx.values.set({
 Объявите `methods` со значениями `add` и `recent`. Передавайте содержимое заметки через `params`, чтобы кавычки и переносы не меняли запрос.
 
 <include meta="[server.ts]">../../../examples/recipes/notes.ts</include>
+
+В новой базе вызовите `add` с `{ "body": "Hello" }`. Проверьте ответ `{ "id": 1, "body": "Hello" }`. Вызов `recent` с `{}` вернёт массив с этой строкой. Для вызова из интерфейса разрешите оба метода в [`viewPermissions`](/permissions#view).
 
 - `ctx.db.run` принимает один `Statement` для записи без `RETURNING`. `RunResult` содержит `changes` и `lastInsertRowid`.
 - `ctx.db.get<T>` возвращает первую строку или `null`. `ctx.db.all<T>` возвращает массив строк. Оба метода принимают только чтение.

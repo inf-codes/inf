@@ -1,0 +1,18 @@
+{
+  "title": "App guide",
+  "root": true,
+  "pages": [
+    "---Get started---",
+    "../agents",
+    "../chats",
+    "../worktrees",
+    "../mobile",
+    "---Features---",
+    "../plugins",
+    "../inf-control",
+    "../terminal",
+    "../browser",
+    "../computer-use",
+    "../settings"
+  ]
+}
