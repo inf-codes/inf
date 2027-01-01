@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { published, readFeed } from "../packages/ui-runtime/official-feed";
 import {
   expectImages,
   expectProduction,
@@ -9,6 +10,11 @@ import {
 const sites = await workflow("sites");
 const verify = sites.jobs["verify-sites"];
 const deploy = sites.jobs["deploy-sites"];
+
+test("the landing page uses a catalog signed by the pinned publisher", async () => {
+  const { views, catalog } = await readFeed(published);
+  expect(views.length + catalog.servers.length).toBeGreaterThan(0);
+});
 
 test("Sites supports a standalone manual dispatch and keeps site filters on PR and main", () => {
   expect(sites.name).toBe("Sites");
@@ -21,12 +27,11 @@ test("Sites supports a standalone manual dispatch and keeps site filters on PR a
       "packages/ui/src/styles/themes.css",
       "packages/tsconfig/base.json",
       "plugins-marketplace/marketplace.json",
-      "plugins-marketplace/official/index.json",
-      `plugins-marketplace/official/${"a".repeat(64)}.json`,
+      ".github/workflows/sites.yml",
       "package.json",
       "bun.lock",
       "deployment/sites/Dockerfile.dockerignore",
-      "deployment/sites/host/build.sh",
+      "deployment/sites/compose.yaml",
     ])
       expect(matches(event, input)).toBe(true);
     for (const input of [
@@ -44,16 +49,14 @@ test("Sites supports a standalone manual dispatch and keeps site filters on PR a
     ])
       expect(matches(event, input)).toBe(false);
   }
-  for (const input of [
-    ".github/workflows/sites.yml",
-    ".github/sites-workflow.test.ts",
-  ]) {
-    expect(matches(sites.on.pull_request, input)).toBe(true);
-    expect(matches(sites.on.push, input)).toBe(false);
+  for (const file of ["index.json", `${"a".repeat(64)}.json`]) {
+    const path = `plugins-marketplace/official/${file}`;
+    expect(matches(sites.on.push, path)).toBe(true);
+    expect(matches(sites.on.pull_request, path)).toBe(false);
   }
 });
 
-test("the two sites ship together without the relay workflow or its release socket", async () => {
+test("the two sites ship together through Compose without the relay workflow", async () => {
   expect(Object.keys(sites.jobs)).toEqual(["verify-sites", "deploy-sites"]);
   expect(verify["runs-on"]).toMatch(/^avrea-/);
   expect(verify.if).toBe(
@@ -66,10 +69,24 @@ test("the two sites ship together without the relay workflow or its release sock
   );
   expectImages(verify, ["docs", "web"]);
   expect(deploy.needs).toEqual(["verify-sites"]);
-  expectProduction(deploy, "sites", "inf-sites-deploy");
-  const script = await Bun.file(
-    `${import.meta.dir}/../deployment/sites/host/deploy.sh`,
-  ).text();
-  expect(script).toContain(".github/workflows/sites.yml");
-  expect(script).not.toContain(".github/workflows/relay.yml");
+  expectProduction(deploy, "sites");
+  const compose = Bun.YAML.parse(
+    await Bun.file(
+      `${import.meta.dir}/../deployment/sites/compose.yaml`,
+    ).text(),
+  ) as { name: string; services: Record<string, unknown> };
+  expect(compose.name).toBe("inf-codes-sites");
+  for (const [site, port] of [
+    ["web", 3100],
+    ["docs", 3101],
+  ] as const) {
+    expect(compose.services[site]).toMatchObject({
+      build: {
+        context: "../..",
+        dockerfile: "deployment/sites/Dockerfile",
+        args: { APP: site },
+      },
+      ports: [`127.0.0.1:${port}:3000`],
+    });
+  }
 });

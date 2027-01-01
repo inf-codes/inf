@@ -1,7 +1,12 @@
 name: inf-relay-v1
 services:
   relay:
-    image: inf-relay-v1:${RELAY_TAG:?Specify the verified relay image tag}
+    image: inf-relay-v1:${RELAY_TAG:-local}
+    build:
+      context: ../..
+      dockerfile: deployment/relay/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${RELAY_TAG:-local}
     pull_policy: never
     command: ["serve", "127.0.0.1:7766"]
     # Linux host loopback is shared with nginx. The Rust listener rejects

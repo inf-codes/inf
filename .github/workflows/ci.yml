@@ -8,6 +8,9 @@ on:
       - "!v*.0[0-9]+.*"
       - "!v*.*.0[0-9]+"
   pull_request:
+    # The publisher checks the generated pair before merging and dispatches Sites.
+    paths-ignore:
+      - "plugins-marketplace/official/*.json"
   workflow_dispatch:
     inputs:
       target:

@@ -1,5 +1,11 @@
 name: inf-codes-sites
 
+x-build: &build
+  context: ../..
+  dockerfile: deployment/sites/Dockerfile
+  labels:
+    org.opencontainers.image.revision: ${SITES_TAG:-local}
+
 x-site: &site
   init: true
   pull_policy: never
@@ -36,11 +42,19 @@ x-site: &site
 services:
   web:
     <<: *site
-    image: inf-codes-web:${SITES_TAG:?set SITES_TAG}
+    image: inf-codes-web:${SITES_TAG:-local}
+    build:
+      <<: *build
+      args:
+        APP: web
     ports:
       - "127.0.0.1:3100:3000"
   docs:
     <<: *site
-    image: inf-codes-docs:${SITES_TAG:?set SITES_TAG}
+    image: inf-codes-docs:${SITES_TAG:-local}
+    build:
+      <<: *build
+      args:
+        APP: docs
     ports:
       - "127.0.0.1:3101:3000"

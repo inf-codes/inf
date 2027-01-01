@@ -6,34 +6,27 @@ You can preview both on your machine without a domain, TLS certificate or
 
 | Service                   | Local URL                  | What it serves                                 |
 | ------------------------- | -------------------------- | ---------------------------------------------- |
-| [`web`](../../apps/web)   | <http://127.0.0.1:3100/en> | Website, privacy policy and download redirects |
+| [`web`](../../apps/web)   | <http://127.0.0.1:3100/en> | Website, plugin catalog and download redirects |
 | [`docs`](../../apps/docs) | <http://127.0.0.1:3101/en> | Help center and search API                     |
 
 ## Run both sites locally
 
-You'll need Git, Bash, Docker with BuildKit and a recent Compose plugin.
-Keep ports `3100` and `3101` free. Run these commands from the repository root
-in the same shell.
+Use Docker with BuildKit and Compose. Keep ports `3100` and `3101` free.
+From the repository root, build and start both services.
 
 ```sh
-export COMPOSE_FILE=deployment/sites/compose.yaml
-export COMPOSE_PROJECT_NAME=inf-sites-local
-export SITES_TAG="$(git rev-parse HEAD)"
-
-deployment/sites/host/build.sh "$SITES_TAG"
-docker compose up --detach --no-build --wait --wait-timeout 60
-docker compose ps
+docker compose -f deployment/sites/compose.yaml up -d --build --wait
+docker compose -f deployment/sites/compose.yaml ps
 ```
 
-Look for two `healthy` containers. Open the links above, then search for
-`Codex` in the help center. Select a result and check that it opens an English
-guide. Both sites serve Russian at `/` and English at `/en`.
+Look for two `healthy` containers. Open the [plugin catalog](http://127.0.0.1:3100/en/plugins)
+and search for `Codex`. In the help center, repeat the search and open an
+English guide. Both sites serve Russian at `/` and English at `/en`.
 
-The [build script](host/build.sh) uses `git archive`, so it skips uncommitted
-edits. The [Dockerfile](Dockerfile) installs dependencies with Bun and builds
-standalone images for `inf-codes-web` and `inf-codes-docs`. Compose expects
-both images locally. To preview a new commit, repeat the block above so
-`SITES_TAG` matches the full 40-character commit ID.
+Compose builds the `inf-codes-sites` project from the current working tree.
+The [Dockerfile](Dockerfile) uses Bun to build `inf-codes-web` and
+`inf-codes-docs`. Both images use `SITES_TAG`, which defaults to `local`.
+Repeat the same command after edits.
 
 ### Check the pages and search
 
@@ -56,8 +49,8 @@ bun install --ignore-scripts --frozen-lockfile --filter web
 bun test ./apps/web/tests/sites.browser.ts
 ```
 
-Run `docker compose logs web docs` to investigate failures and
-`docker compose stop` when you finish the preview.
+Run `docker compose -f deployment/sites/compose.yaml logs web docs` to investigate
+failures and `docker compose -f deployment/sites/compose.yaml stop` to stop the preview.
 
 ## Serve the sites on your own domains
 
@@ -90,67 +83,36 @@ servers to visit. They still expect the original canonical URLs and links.
 
 ## Site deployments for inf.codes
 
-<details>
-<summary>Maintainer setup, verification and rollback</summary>
-
 The [Sites workflow](../../.github/workflows/sites.yml) builds both images and
-checks the sites in Chrome. Site changes on `main` deploy both sites together,
-independently of the relay. Pull requests and README-only changes here
-never deploy. For a manual deployment, select **Actions → Sites → Run workflow**
-and choose `main`. This workflow has no target selector and runs only the two
-site builds and their checks. Both `apps/web` and `apps/docs` must be available
-at the selected revision.
+checks the sites in Chrome. Verified site changes on `main` update the website
+and documentation together, independently of the relay. After merging a signed
+catalog, [Official plugins](../../.github/workflows/official-plugins.yml)
+dispatches Sites on `main` to update the public listings. For a manual deployment,
+select **Actions → Sites → Run workflow** and choose `main`.
 
-Keep shared UI changes in the site checks. The docs import
-[globals.css](../../packages/ui/src/styles/globals.css), which tells Tailwind
-to scan all of `packages/ui/src` in the image. Even a component imported only
-by the desktop app can change the CSS served by the docs.
-
-The sites use the [restricted runner](../relay/README.md#relay-deployments-for-infcodes)
-and a separate `sites-production` environment limited to `main`. The runner
-sends only the commit SHA to the [systemd socket](host/inf-sites-deploy.socket).
-The sites need no deployment secret.
-
-When migrating from the combined workflow, add
-`inf-codes/inf/.github/workflows/sites.yml@refs/heads/main` to the selected
-workflows for runner group `relay-production`. Keep the existing
-`inf-codes/inf/.github/workflows/relay.yml@refs/heads/main` entry for Relay.
-Keep the group restricted to `inf-codes/inf`. On an existing host, install
-the reviewed [deployment script](host/deploy.sh) at
-`/opt/inf-codes/sites/host/deploy.sh` as root with mode `0700` before the first
-release from Sites. Its revision check now follows `sites.yml`. The site
-socket, environment, image names and ports stay the same.
-
-Prepare nginx and Certbot as above. Leave ports `3100` and `3101` free for
-the [service](host/inf-sites-deploy@.service). It needs Git, Docker Compose,
-Bash, curl and jq. On the Linux host, run the following as an administrator
-from the reviewed `deployment/sites` directory.
+Configure nginx as above and use the [production runner](../relay/README.md#production-runner)
+with the `sites-production` environment restricted to `main`. The runner uses
+the verified checkout directly. To reproduce a deployment as `inf-runner`,
+run these commands from the root of that checkout.
 
 ```sh
-dest=/opt/inf-codes/sites
-install -d -m 0700 "$dest" "$dest/host"
-install -m 0600 Dockerfile Dockerfile.dockerignore compose.yaml "$dest/"
-install -m 0700 host/build.sh host/deploy.sh "$dest/host/"
-install -m 0644 host/inf-sites-deploy.socket host/inf-sites-deploy@.service /etc/systemd/system/
-test -d "$dest/source.git" || git init --bare --initial-branch=main "$dest/source.git"
-systemctl daemon-reload
-systemctl enable --now inf-sites-deploy.socket
+export SITES_TAG="$(git rev-parse HEAD)"
+docker --context rootless compose -f deployment/sites/compose.yaml up -d --build --wait
+docker --context rootless compose -f deployment/sites/compose.yaml ps
 ```
 
-The [deployment script](host/deploy.sh) fetches public `main` independently.
-It rejects stale site revisions and checks both scripts, the Dockerfile, its
-[ignore file](Dockerfile.dockerignore) and Compose against the installed copies.
-Update those copies before deploying changes to them.
+Confirm both containers are healthy and their image tags match the GitHub SHA.
+Run the browser checks above with `WEB_URL=https://inf.codes` and
+`DOCS_URL=https://docs.inf.codes` to verify public access.
 
-The service records `SITES_TAG` in `.env` only after both sites and search pass.
-If activation or a probe fails, it restores the previous pair of images or stops
-both containers on the first deployment. If you find a regression later,
-open a pull request that reverts the change. Merge it into `main` after the
-required checks pass.
+### Roll back both sites
 
-From `/opt/inf-codes/sites`, compare both image tags in `docker compose ps`
-with the workflow SHA. Check `journalctl -u 'inf-sites-deploy@*' -n 40` for
-failures. To test the public sites, run the browser tests from the repository
-root with `WEB_URL=https://inf.codes` and `DOCS_URL=https://docs.inf.codes`.
+Use the previous verified checkout so the Compose configuration matches the
+images. From its root, confirm both images exist in the rootless daemon and
+start them together. Repeat the checks above and fix `main` before redeploying.
 
-</details>
+```sh
+export SITES_TAG="$(git rev-parse HEAD)"
+docker --context rootless image inspect "inf-codes-web:$SITES_TAG" "inf-codes-docs:$SITES_TAG"
+docker --context rootless compose -f deployment/sites/compose.yaml up -d --no-build --wait
+```

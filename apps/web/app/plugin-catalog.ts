@@ -156,6 +156,8 @@ const russian: Record<string, string> = {
     "Запускает установленный на компьютере Claude Code для работы в чате.",
   "inf.provider-codex":
     "Подключает чаты inf.codes к локальному серверу Codex на вашем компьютере.",
+  "inf.provider-freehand":
+    "Подключает Microsoft Freehand к чату с отдельной оболочкой, моделью и историей сеанса.",
   "inf.providers":
     "Находит установленных агентов и позволяет выбрать, с кем начинать новые чаты.",
   "inf.push-notifications":

@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 
 const raw = await Bun.file(
-  import.meta.dir + "/workflows/official-plugins.yml",
+  `${import.meta.dir}/workflows/official-plugins.yml`,
 ).text();
 type Step = {
   run?: string;
@@ -17,12 +17,12 @@ type Job = {
   needs?: string;
 };
 const {
-  jobs: { build, publish },
+  jobs: { build, publish, "refresh-sites": refresh },
   on,
   permissions,
   concurrency,
 } = Bun.YAML.parse(raw) as {
-  jobs: { build: Job; publish: Job };
+  jobs: { build: Job; publish: Job; "refresh-sites": Job };
   on: object;
   permissions: object;
   concurrency: object;
@@ -52,7 +52,7 @@ test("only main pushes start the official plugin publisher, never its own catalo
   }
 });
 
-test("unprivileged builds cannot read the publisher and only the catalog PR step gets a write token", () => {
+test("the publisher and its repository write token stay isolated from the build", () => {
   expect(permissions).toEqual({ contents: "read" });
   expect(build.permissions).toBeUndefined();
   expect(build.environment).toBeUndefined();
@@ -86,4 +86,16 @@ test("unprivileged builds cannot read the publisher and only the catalog PR step
   expect(JSON.stringify(publish)).not.toMatch(
     /bun install|--publish\b|--admin\b|--force\b/,
   );
+});
+
+test("only a merged catalog dispatches Sites without access to the signing key", () => {
+  expect(refresh.needs).toBe("publish");
+  expect(refresh.if).toBe("needs.publish.outputs.merged == 'true'");
+  expect(refresh.permissions).toEqual({ actions: "write" });
+  expect(refresh.environment).toBeUndefined();
+  expect(refresh.steps).toHaveLength(1);
+  expect(refresh.steps[0].run).toBe(
+    "gh workflow run sites.yml --repo inf-codes/inf --ref main",
+  );
+  expect(refresh.steps[0].env).toEqual({ GH_TOKEN: `\${{ github.token }}` });
 });

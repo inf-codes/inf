@@ -1,3 +1,4 @@
+import { appendFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { folder, readFeed, readIndex, verifier } from "./official-feed";
 
@@ -170,6 +171,8 @@ async function publish() {
   });
   if (mode === "--pull-request") {
     await publishPullRequest(parent, commit.sha, revision, name);
+    if (process.env.GITHUB_OUTPUT)
+      appendFileSync(process.env.GITHUB_OUTPUT, "merged=true\n");
     return;
   }
   api("git/refs/heads/main", "PATCH", { sha: commit.sha, force: false });

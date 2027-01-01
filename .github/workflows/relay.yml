@@ -79,7 +79,6 @@ jobs:
         run: |
           set -euo pipefail
           python3 -B .github/service_inputs_test.py -b
-          python3 -B deployment/relay/host/deploy_test.py -b
           bun test ./.github/relay-workflow.test.ts ./apps/mobile/bridge.test.ts
           cargo test --locked -p inf-relay -p inf-transport
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
@@ -111,36 +110,38 @@ jobs:
       github.repository == 'inf-codes/inf' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch')
-    permissions: {}
+    permissions:
+      contents: read
     environment: relay-production
     runs-on:
       group: relay-production
       labels: [self-hosted, linux, x64, inf-relay]
     timeout-minutes: 17
+    env:
+      DOCKER_CONTEXT: rootless
+      COMPOSE_FILE: deployment/relay/compose.yaml
+      RELAY_TAG: ${{ github.sha }}
     steps:
-      - name: Request the verified v1 relay revision
-        shell: python3 -I {0}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          clean: false
+      - name: Check for newer relay changes on main
         run: |
-          import os, socket
-
-          revision = os.environ["GITHUB_SHA"]
-          with socket.socket(socket.AF_UNIX) as client:
-              client.settimeout(930)
-              try:
-                  client.connect("/run/inf-relay-v1-deploy.sock")
-              except (FileNotFoundError, ConnectionRefusedError):
-                  raise SystemExit(
-                      "The v1 deployment socket is unavailable. On the runner host, "
-                      "check systemctl status inf-relay-v1-deploy.socket and "
-                      "follow deployment/relay/README.md before retrying Relay."
-                  ) from None
-              except PermissionError:
-                  raise SystemExit(
-                      "Check inf-runner group membership and access to "
-                      "/run/inf-relay-v1-deploy.sock on the runner host."
-                  ) from None
-              client.sendall(f"{revision}\n".encode())
-              client.shutdown(socket.SHUT_WR)
-              if client.makefile("rb").readline(128) != f"ready {revision}\n".encode():
-                  raise SystemExit("Deployment failed. Check inf-relay-v1-deploy on the host.")
-          print(f"Relay ready at {revision}")
+          git fetch --no-tags --depth=1 origin main
+          git diff --exit-code --name-only HEAD FETCH_HEAD -- .github/workflows/relay.yml \
+            deployment/relay apps/relay packages/transport .cargo Cargo.lock Cargo.toml ':(glob)**/Cargo.toml' \
+            ':(exclude,glob)**/*.md'
+      - name: Record the running image for rollback
+        id: previous
+        run: docker compose images --format json relay | jq -r '.[] | "tag=\(.Tag)"' >> "$GITHUB_OUTPUT"
+      - name: Update relay with Docker Compose
+        id: update
+        env:
+          BUILDX_CONFIG: ${{ runner.temp }}/buildx
+        run: docker compose up -d --build --wait --wait-timeout 90
+      - name: Restore the previous images if startup fails
+        if: failure() && steps.update.outcome == 'failure' && steps.previous.outputs.tag != ''
+        env:
+          RELAY_TAG: ${{ steps.previous.outputs.tag }}
+        run: docker compose up -d --no-build --wait --wait-timeout 90

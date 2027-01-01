@@ -28,7 +28,7 @@ test("manual Relay, PR and main triggers require no site inputs", () => {
     for (const input of [
       "apps/web/app/page.tsx",
       "apps/docs/content/docs.mdx",
-      "deployment/sites/host/build.sh",
+      "deployment/sites/compose.yaml",
       "packages/ui/src/index.ts",
       "packages/tsconfig/react.json",
       "package.json",
@@ -46,7 +46,7 @@ test("manual Relay, PR and main triggers require no site inputs", () => {
   expect(selector?.run).not.toMatch(/sites|TARGET/);
 });
 
-test("only verified main revisions reach the relay socket", () => {
+test("only verified main revisions reach the relay Compose project", () => {
   expect(Object.keys(relay.jobs)).toEqual(["changes", "verify", "deploy"]);
   for (const job of [changes, verify])
     expect(job["runs-on"]).toMatch(/^avrea-/);
@@ -61,7 +61,6 @@ test("only verified main revisions reach the relay socket", () => {
   expectProduction(
     deploy,
     "relay",
-    "inf-relay-v1-deploy",
     "needs.changes.outputs.relay == 'true' && ",
   );
   expectImages(verify, ["relay"]);
@@ -71,8 +70,6 @@ test("the new relay uses an isolated Compose project and only the exact v1 route
   const steps = verify.steps.map((step) => step.run).join("\n");
   expect(steps).toContain("cargo test --locked -p inf-relay -p inf-transport");
   expect(steps).toContain("deployment/relay/host/probe.py --loopback");
-  expect(steps).toContain("deployment/relay/host/deploy_test.py");
-  expect(deploy.steps[0].run).toContain("inf-relay-v1-deploy.socket");
   const read = (file: string) =>
     Bun.file(`${import.meta.dir}/../deployment/relay/${file}`).text();
   const config = Bun.YAML.parse(await read("compose.yaml")) as {
@@ -82,6 +79,7 @@ test("the new relay uses an isolated Compose project and only the exact v1 route
   expect(config.name).toBe("inf-relay-v1");
   const relay = config.services.relay;
   expect(relay).toMatchObject({
+    build: { context: "../..", dockerfile: "deployment/relay/Dockerfile" },
     command: ["serve", "127.0.0.1:7766"],
     network_mode: "host",
     user: "10001:10001",
