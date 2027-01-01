@@ -23,7 +23,7 @@ const MAX_FILES: usize = 32;
 const POLICY: &str = include_str!(concat!(env!("OUT_DIR"), "/bundled-views.json"));
 const PUBLISHER: &str = include_str!(concat!(env!("OUT_DIR"), "/publisher.pub"));
 
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 struct Bundled {
     required: bool,
     default_enabled: bool,
@@ -33,6 +33,7 @@ struct Bundled {
 }
 
 pub(crate) struct Views {
+    official: BTreeMap<String, Release>,
     folders: Vec<PathBuf>,
     bundled: BTreeMap<String, Bundled>,
     retired: BTreeSet<String>,
@@ -43,6 +44,7 @@ pub(crate) struct Views {
     distribution: std::sync::Mutex<distribution::Watch>,
 }
 
+#[derive(Clone)]
 struct Release {
     isolated: bool,
     version: Version,
@@ -59,6 +61,16 @@ impl Release {
 
     fn stored(&self) -> &str {
         self.archive.as_deref().unwrap_or(&self.envelope)
+    }
+
+    fn supports(&self, client: Option<&Version>) -> bool {
+        self.manifest["requires"]["uiApi"] == "^1.0.0"
+            && self.manifest.get("minAppVersion").is_none_or(|value| {
+                value
+                    .as_str()
+                    .and_then(|s| Version::parse(s).ok())
+                    .is_some_and(|min| client.is_some_and(|v| v >= &min))
+            })
     }
 
     fn check_client(&self, params: &Value) -> Result<()> {
@@ -113,6 +125,7 @@ impl Views {
         }
         let (bundled, retired) = serde_json::from_str(POLICY)?;
         Ok(Self {
+            official: BTreeMap::new(),
             folders,
             bundled,
             retired,
@@ -144,6 +157,11 @@ impl Views {
     }
 
     fn verify(&self, file: String) -> Option<Release> {
+        self.decode(file, false)
+    }
+
+    // Only the signed official index can authorize a new first-party server.
+    fn decode(&self, file: String, official: bool) -> Option<Release> {
         if file.len() > MAX_ARCHIVE {
             return None;
         }
@@ -182,7 +200,13 @@ impl Views {
             || version.major.max(version.minor).max(version.patch) > 99_999_999
             || payload["js"].as_str()?.is_empty()
             || !payload["css"].is_string()
-            || manifest["requires"]["uiApi"] != "^1.0.0"
+            || (!official && manifest["requires"]["uiApi"] != "^1.0.0")
+            || !manifest["requires"]["uiApi"].is_string()
+            || manifest.get("minAppVersion").is_some_and(|v| {
+                v.as_str()
+                    .and_then(|s| Version::parse(s).ok())
+                    .is_none_or(|min| !min.pre.is_empty() || !min.build.is_empty())
+            })
             || !manifest["requires"]["slots"]
                 .as_array()?
                 .iter()
@@ -225,7 +249,9 @@ impl Views {
             {
                 return None;
             }
-            plugins::check_unified(&package, self.bases.get(id)).ok()?;
+            if !official {
+                plugins::check_unified(&package, self.bases.get(id)).ok()?;
+            }
             Some(package)
         } else {
             if manifest.get("unified").is_some()
@@ -284,7 +310,14 @@ impl Views {
     // Scan outside the SQLite lock. A malformed artifact cannot disable the
     // bundled policy or prevent use of an already installed release.
     fn catalog(&self, exact: Option<(&str, &str)>) -> BTreeMap<String, Release> {
-        let mut catalog: BTreeMap<String, Release> = BTreeMap::new();
+        let mut catalog: BTreeMap<String, Release> = self
+            .official
+            .iter()
+            .filter(|(id, r)| {
+                exact.is_none_or(|(wanted, v)| *id == wanted && r.manifest["version"] == v)
+            })
+            .map(|(id, r)| (id.clone(), r.clone()))
+            .collect();
         for entry in self.catalog_files() {
             let Some(release) = self.read_file(&entry.path()) else {
                 continue;
@@ -370,7 +403,12 @@ impl Views {
         previous.is_none_or(|old| old["manifest"]["migrations"] == server["manifest"]["migrations"])
     }
 
-    fn list(&self, db: &Connection, catalog: &BTreeMap<String, Release>) -> Result<Value> {
+    fn list(
+        &self,
+        db: &Connection,
+        catalog: &BTreeMap<String, Release>,
+        client: Option<&Version>,
+    ) -> Result<Value> {
         let mut ids = self
             .bundled
             .keys()
@@ -412,6 +450,31 @@ impl Views {
                 "id": id, "bundled": base.is_some(), "enabled": state.enabled,
                 "required": base.is_some_and(|v| v.required)
             });
+            if let Some(release) = self.official.get(&id)
+                && state.active.is_none()
+                && !release.supports(client)
+            {
+                let m = &release.manifest;
+                // Do not advertise executable code to legacy clients. A UI-only
+                // local copy can remain in use. A unified UI must match its worker.
+                item["blocked"] = official::requirement(
+                    m,
+                    json!({"id":id,"version":m["version"],
+                    "target":"client","current":client.map(ToString::to_string),
+                    "minimum":m["minAppVersion"],"kind":if release.server.is_some() {"Interface + Server"} else {"Interface"}}),
+                );
+                item["official"] = json!(true);
+                item["bundled"] = json!(false);
+                if release.server.is_some() {
+                    item["enabled"] = json!(false);
+                    item["unified"] = json!(true);
+                }
+                views.push(item);
+                continue;
+            }
+            if self.official.contains_key(&id) {
+                item["official"] = json!(true);
+            }
             if let Some(base) = base {
                 item["bundledVersion"] = json!(base.version);
                 item["bundledPermissions"] = json!(base.permissions);
@@ -571,6 +634,8 @@ impl Core {
         Ok(self
             .0
             .views
+            .read()
+            .unwrap()
             .catalog(None)
             .into_values()
             .filter(|r| r.server.is_none())
@@ -585,13 +650,14 @@ impl Core {
         archive: String,
         confirm: impl FnOnce(&Value) -> bool,
     ) -> Result<Value> {
-        let views = &self.0.views;
+        let views = self.0.views.read().unwrap();
         let release = views.verify(archive).ok_or_else(|| {
             Error::new(
                 "view_invalid",
                 "The plugin is incompatible or its signature does not match this app.",
             )
         })?;
+        drop(views);
         self.confirm_release(release, confirm)
     }
 
@@ -600,7 +666,7 @@ impl Core {
         release: Release,
         confirm: impl FnOnce(&Value) -> bool,
     ) -> Result<Value> {
-        let views = &self.0.views;
+        let views = self.0.views.read().unwrap();
         let id = field(&release.manifest, "id")?;
         if id.starts_with("inf.") || views.bundled.contains_key(id) || views.reserved.contains(id) {
             return Err(Error::new(
@@ -623,6 +689,7 @@ impl Core {
                 "Choose a different ID. This ID belongs to another kind of plugin.",
             ));
         }
+        drop(views);
         if !confirm(&release.manifest) {
             return Ok(Value::Null);
         }
@@ -630,6 +697,7 @@ impl Core {
             self.0.market.changes.try_lock().map_err(|_| {
                 Error::new("market_busy", "Another package operation is in progress")
             })?;
+        let views = self.0.views.read().unwrap();
         let db = &self.0.db;
         if pending(&*db.read()?, id)? {
             return Err(recovery_required());
@@ -645,24 +713,33 @@ impl Core {
             ));
         }
         if release.server.is_some() {
-            self.switch_unified("views.install", &params, Some(&release), false)
+            self.switch_unified(&views, "views.install", &params, Some(&release), false)
         } else {
             db.write(|db| views.change(db, "views.install", &params, Some(&release)))
         }
     }
 
     pub(crate) fn views(&self, method: &str, params: Value) -> Result<Value> {
-        let views = &self.0.views;
+        let views = self.0.views.read().unwrap();
         let db = &self.0.db;
+        let client = params
+            .get("clientVersion")
+            .map(|v| {
+                v.as_str()
+                    .and_then(|s| Version::parse(s).ok())
+                    .ok_or_else(invalid)
+            })
+            .transpose()?;
         if method == "views.list" {
             let catalog = views.catalog(None);
-            return views.list(&*db.read()?, &catalog);
+            return views.list(&*db.read()?, &catalog, client.as_ref());
         }
         let id = field(&params, "id")?;
         if views.retired.contains(id) {
             return Err(invalid());
         }
         if method == "views.call" {
+            drop(views);
             return self.call_isolated(id, &params);
         }
         if method == "views.get" {
@@ -702,6 +779,12 @@ impl Core {
                         .filter(|r| r.manifest["version"] == version)
                 })
                 .ok_or_else(invalid)?;
+            if !release.supports(client.as_ref()) {
+                return Err(Error::new(
+                    "client_update_required",
+                    "Update Inf to use this plugin",
+                ));
+            }
             release.check_client(&params)?;
             return Ok(json!({"envelope":release.envelope}));
         }
@@ -721,7 +804,7 @@ impl Core {
             None
         };
         if params["unified"] == true && method != "views.enable" {
-            return self.switch_unified(method, &params, release.as_ref(), false);
+            return self.switch_unified(&views, method, &params, release.as_ref(), false);
         }
         db.write(|db| views.change(db, method, &params, release.as_ref()))
     }
@@ -746,6 +829,7 @@ fn recovery_required() -> Error {
 
 mod distribution;
 mod isolated;
+pub(crate) mod official;
 mod unified;
 
 #[cfg(test)]
@@ -784,7 +868,11 @@ mod tests {
         fs::write(&catalog, "[]")?;
         let mut core = Core::open(&profile, std::env::current_exe()?, &catalog)?;
         let key = signer();
-        let views = &mut std::sync::Arc::get_mut(&mut core.0).unwrap().views;
+        let views = std::sync::Arc::get_mut(&mut core.0)
+            .unwrap()
+            .views
+            .get_mut()
+            .unwrap();
         views.publisher = key.public_key().as_ref().to_vec();
         views.folders.clear();
 
@@ -811,7 +899,13 @@ mod tests {
             false
         })?;
         assert_eq!(declined, Value::Null);
-        let selection = || core.0.views.selection(&*core.0.db.read()?, plugin);
+        let selection = || {
+            core.0
+                .views
+                .read()
+                .unwrap()
+                .selection(&*core.0.db.read()?, plugin)
+        };
         assert!(selection()?.active.is_none());
         assert_eq!(revision(&*core.0.db.read()?)?, before);
 
@@ -841,7 +935,11 @@ mod tests {
         fs::write(&catalog, "[]")?;
         let mut core = Core::open(&profile, std::env::current_exe()?, &catalog)?;
         let key = signer();
-        let views = &mut std::sync::Arc::get_mut(&mut core.0).unwrap().views;
+        let views = std::sync::Arc::get_mut(&mut core.0)
+            .unwrap()
+            .views
+            .get_mut()
+            .unwrap();
         views.publisher = key.public_key().as_ref().to_vec();
         views.folders.clear();
 
@@ -864,11 +962,20 @@ mod tests {
         }
         let db = core.0.db.read()?;
         assert_eq!(revision(&db)?, before);
-        let active = core.0.views.selection(&db, folder_id)?.active.unwrap();
+        let active = core
+            .0
+            .views
+            .read()
+            .unwrap()
+            .selection(&db, folder_id)?
+            .active
+            .unwrap();
         assert!(active.isolated);
         assert!(
             core.0
                 .views
+                .read()
+                .unwrap()
                 .restore(active.stored().replace("example()", "changed()"))
                 .is_none()
         );
@@ -911,7 +1018,7 @@ mod tests {
         assert_eq!(changed[0]["kind"], "view.changed");
         assert_eq!(
             changed[0]["seq"],
-            updated.list(&*db.read()?, &BTreeMap::new())?["revision"]
+            updated.list(&*db.read()?, &BTreeMap::new(), None)?["revision"]
         );
         assert!(!updated.selection(&*db.read()?, "inf.chat-assist")?.enabled);
         let mut retired = host("1.1.0")?;
@@ -982,7 +1089,7 @@ mod tests {
         let mut views = Views::new(&folder, &folder.join("plugins.json"))?;
         views.folders = vec![folder.join("catalog")];
         assert_eq!(views.publisher.len(), 65);
-        let list = views.list(&*db.read()?, &views.catalog(None))?;
+        let list = views.list(&*db.read()?, &views.catalog(None), None)?;
         let rows = list["views"].as_array().unwrap();
         assert_eq!(rows.len(), views.bundled.len() + views.retired.len());
         for row in rows {
@@ -1040,7 +1147,7 @@ mod tests {
         fs::write(catalog.join("c.json"), envelope(&signer(), plugin, "3.0.0"))?;
         let candidates = views.catalog(None);
         assert_eq!(candidates.len(), 1);
-        let list = views.list(&*db.read()?, &candidates)?;
+        let list = views.list(&*db.read()?, &candidates, None)?;
         let entry = list["views"]
             .as_array()
             .unwrap()

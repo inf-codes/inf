@@ -247,6 +247,13 @@ test("the embedded phone can edit its palette without a connected computer", asy
         };
       });
       expect(height).toBeGreaterThan(100);
+      // A fling can swallow the next tap even after scrollTop has changed.
+      const settled = pane.evaluate(
+        (el) =>
+          new Promise<void>((resolve) => {
+            el.addEventListener("scrollend", () => resolve(), { once: true });
+          }),
+      );
       for (let step = 0; step <= 10; step++) {
         await touch.send("Input.dispatchTouchEvent", {
           type: step ? "touchMove" : "touchStart",
@@ -263,6 +270,7 @@ test("the embedded phone can edit its palette without a connected computer", asy
           before + 30,
         before,
       );
+      await settled;
     }
     await swipeUp();
     await name.tap();

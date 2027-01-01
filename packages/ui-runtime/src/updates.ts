@@ -1,4 +1,5 @@
-import { errorMessage } from "./client";
+import { version as appVersion } from "../../../package.json";
+import { errorMessage, type PluginRequirement } from "./client";
 import type { Client, PluginMetadata, Registry, View } from "./index";
 import { type ActiveWorker, startIsolated } from "./isolated/host";
 import { isolatedManifest, readIsolated } from "./isolated/policy";
@@ -7,6 +8,7 @@ export interface ViewManifest extends PluginMetadata {
   id: string;
   version: string;
   permissions: string[];
+  minAppVersion?: string;
   defaultEnabled?: boolean;
   unified?: boolean;
   serverPermissions?: string[];
@@ -25,6 +27,8 @@ interface Installation {
   remote?: boolean;
 }
 interface Row {
+  official?: boolean;
+  blocked?: PluginRequirement;
   id: string;
   isolated?: ViewManifest;
   unified?: boolean;
@@ -46,6 +50,8 @@ interface Row {
   } | null;
 }
 interface Listing extends ViewManifest {
+  official?: boolean;
+  blocked?: PluginRequirement;
   isolated?: boolean;
   required: boolean;
   enabled: boolean;
@@ -55,6 +61,12 @@ interface Listing extends ViewManifest {
   candidate?: ViewManifest;
   restore?: () => void;
   rollback?: Row["rollback"];
+}
+function clientVersion(client: Client) {
+  // Older hosts reject unknown request fields.
+  return client.getSnapshot().state?.official
+    ? { clientVersion: appVersion }
+    : {};
 }
 function targetVersion(row: Row) {
   // The host may ship a newer bundled version than the client, while its
@@ -163,6 +175,13 @@ export async function verifyRelease(envelope: string, publisher: string) {
         serverDigest !== undefined)
   )
     throw Error("Incompatible UI release");
+  if (
+    manifest.minAppVersion !== undefined &&
+    newer(manifest.minAppVersion, appVersion)
+  )
+    throw Error(
+      `This plugin requires Inf ${manifest.minAppVersion} or later. You have ${appVersion}.`,
+    );
   newer(manifest.version, "0.0.0");
   return { manifest, js, css, envelope } as Release;
 }
@@ -388,6 +407,31 @@ export class LocalViews {
     const ids = new Set([...this.#active.keys(), ...this.#candidates.keys()]);
     const result: Listing[] = [];
     for (const row of profile?.rows.values() ?? []) {
+      if (row.blocked) {
+        ids.delete(row.id);
+        const running = !row.unified && this.#active.get(row.id)?.manifest;
+        result.push({
+          ...(running || {
+            id: row.id,
+            name: row.blocked.name,
+            description: row.blocked.description,
+            author: row.blocked.author,
+            category: row.blocked.category,
+            icon: row.blocked.icon,
+            version: row.blocked.version,
+            unified: row.unified,
+            permissions: [],
+            requires: { uiApi: "^1.0.0", slots: [] },
+          }),
+          blocked: row.blocked,
+          official: true,
+          installed: !!running,
+          enabled: !!running && row.enabled,
+          required: row.required,
+          immutable: !running,
+        });
+        continue;
+      }
       if (row.isolated) {
         ids.delete(row.id);
         result.push({
@@ -419,6 +463,7 @@ export class LocalViews {
       result.push({
         ...manifest,
         installed: !!current || !!row?.installed || !!row?.bundled,
+        official: row?.official,
         bundled: row?.bundled ?? this.#bundled.has(id),
         enabled: required || (row?.enabled ?? this.registry.enabled(id)),
         required,
@@ -437,6 +482,8 @@ export class LocalViews {
   setEnabled(id: string, enabled: boolean) {
     return this.#enqueue(async (profile) => {
       const row = profile.rows.get(id);
+      if (row?.blocked && (row.unified || !this.#active.has(id)))
+        throw Error("Update Inf to use this plugin");
       if (!enabled && (row?.required || this.registry.isRequired(id)))
         throw Error("Required plugin");
       if (row) return this.#change(profile, "views.enable", { id, enabled });
@@ -521,7 +568,12 @@ export class LocalViews {
     if (!release) {
       const { envelope } = await profile.client.query<{ envelope: string }>(
         "views.get",
-        { id, version, ...flags(row?.unified) },
+        {
+          id,
+          version,
+          ...flags(row?.unified),
+          ...clientVersion(profile.client),
+        },
       );
       release = await verifyRelease(envelope, this.publisher);
     }
@@ -575,10 +627,11 @@ export class LocalViews {
       const { views, revision } = await client.query<{
         views: Row[];
         revision: number;
-      }>("views.list", {});
+      }>("views.list", clientVersion(client));
       this.#assert(profile);
       profile.rows = new Map();
       for (const row of views) {
+        if (row.blocked) this.#candidates.delete(row.id);
         if (row.isolated !== undefined) {
           try {
             if (
@@ -638,7 +691,11 @@ export class LocalViews {
         }
         if (row && !!row.unified !== !!active.manifest.unified)
           throw Error("The client and host disagree on the plugin type");
-        if (active.remote && (!row || !needsRelease(row, bundled)))
+        if (
+          active.remote &&
+          !(row?.blocked && !row.unified) &&
+          (!row || !needsRelease(row, bundled))
+        )
           this.#reset(id);
         const current = this.#active.get(id);
         if (!current) continue;
@@ -662,6 +719,7 @@ export class LocalViews {
     const mismatches: string[] = [];
     for (const row of profile.rows.values()) {
       const { id } = row;
+      if (row.blocked) continue;
       if (row.isolated && row.digest) {
         this.#candidates.delete(id);
         const { isolated, digest } = row;

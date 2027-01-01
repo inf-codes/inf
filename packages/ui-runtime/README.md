@@ -10,6 +10,30 @@ Optional bundled UI-only plugins can set `"defaultEnabled": false` in `plugin.js
 
 These trusted views share the desktop WebView and access the whole local snapshot. Their permission lists document intended API usage. They do not sandbox JavaScript. Keep third-party code and remote URLs out of this distribution.
 
+## Publish official plugins
+
+Release builds of desktop and headless Core check the public `plugins-v1` branch of `inf-codes/inf` at startup and every six hours while clients poll. **Plugins → Check for updates** also asks the selected computer to check. Only the computer fetches the complete distribution. It verifies the P-256 index, the size and SHA-256 of the referenced file, each signed UI and its matching server digest, and the plugin manifests before staging. The community directory and community publishing keys cannot authorize this channel.
+
+Core checks new server modules before activation. Compatible plugins activate without restarting Inf. A running call, job, transfer or pending turn can delay one plugin while others update. Its previous server and paired interface stay selected together until it is idle. Core retries from the signed cache even when offline. In `market.list` and `state.snapshot`, `official.active` identifies the accepted distribution, `waiting` lists deferred plugin IDs and `blocked` lists releases that need a newer Core.
+
+Each profile keeps the current and previous signed packages in `official.sqlite` and retains older packages needed for compatibility. Core checks signatures again on startup. A missing or damaged download leaves the previous compatible version available. The app includes an offline seed for first use. Matching UI versions reuse the local code. Paired clients fetch missing interfaces and newer versions through `views.get` and verify their signatures locally. Server code runs on the computer.
+
+Set optional top-level fields in `plugin.json` when a release uses a newer host feature. For example, `"minAppVersion": "1.5.0"` requires Inf 1.5.0 on the device displaying the interface. Set `"minCoreVersion": "1.4.0"` to require Core 1.4.0 on the selected computer. For server-only plugins, `minAppVersion` supplies the default Core minimum. Use plain major.minor.patch versions. Bump the plugin version when changing requirements.
+
+An incompatible release stays visible in Plugins with the current and required versions. The card links to update settings for this device or directs the user to the selected computer. Core withholds incompatible interface code and keeps a compatible server release when available. An older interface-only plugin can remain active. A paired interface must match its server. Both Core and the client need the app release that introduces these checks.
+
+1. Add an `inf.<folder>` plugin under `plugins/` and list its repository in `plugins-marketplace/marketplace.json`. Add views to `distribution.json`. Include mandatory views in `required`. A server is required unless its manifest or provider declares `optional: true`. A combined plugin is required if either half is required. Existing host requirements remain in force.
+2. Increment the plugin version for every code or style change. Keep supported host APIs, slot sets, plugin types and existing migrations stable. New TS plugins can use APIs already present in the installed host. Native binaries, new Rust APIs and changes to host-pinned CLI discovery require an app release. A new provider version can require fresh local approval.
+3. Run `bun run test:official` to exercise a temporary publisher, an isolated Core build and an offline profile. For a local feed use an absolute directory as `INF_OFFICIAL_CATALOG` and check manually. Debug builds default to off. Set the value to `github` to check the public channel or `off` to use only the seed and local catalogs.
+4. With the production signing key in the local publisher directory, choose a strictly increasing positive revision and a dedicated output directory. Only the publisher needs the private key.
+
+```sh
+bun run plugins:pack 1 .inf.codes.local/official
+bun run plugins:publish .inf.codes.local/official --check
+```
+
+The check uses GitHub CLI to compare the signed index with the current branch. After reviewing the distribution, run `bun run plugins:publish .inf.codes.local/official --publish` to publish the two JSON files together. This creates the branch on first use and fast-forwards it thereafter. App builds never publish plugin updates.
+
 ## Isolated pages and slots
 
 Start from [Quick notes](../../examples/notes/ui.tsx). Install the folder through the [desktop picker](../plugin-sdk/README.md#install-from-a-local-folder). Each enabled plugin runs in a dedicated opaque-origin worker. The client checks the selected package digest and registers its contributions in the same page history and slot registry as the bundled views. A digest identifies the installed bytes. It provides no publisher identity.

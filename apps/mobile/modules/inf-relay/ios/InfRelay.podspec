@@ -1,6 +1,6 @@
 Pod::Spec.new do |s|
   s.name = 'InfRelay'
-  s.version = '1.2.0'
+  s.version = '1.3.0'
   s.summary = 'Local device transport'
   s.homepage = 'https://inf.codes'
   s.license = 'Proprietary'

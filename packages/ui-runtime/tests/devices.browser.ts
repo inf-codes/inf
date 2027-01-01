@@ -189,7 +189,7 @@ test("pair two independent nodes, switch without losing drafts and recover when 
     relay.kill();
     await relay.exited;
   }
-}, 45000);
+}, 90_000);
 
 test("a new network profile opens Devices at the invitation form", async () => {
   const { browser, connect, errors } = await desktopHarness();

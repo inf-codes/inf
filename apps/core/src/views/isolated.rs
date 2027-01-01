@@ -236,7 +236,7 @@ impl Core {
         archive: String,
         confirm: impl FnOnce(&Value) -> bool,
     ) -> Result<Value> {
-        let release = self.0.views.isolated(&archive)?;
+        let release = self.0.views.read().unwrap().isolated(&archive)?;
         self.confirm_release(release, confirm)
     }
 
@@ -245,8 +245,9 @@ impl Core {
     pub(super) fn call_isolated(&self, id: &str, params: &Value) -> Result<Value> {
         let method = super::field(params, "method")?;
         let _worker = {
+            let views = self.0.views.read().unwrap();
             let db = self.0.db.read()?;
-            let state = self.0.views.selection(&db, id)?;
+            let state = views.selection(&db, id)?;
             let active = state.active.ok_or_else(invalid)?;
             let grant = json!(format!("rpc:{id}/{method}"));
             if !state.enabled

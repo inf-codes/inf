@@ -124,7 +124,26 @@ export interface PluginMetadata {
   screenshots?: string[] | Record<string, string[]>;
 }
 export type SkillSummary = { name: string; description: string };
+export type PluginRequirement = Pick<
+  PluginMetadata,
+  "name" | "description" | "author" | "category" | "icon"
+> & {
+  id: string;
+  kind: "Interface" | "Server" | "Interface + Server";
+  version: string;
+  target: "client" | "computer";
+  current?: string;
+  minimum?: string;
+};
+export type OfficialStatus = {
+  active: number;
+  pending: number | null;
+  failed: boolean;
+  waiting?: string[];
+  blocked?: PluginRequirement[];
+};
 export interface Snapshot {
+  official?: OfficialStatus;
   identity: { nodeId: string; deviceId: string; networkId: string };
   viewsRevision?: number;
   projects: Project[];
@@ -136,6 +155,7 @@ export interface Snapshot {
     id: string;
     version: string;
     unified?: boolean;
+    official?: boolean;
     skills?: SkillSummary[];
     enabled?: boolean;
     required?: boolean;

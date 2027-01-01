@@ -95,7 +95,7 @@ fn invalid() -> Error {
 fn digest(data: &str) -> String {
     format!("{:x}", Sha256::digest(data.as_bytes()))
 }
-fn bounded(reader: impl Read, limit: usize) -> Result<String> {
+pub(crate) fn bounded(reader: impl Read, limit: usize) -> Result<String> {
     let mut body = String::new();
     reader.take(limit as u64 + 1).read_to_string(&mut body)?;
     if body.len() > limit {
@@ -104,7 +104,7 @@ fn bounded(reader: impl Read, limit: usize) -> Result<String> {
     Ok(body)
 }
 
-fn download(url: &str, limit: usize) -> Result<String> {
+pub(crate) fn download(url: &str, limit: usize) -> Result<String> {
     if !url.starts_with("https://raw.githubusercontent.com/") {
         return Err(invalid());
     }
@@ -375,18 +375,20 @@ impl Core {
 
     pub(crate) fn marketplace(&self, method: &str, params: Value) -> Result<Value> {
         let market = &self.0.market;
-        let _guard = market.changes.try_lock().map_err(|_| {
-            Error::new(
-                "market_busy",
-                "Another marketplace operation is in progress",
-            )
-        })?;
+        // The default profile has no third-party feed. Its empty listing
+        // needs no package lock while official plugins switch in the background.
         let Some(trust) = market.trust()? else {
             return match method {
                 "market.list" => Ok(json!({"configured":false,"plugins":[]})),
                 _ => Err(invalid()),
             };
         };
+        let _guard = market.changes.try_lock().map_err(|_| {
+            Error::new(
+                "market_busy",
+                "Another marketplace operation is in progress",
+            )
+        })?;
         if method == "market.enable" {
             let id = field(&params, "id")?;
             let enabled = params["enabled"].as_bool().ok_or_else(invalid)?;

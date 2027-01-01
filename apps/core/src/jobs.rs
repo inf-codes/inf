@@ -273,6 +273,22 @@ impl Core {
         })
     }
 
+    pub(crate) fn sync_schedules(c: &Connection, plugin: &str, jobs: &Definitions) -> Result<()> {
+        let time = now();
+        for (job, schedule) in jobs {
+            let spec = serde_json::to_string(schedule)?;
+            c.execute(
+                "INSERT INTO job_schedules(plugin,job,schedule,next_at) VALUES(?,?,?,?)
+                         ON CONFLICT(plugin,job) DO UPDATE SET active=1,schedule=excluded.schedule,
+                         next_at=CASE WHEN paused THEN NULL
+                                      WHEN schedule<>excluded.schedule THEN excluded.next_at
+                                      ELSE next_at END",
+                params![plugin, job, spec, schedule.next(time)?],
+            )?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn start_jobs(&self) -> Result<()> {
         self.0.db.write(|c| {
             let time = now();
@@ -288,26 +304,17 @@ impl Core {
             }
             c.execute("UPDATE job_schedules SET active=0", [])?;
             for (plugin, package) in &self.0.plugins.snapshot() {
-                for (job, schedule) in package.jobs() {
-                    let spec = serde_json::to_string(schedule)?;
-                    c.execute(
-                        "INSERT INTO job_schedules(plugin,job,schedule,next_at) VALUES(?,?,?,?)
-                         ON CONFLICT(plugin,job) DO UPDATE SET active=1,schedule=excluded.schedule,
-                         next_at=CASE WHEN paused THEN NULL
-                                      WHEN schedule<>excluded.schedule THEN excluded.next_at
-                                      ELSE next_at END",
-                        params![plugin, job, spec, schedule.next(time)?],
-                    )?;
-                }
+                Self::sync_schedules(c, plugin, package.jobs())?;
             }
             Ok(())
         })?;
-        if self
-            .0
-            .plugins
-            .snapshot()
-            .values()
-            .all(|p| p.jobs().is_empty())
+        if self.0.official.status().is_none()
+            && self
+                .0
+                .plugins
+                .snapshot()
+                .values()
+                .all(|p| p.jobs().is_empty())
         {
             return Ok(());
         }

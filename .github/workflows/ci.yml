@@ -75,6 +75,8 @@ jobs:
         run: |
           command -v google-chrome || bun run --cwd packages/ui-runtime playwright-core install chrome
           bun run test:views
+      - name: Verify the signed official plugin feed with a temporary publisher
+        run: bun run test:official
 
   rust:
     name: Rustfmt, Clippy and workspace tests

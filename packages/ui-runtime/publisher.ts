@@ -22,21 +22,7 @@ export async function publisher() {
   return key;
 }
 
-export async function pack(
-  id: string,
-  value: { manifest: { version: string }; js: string; css: string },
-  backend?: { manifest: unknown; source: string },
-  destination: "catalog" | "desktop" = "catalog",
-) {
-  if (!/^(0|[1-9]\d{0,7})(\.(0|[1-9]\d{0,7})){2}$/.test(value.manifest.version))
-    throw Error("Expected major.minor.patch for a signed release");
-  if (backend && Buffer.byteLength(backend.source) > 1024 * 1024)
-    throw Error("Server too large");
-  const server = backend ? JSON.stringify(backend) : undefined;
-  const serverDigest = server
-    ? new Bun.CryptoHasher("sha256").update(server).digest("hex")
-    : undefined;
-  const payload = JSON.stringify({ ...value, serverDigest });
+export async function signPayload(payload: string) {
   const key = await Bun.file(secret).text();
   const publicKey = createPublicKey(key)
     .export({ format: "der", type: "spki" })
@@ -47,17 +33,36 @@ export async function pack(
     key,
     dsaEncoding: "ieee-p1363",
   }).toString("base64");
+  return JSON.stringify({ payload, signature });
+}
+
+export async function pack(
+  id: string,
+  value: { manifest: { version: string }; js: string; css: string },
+  backend?: { manifest: unknown; source: string },
+  destination: "catalog" | "desktop" | "official" = "catalog",
+) {
+  if (!/^(0|[1-9]\d{0,7})(\.(0|[1-9]\d{0,7})){2}$/.test(value.manifest.version))
+    throw Error("Expected major.minor.patch for a signed release");
+  if (backend && Buffer.byteLength(backend.source) > 1024 * 1024)
+    throw Error("Server too large");
+  const server = backend ? JSON.stringify(backend) : undefined;
+  const serverDigest = server
+    ? new Bun.CryptoHasher("sha256").update(server).digest("hex")
+    : undefined;
+  const payload = JSON.stringify({ ...value, serverDigest });
+  const envelope = await signPayload(payload);
   const file = join(
     resolve(process.env.INF_VIEW_CATALOG ?? join(home, "catalog")),
     `${id}.json`,
   );
-  const envelope = JSON.stringify({ payload, signature });
   if (Buffer.byteLength(envelope) > 1024 * 1024) throw Error("View too large");
   const release = server
     ? JSON.stringify({ view: envelope, server })
     : envelope;
   if (Buffer.byteLength(release) > 5 * 1024 * 1024)
     throw Error("Release too large");
+  if (destination === "official") return release;
   if (destination === "desktop") {
     await Bun.write(Bun.stdout, release);
     return;

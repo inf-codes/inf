@@ -171,13 +171,66 @@ export function Toolbar({
 
 export type Action = "toggle" | "update" | "rollback" | "install";
 export type Controls = {
+  remote?: boolean;
+  openUpdates?: () => void;
   busy: boolean;
   stale?: boolean;
   change(entry: Entry, action: Action): void;
   open(entry: Entry): void;
 };
+function Compatibility({
+  entry,
+  controls,
+}: {
+  entry: Entry;
+  controls: Controls;
+}) {
+  const requirement = entry.blocked;
+  if (!requirement)
+    return entry.waiting ? (
+      <p className="text-xs text-muted-foreground">
+        Update queued until this plugin finishes its work.
+      </p>
+    ) : null;
+  const remote = requirement.target === "computer" && controls.remote;
+  const device = remote ? "the selected computer" : "this device";
+  return (
+    <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs leading-5">
+      <p className="font-medium">
+        {entry.installed ? `Update ${requirement.version}` : "This plugin"}{" "}
+        requires{" "}
+        {requirement.minimum
+          ? `Inf ${requirement.minimum} or later`
+          : "a newer version of Inf"}
+        .
+      </p>
+      <p className="text-muted-foreground">
+        Update Inf on {device}
+        {requirement.current ? ` (currently ${requirement.current})` : ""}.
+      </p>
+      {entry.installed && (
+        <p className="text-muted-foreground">
+          Version {entry.version} remains installed.
+        </p>
+      )}
+      {!remote && controls.openUpdates && (
+        <Button
+          variant="outline"
+          size="sm"
+          className="relative z-20 mt-2 gap-1.5 text-xs"
+          onClick={controls.openUpdates}
+        >
+          <Icon glyph={gear} size={14} />
+          Open update settings
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function Actions({ entry, controls }: { entry: Entry; controls: Controls }) {
-  if (entry.kind === "Repository") return null;
+  if (entry.kind === "Repository" || (entry.blocked && !entry.installed))
+    return null;
   const { offer, view, installed, enabled, required, id } = entry;
   const { change } = controls;
   const busy = controls.busy || (!!offer && controls.stale);
@@ -239,7 +292,7 @@ function Publisher({ entry }: { entry: Entry }) {
   if (!entry.publisher) return null;
   return (
     <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-      {entry.source === "Built-in" && (
+      {(entry.source === "Built-in" || entry.source === "Official") && (
         <span className="grid size-[18px] shrink-0 place-items-center rounded-full bg-foreground text-background">
           <span className="wb-logo block h-2 w-3.5" />
         </span>
@@ -270,7 +323,8 @@ function Permissions({
   entry: Entry;
   summary?: boolean;
 }) {
-  if (entry.kind === "Repository") return null;
+  if (entry.kind === "Repository" || (entry.blocked && !entry.installed))
+    return null;
   const after = entry.view?.candidate?.permissions ?? entry.offer?.permissions;
   const serverAfter = entry.view?.candidate?.serverPermissions;
   const rollback = entry.view?.rollback ?? entry.offer?.rollback;
@@ -397,6 +451,7 @@ export function Collection({
             <p className="line-clamp-3 min-h-10 wrap-anywhere text-[13px] leading-5 text-muted-foreground">
               {entry.description}
             </p>
+            <Compatibility entry={entry} controls={controls} />
             <Permissions entry={entry} summary />
             <div className="mt-auto flex min-h-8 flex-wrap items-center justify-between gap-2 pt-1">
               <Publisher entry={entry} />
@@ -589,6 +644,7 @@ export function Details({
         <p className="mt-5 mb-6 max-w-[72ch] text-base leading-6">
           {entry.description}
         </p>
+        <Compatibility entry={entry} controls={controls} />
         <Screenshots entry={entry} />
         {entry.usage && (
           <section className="ui-card border-border space-y-3 p-4 leading-relaxed text-muted-foreground sm:p-5">
@@ -649,13 +705,15 @@ export function Details({
               <div>
                 <dt>State</dt>
                 <dd>
-                  {entry.required
-                    ? "Required"
-                    : !entry.installed
-                      ? "Available"
-                      : entry.enabled
-                        ? "Enabled"
-                        : "Disabled"}
+                  {entry.blocked && !entry.installed
+                    ? "Update required"
+                    : entry.required
+                      ? "Required"
+                      : !entry.installed
+                        ? "Available"
+                        : entry.enabled
+                          ? "Enabled"
+                          : "Disabled"}
                 </dd>
               </div>
             )}
@@ -677,7 +735,7 @@ export function Details({
             )}
           </dl>
         </section>
-        {entry.kind !== "Repository" && (
+        {entry.kind !== "Repository" && (!entry.blocked || entry.installed) && (
           <section className="mt-6">
             <h2 className="ui-heading mb-3">Capabilities</h2>
             <Capabilities entry={entry} />

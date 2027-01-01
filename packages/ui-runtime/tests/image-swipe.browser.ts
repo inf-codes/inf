@@ -151,6 +151,9 @@ test("phone swipes dismiss fitted images without losing a draft, zoom or annotat
     await swipe(viewport, 0, 140);
     expect(await viewport.evaluate((el) => el.scrollTop)).toBeLessThan(scroll);
     await fit.tap();
+    // Let Chrome commit the fitted layout before computing touch coordinates.
+    await fit.waitFor({ state: "detached" });
+    await canvas.tap({ trial: true });
     await swipe(canvas, -20, 150);
     await dialog.waitFor({ state: "detached" });
 

@@ -38,7 +38,8 @@ struct Inner {
     worker: PathBuf,
     plugins: Registry,
     market: marketplace::Marketplace,
-    views: views::Views,
+    views: std::sync::RwLock<views::Views>,
+    official: Arc<views::official::Feed>,
     resources: resources::Resources,
     mesh: network::Mesh,
     lan: std::sync::Mutex<Option<inf_relay::Relay>>,
@@ -57,15 +58,15 @@ impl Core {
         #[allow(deprecated, reason = "Ring is the workspace TLS backend")]
         let _ = rustls::crypto::ring::default_provider().install_default();
         let db = Database::open(profile)?;
-        let mut views = views::Views::new(profile, catalog)?;
-        let plugins = plugins::load(profile, catalog, &mut views)?;
+        let (official, views, plugins) = views::official::Feed::open(profile, catalog)?;
         let core = Self(Arc::new(Inner {
             db,
             admission: std::sync::Mutex::new(()),
             worker,
             plugins,
             market: marketplace::Marketplace::new(profile),
-            views,
+            views: std::sync::RwLock::new(views),
+            official,
             resources: resources::Resources::open(profile)?,
             mesh: network::Mesh::new(profile),
             lan: std::sync::Mutex::default(),
@@ -74,11 +75,16 @@ impl Core {
         }));
         core.restore_marketplace()?;
         core.restore_unified()?;
-        core.0.views.refresh_distribution(&core.0.db)?;
+        core.0
+            .views
+            .read()
+            .unwrap()
+            .refresh_distribution(&core.0.db)?;
         core.discover_binaries(None)?;
         core.connect()?;
         core.restore_lan()?;
         core.start_jobs()?;
+        core.0.official.schedule(&core);
         Ok(core)
     }
 
@@ -96,11 +102,12 @@ impl Core {
         let fields: Option<&[&str]> = match method {
             "network.rename" => Some(&["deviceId", "name"]),
             "network.names" => Some(&[]),
-            "views.list" | "market.list" | "binaries.discover" => Some(&[]),
+            "views.list" => Some(&["clientVersion"]),
+            "market.list" | "market.refresh" | "binaries.discover" => Some(&[]),
             "market.enable" | "plugins.enable" | "views.enable" => Some(&["id", "enabled"]),
             "market.rollback" => Some(&["id", "version"]),
             "views.rollback" => Some(&["id", "version", "unified"]),
-            "views.get" => Some(&["id", "version", "unified", "isolated"]),
+            "views.get" => Some(&["id", "version", "unified", "isolated", "clientVersion"]),
             "views.call" => Some(&["id", "digest", "method", "params"]),
             "views.install" => Some(&["id", "version", "digest", "unified"]),
             "market.install" => Some(&["id", "version", "revision"]),
@@ -127,7 +134,15 @@ impl Core {
                 self.bindings("binaries.list", params)
             }
             "binaries.list" | "binaries.bind" | "binaries.unbind" => self.bindings(method, params),
-            "market.list" | "market.install" | "market.enable" | "market.rollback" => {
+            "market.refresh" => self.0.official.refresh(self),
+            "market.list" => {
+                let mut list = self.marketplace(method, params)?;
+                if let Some(status) = self.0.official.status() {
+                    list["official"] = status;
+                }
+                Ok(list)
+            }
+            "market.install" | "market.enable" | "market.rollback" => {
                 self.marketplace(method, params)
             }
             "views.list" | "views.get" | "views.install" | "views.enable" | "views.rollback"
@@ -139,7 +154,12 @@ impl Core {
                 let after = params["after"]
                     .as_i64()
                     .ok_or_else(|| Error::invalid("Missing cursor"))?;
-                self.0.views.refresh_distribution(&self.0.db)?;
+                self.0.official.schedule(self);
+                self.0
+                    .views
+                    .read()
+                    .unwrap()
+                    .refresh_distribution(&self.0.db)?;
                 Ok(Value::Array(self.0.db.events(after)?))
             }
             "plugins.enable" => {

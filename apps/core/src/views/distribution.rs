@@ -74,7 +74,11 @@ impl Views {
         if watch.checked.is_none() || files != watch.files {
             // Version is the release identity. A fresh signature, duplicate
             // archive or newer candidate must not install or activate anything.
-            let available: BTreeSet<_> = files.values().filter_map(|(_, id)| id.as_ref()).collect();
+            let available: BTreeSet<_> = self
+                .official
+                .keys()
+                .chain(files.values().filter_map(|(_, id)| id.as_ref()))
+                .collect();
             let policy =
                 serde_json::to_vec(&(&self.bundled, &self.retired, &self.publisher, available))?;
             let digest = format!("{:x}", Sha256::digest(policy));

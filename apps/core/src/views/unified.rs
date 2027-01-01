@@ -8,7 +8,11 @@ use serde_json::Value;
 use std::{collections::BTreeSet, sync::Arc};
 
 impl Views {
-    fn open_server(&self, id: &str, release: Option<&Release>) -> Result<Option<plugins::Plugin>> {
+    pub(super) fn open_server(
+        &self,
+        id: &str,
+        release: Option<&Release>,
+    ) -> Result<Option<plugins::Plugin>> {
         let base = self.bases.get(id);
         let Some(data) = release.and_then(|r| r.server.as_ref()).or(base) else {
             return Ok(None);
@@ -29,13 +33,13 @@ impl Views {
 impl Core {
     pub(super) fn switch_unified(
         &self,
+        views: &Views,
         method: &str,
         params: &Value,
         candidate: Option<&Release>,
         recovering: bool,
     ) -> Result<Value> {
         let id = field(params, "id")?;
-        let views = &self.0.views;
         if let Some(release) = candidate {
             let server = release.server.as_ref().ok_or_else(invalid)?;
             if release.manifest["id"] != id
@@ -130,7 +134,7 @@ impl Core {
     }
 
     pub(crate) fn restore_unified(&self) -> Result<()> {
-        let views = &self.0.views;
+        let views = self.0.views.read().unwrap();
         let mut ids = views.bases.keys().cloned().collect::<BTreeSet<_>>();
         let pending = {
             let db = self.0.db.read()?;
@@ -145,7 +149,7 @@ impl Core {
             let Some(data) = intent else { continue };
             if let Some(release) = views.restore(data) {
                 let args = json!({"id":id,"version":release.manifest["version"],"digest":release.digest(),"unified":true});
-                match self.switch_unified("views.install", &args, Some(&release), true) {
+                match self.switch_unified(&views, "views.install", &args, Some(&release), true) {
                     Ok(_) => {
                         ids.remove(&id);
                         continue;

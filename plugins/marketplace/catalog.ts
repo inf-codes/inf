@@ -1,6 +1,7 @@
 import type {
   LocalViews,
   PluginMetadata,
+  PluginRequirement,
   Snapshot,
 } from "@inf.codes/ui-runtime";
 import marketplace from "../../plugins-marketplace/marketplace.json";
@@ -26,6 +27,7 @@ export function serverSelection(plugins: Snapshot["plugins"]) {
 
 export type Catalog = {
   configured?: boolean;
+  official?: Snapshot["official"];
   revision: number;
   plugins: {
     id: string;
@@ -67,9 +69,11 @@ export type Entry = PluginMetadata &
   (Package | Link) & {
     id: string;
     title: string;
+    blocked?: PluginRequirement;
+    waiting?: boolean;
     category: string;
     description: string;
-    source: "Community" | "Built-in" | "Local";
+    source: "Community" | "Official" | "Built-in" | "Local";
     view?: View;
     offer?: Catalog["plugins"][number];
     repository?: string;
@@ -121,7 +125,12 @@ export function entries(
       ? (view?.serverPermissions ?? backend?.permissions ?? [])
       : undefined;
     // A folder has no verified relationship to a repository with the same ID.
-    const url = view?.isolated ? undefined : links.get(id);
+    const official = data.official && id.startsWith("inf.");
+    const url = view?.isolated
+      ? undefined
+      : official
+        ? "https://github.com/inf-codes/inf"
+        : links.get(id);
     const builtin = url && id.startsWith("inf.");
     const repository = builtin
       ? bundledSource(id, url)
@@ -131,13 +140,21 @@ export function entries(
     const extra = url && url === repository ? remote.get(id) : undefined;
     merged.set(id, {
       id,
+      waiting: catalog?.official?.waiting?.includes(id),
+      blocked: view?.blocked,
       title: data.name || offer?.name || extra?.name || id,
       description:
         data.description ||
         offer?.description ||
         extra?.description ||
-        "Available on the selected computer.",
-      publisher: offer?.publisher || data.author || extra?.author || "Local",
+        (view?.blocked
+          ? "Available with a newer version of Inf."
+          : "Available on the selected computer."),
+      publisher:
+        offer?.publisher ||
+        data.author ||
+        extra?.author ||
+        (official ? "inf.codes" : "Local"),
       category:
         data.category || extra?.category || (offer ? "Community" : "Other"),
       usage: data.usage || extra?.usage,
@@ -151,7 +168,13 @@ export function entries(
           ? readmeLink(repository, data.readme)
           : extra?.readme,
       kind: combined ? "Interface + Server" : view ? "Interface" : "Server",
-      source: builtin ? "Built-in" : offer || extra ? "Community" : "Local",
+      source: official
+        ? "Official"
+        : builtin
+          ? "Built-in"
+          : offer || extra
+            ? "Community"
+            : "Local",
       version: offer?.installed ?? data.version,
       permissions: combined ? (view?.permissions ?? []) : data.permissions,
       serverPermissions,
@@ -174,6 +197,33 @@ export function entries(
         undefined,
         plugin.unified ? undefined : offers.get(plugin.id),
       );
+  for (const blocked of catalog?.official?.blocked ?? []) {
+    const { id } = blocked;
+    if (!id.startsWith("inf.")) continue;
+    const active = merged.get(id);
+    if (active) {
+      active.blocked = blocked;
+      continue;
+    }
+    merged.set(id, {
+      id,
+      title: blocked.name || id,
+      kind: blocked.kind,
+      version: blocked.version,
+      blocked,
+      source: "Official",
+      publisher: blocked.author || "inf.codes",
+      category: blocked.category || "Other",
+      icon: blocked.icon,
+      description:
+        blocked.description || "Available with a newer version of Inf.",
+      permissions: [],
+      installed: false,
+      enabled: false,
+      required: false,
+      repository: bundledSource(id, "https://github.com/inf-codes/inf"),
+    });
+  }
   for (const offer of offers.values())
     if (!merged.has(offer.id)) add(offer, undefined, offer);
   for (const [id, repository] of links) {
@@ -266,7 +316,9 @@ export function search(all: Entry[], filters: Filters) {
           return alpha;
         default:
           return (
-            Number(!!b.view?.candidate) - Number(!!a.view?.candidate) || alpha
+            Number(!!b.blocked) - Number(!!a.blocked) ||
+            Number(!!b.view?.candidate) - Number(!!a.view?.candidate) ||
+            alpha
           );
       }
     });

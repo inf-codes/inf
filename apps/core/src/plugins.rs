@@ -97,7 +97,7 @@ impl Plugin {
         self.manifest.has("lan.manage")
     }
 
-    fn optional(&self) -> bool {
+    pub(crate) fn optional(&self) -> bool {
         self.manifest.optional || self.manifest.provider.as_ref().is_some_and(|p| p.optional)
     }
     pub(crate) fn installed_tools(&self) -> Option<&crate::resources::Binaries> {
@@ -304,7 +304,7 @@ impl Manifest {
 // Runtime registration never promotes an installed package to a trusted
 // built-in. In-flight RPCs keep their exact generation alive via Arc.
 pub(crate) struct Registry {
-    trusted: BTreeSet<String>,
+    pub(crate) trusted: RwLock<BTreeSet<String>>,
     scheduler: Option<(String, String)>,
     pub(crate) active: RwLock<BTreeMap<String, Arc<Plugin>>>,
 }
@@ -315,7 +315,7 @@ impl Registry {
     }
 
     pub(crate) fn contains_key(&self, id: &str) -> bool {
-        self.trusted.contains(id)
+        self.trusted.read().unwrap().contains(id)
     }
 
     pub(crate) fn snapshot(&self) -> BTreeMap<String, Arc<Plugin>> {
@@ -323,12 +323,14 @@ impl Registry {
     }
 }
 
-pub(crate) fn load(
-    profile: &Path,
-    catalog: &Path,
-    views: &mut crate::views::Views,
-) -> Result<Registry> {
-    let entries: Vec<Value> = serde_json::from_slice(&std::fs::read(catalog)?)?;
+pub(crate) struct Prepared {
+    names: BTreeSet<String>,
+    fixed: Vec<Package>,
+    scheduler: Option<(String, String)>,
+}
+
+// Admission must not open or migrate live plugin databases during a download.
+pub(crate) fn prepare(entries: Vec<Value>, views: &mut crate::views::Views) -> Result<Prepared> {
     let mut names = BTreeSet::new();
     let mut tools = BTreeSet::new();
     let mut fixed = Vec::new();
@@ -365,17 +367,32 @@ pub(crate) fn load(
         }
     }
     views.finish_registration();
-    let root = profile.join("plugins");
-    private_directory(&root)?;
-    let mut plugins = BTreeMap::new();
-    for package in fixed {
-        plugins.insert(package.manifest.id.clone(), Arc::new(package.open(&root)?));
-    }
-    Ok(Registry {
-        trusted: names,
+    Ok(Prepared {
+        names,
+        fixed,
         scheduler,
-        active: RwLock::new(plugins),
     })
+}
+
+impl Prepared {
+    pub(crate) fn open(self, profile: &Path) -> Result<Registry> {
+        let Self {
+            names,
+            fixed,
+            scheduler,
+        } = self;
+        let root = profile.join("plugins");
+        private_directory(&root)?;
+        let mut plugins = BTreeMap::new();
+        for package in fixed {
+            plugins.insert(package.manifest.id.clone(), Arc::new(package.open(&root)?));
+        }
+        Ok(Registry {
+            trusted: RwLock::new(names),
+            scheduler,
+            active: RwLock::new(plugins),
+        })
+    }
 }
 
 impl Package {
@@ -483,6 +500,11 @@ pub(crate) fn check_unified(data: &Value, base: Option<&Value>) -> Result<()> {
     Ok(())
 }
 
+pub(crate) fn open_fixed(profile: &Path, data: &Value) -> Result<Plugin> {
+    let package: Package = serde_json::from_value(data.clone())?;
+    package.open(&profile.join("plugins"))
+}
+
 pub(crate) fn open_unified(root: &Path, data: &Value, required: bool) -> Result<Plugin> {
     let mut package: Package = serde_json::from_value(data.clone())?;
     package.manifest.optional = !required;
@@ -544,6 +566,9 @@ impl Core {
                     "methods": methods,
                     "provider": provider,
                 });
+                if self.0.official.active() > 0 && m.id.starts_with("inf.") {
+                    info["official"] = json!(true);
+                }
                 if plugin.unified {
                     info["unified"] = json!(true);
                 }
@@ -643,7 +668,7 @@ impl Core {
         Ok(result)
     }
 
-    pub(crate) fn check_plugin_idle(c: &rusqlite::Connection, id: &str) -> Result<()> {
+    pub(crate) fn plugin_busy(c: &rusqlite::Connection, id: &str) -> Result<bool> {
         let mut active_work = c.prepare(
             "SELECT 1 FROM turns
                WHERE provider_id=?1 AND status IN ('running','waiting_for_input')
@@ -652,7 +677,11 @@ impl Core {
              UNION ALL SELECT 1 FROM job_runs r JOIN job_transfers t ON t.run_id=r.id
                 WHERE r.plugin=?1 AND r.status='transferred' AND t.direction='out' AND t.acknowledged=0",
         )?;
-        if active_work.exists([id])? {
+        Ok(active_work.exists([id])?)
+    }
+
+    pub(crate) fn check_plugin_idle(c: &rusqlite::Connection, id: &str) -> Result<()> {
+        if Self::plugin_busy(c, id)? {
             return Err(Error::new(
                 "plugin_busy",
                 "Finish active work and remove queued messages before disabling this plugin",

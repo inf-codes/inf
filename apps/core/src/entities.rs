@@ -320,12 +320,16 @@ impl Core {
                 }))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        Ok(json!({
+        let mut snapshot = json!({
             "identity":{"networkId":network,"deviceId":device,"nodeId":node},
             "viewsRevision":crate::views::revision(&c)?,
             "projects":projects, "workspaces":list(&c,WORKSPACES,[])?,
             "chats":chats,"messages":page.messages,"turns":page.turns, "cursor":cursor,"plugins":self.plugin_info(&c)?
-        }))
+        });
+        if let Some(status) = self.0.official.status() {
+            snapshot["official"] = status;
+        }
+        Ok(snapshot)
     }
 
     pub(crate) fn entity(&self, method: &str, p: &Value) -> Result<Value> {

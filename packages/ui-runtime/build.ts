@@ -2,12 +2,15 @@ import { realpathSync, statSync } from "node:fs";
 import { dirname, join, resolve, sep } from "node:path";
 import { buildServer, readPlugin } from "../plugin-sdk/build";
 import policy from "./distribution.json";
+import { writeOfficial } from "./official";
 import { pluginMedia } from "./plugin-media";
 import { pack, publisher } from "./publisher";
 import { componentNames, sharedStyles, stylesheet } from "./tailwind";
 
 const base = import.meta.dir;
 const [operation, arg, path, extra] = Bun.argv.slice(2);
+const official = operation === "--official";
+const releases = new Map<string, string>();
 const desktop = operation === "--desktop-plugin";
 const mode = desktop ? "--plugin" : operation;
 const sourceDir =
@@ -15,7 +18,7 @@ const sourceDir =
     ? desktop
       ? realpathSync(arg)
       : resolve(arg)
-    : path
+    : path && !official
       ? resolve(path)
       : undefined;
 const source = sourceDir ? await readPlugin(sourceDir) : undefined;
@@ -27,6 +30,7 @@ const requested: string | undefined =
       : undefined;
 if (
   mode &&
+  !official &&
   (extra ||
     (mode === "--plugin" && path) ||
     !requested ||
@@ -115,7 +119,7 @@ async function bundle(
             [join(dir, style)]: await stylesheet(dir, style, name),
           }
         : {},
-    outdir: requested ? undefined : out,
+    outdir: requested || official ? undefined : out,
     naming: { entry: `${name}.[ext]`, asset: `${name}-[name]-[hash].[ext]` },
     define: {
       "process.env.NODE_ENV": JSON.stringify("production"),
@@ -173,7 +177,7 @@ async function bundle(
         ]
       : [],
   });
-  if (requested) {
+  if (requested || official) {
     const js = outputs.find((o) => o.path.endsWith(".js"));
     const css = outputs.find((o) => o.path.endsWith(".css"));
     if (outputs.length !== 2 || !js || !css)
@@ -197,7 +201,7 @@ if (
   policy.required.some((id) => !Object.hasOwn(policy.views, id))
 )
   throw Error("Missing required root");
-if (!requested) {
+if (!requested && !official) {
   await bundle("host", join(base, "src"));
   await Bun.write(join(out, "ui.css"), await sharedStyles());
   styles.push('<link rel="stylesheet" href="./ui.css" data-view="ui">');
@@ -233,19 +237,26 @@ for (const [id, folder] of Object.entries(entries)) {
     `
     import "./${style}";
     import view from "./${view}";
-    window.__INF_UI__.${requested ? "stage" : "register"}(${JSON.stringify(manifest)}, view);
+    window.__INF_UI__.${requested || official ? "stage" : "register"}(${JSON.stringify(manifest)}, view);
   `,
     style,
   );
-  if (built)
-    await pack(
+  if (built) {
+    const release = await pack(
       id,
       { manifest, ...built },
       server ? await buildServer(dir, server) : undefined,
-      desktop ? "desktop" : "catalog",
+      official ? "official" : desktop ? "desktop" : "catalog",
     );
+    if (release) releases.set(id, release);
+  }
 }
-if (!requested)
+if (official) {
+  if (extra || !arg || !path)
+    throw Error("Pass --official <revision> <output directory>");
+  await writeOfficial(Number(arg), resolve(path), releases);
+}
+if (!requested && !official)
   await Bun.write(
     join(out, "index.html"),
     `<!doctype html>

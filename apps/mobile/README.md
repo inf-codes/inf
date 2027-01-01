@@ -55,7 +55,7 @@ Run `bun run --cwd apps/mobile <script>` from the repository root. Each script b
 | `release:ios:archive` | Unsigned `target/infcodes.xcarchive` for the signing job   |
 | `release:android`     | APK in `apps/mobile/android/app/build/outputs/apk/release` |
 
-Set `INF_RELEASE_VERSION` to a stable version such as `1.2.0` for a tagged build and `INF_IOS_BUILD_NUMBER` for the iOS archive. Android maps the version to `major × 1,000,000 + minor × 1,000 + patch`. Only tagged APKs request permission to open the system installer. The Android release script uses the installed NDK in `ANDROID_NDK_HOME` and runs the APK verification tests before accepting the build. Distribution signing runs separately.
+Set `INF_RELEASE_VERSION` to a stable version such as `1.3.0` for a tagged build and `INF_IOS_BUILD_NUMBER` for the iOS archive. Android maps the version to `major × 1,000,000 + minor × 1,000 + patch`. Only tagged APKs request permission to open the system installer. The Android release script uses the installed NDK in `ANDROID_NDK_HOME` and runs the APK verification tests before accepting the build. Distribution signing runs separately.
 
 Run `bun test apps/mobile/updates.test.ts apps/mobile/bridge.test.ts` to exercise the update controller and the local bridge. On macOS, `bash apps/mobile/tests/ios-entitlements.sh` checks the signing rules with synthetic metadata.
 

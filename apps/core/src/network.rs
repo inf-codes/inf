@@ -126,6 +126,7 @@ fn public(method: &str) -> bool {
             | "plugins.list"
             | "plugins.enable"
             | "market.list"
+            | "market.refresh"
             | "market.install"
             | "market.enable"
             | "market.rollback"

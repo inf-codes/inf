@@ -7,6 +7,7 @@
     "src",
     "tests",
     "build.ts",
+    "publish-official.ts",
     "isolated-pack.ts",
     "package-folder.ts"
   ]

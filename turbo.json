@@ -23,6 +23,7 @@
       "passThroughEnv": [
         "INF_PROFILE",
         "INF_VIEW_CATALOG",
+        "INF_OFFICIAL_CATALOG",
         "CARGO_*",
         "RUST*",
         "SCCACHE_*",

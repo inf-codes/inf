@@ -425,6 +425,14 @@ contains links only. Plugins displays the metadata from each installed manifest
 and reads community listings from the repository's root `plugin.json`.
 Adding a link does not install code.
 
+[Official plugin updates](packages/ui-runtime/README.md#publish-official-plugins)
+are signed separately from the app. **Plugins → Check for updates** checks
+the selected computer. Compatible plugins update without restarting Inf.
+Busy plugins finish their work before their server and interface switch
+together. A lock marks required plugins. Other switches retain their setting
+across updates. A phone receives signed interfaces from its computer. If a
+plugin needs a newer Inf, its card shows which device to update.
+
 On the local desktop, open **Plugins → Install from folder** and choose a
 community plugin folder. Try [Quick notes](examples/notes/) with Bun installed.
 Review its permissions and choose **Install isolated**. Your own pages and

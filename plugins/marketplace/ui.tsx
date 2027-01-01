@@ -75,6 +75,7 @@ function Packages(props: PageProps) {
 
 function NodePackages({ active }: PageProps) {
   const areaState = useArea(area);
+  const settings = useArea("settings.pages/v1");
   const { state, query, call, selected, local } = useCore();
   const views = useViews();
   const localDesktop =
@@ -86,7 +87,12 @@ function NodePackages({ active }: PageProps) {
     !("ReactNativeWebView" in window);
   const selection = serverSelection(state?.plugins ?? []);
   const [server, setServer] = useState<{ selection?: string; feed: Catalog }>();
-  const catalog = server?.feed;
+  const catalog = state?.official
+    ? {
+        ...(server?.feed ?? { revision: 0, plugins: [] }),
+        official: state.official,
+      }
+    : server?.feed;
   const stale = !!server && server.selection !== selection;
   const readCatalog = useCallback(
     async () => ({
@@ -197,7 +203,18 @@ function NodePackages({ active }: PageProps) {
   }
   async function check(report = false) {
     if (!mounted.current || !state) return;
-    if (report) loadDirectory(true);
+    if (report) {
+      loadDirectory(true);
+      if (catalog?.official) {
+        try {
+          await call("market.refresh", {});
+        } catch {
+          setError(
+            "Could not check official plugins. Current versions remain available.",
+          );
+        }
+      }
+    }
     const [remote, local] = await Promise.allSettled([
       readCatalog(),
       views?.scan(),
@@ -218,6 +235,16 @@ function NodePackages({ active }: PageProps) {
         (item.view?.candidate ||
           (item.offer && item.version !== item.offer.version)),
     ).length;
+    if (feed.official?.pending || feed.official?.failed) return;
+    if (feed.official && feed.official.active !== catalog?.official?.active) {
+      setNotice("Official plugins updated.");
+      return;
+    }
+    if (
+      feed.official?.blocked?.length ||
+      views?.list().some((view) => view.blocked)
+    )
+      return;
     const status = available
       ? [
           available,
@@ -226,7 +253,7 @@ function NodePackages({ active }: PageProps) {
       : "No updates available.";
     setNotice(
       status +
-        (feed?.configured === false
+        (!feed.official && feed.configured === false
           ? " No server package feed configured."
           : ""),
     );
@@ -298,6 +325,15 @@ function NodePackages({ active }: PageProps) {
     });
   }
   const controls: Controls = {
+    remote: selected !== null,
+    openUpdates:
+      areaState.canOpen("inf.settings/settings") &&
+      settings.canOpen("inf.settings/general")
+        ? () => {
+            areaState.open("inf.settings/settings");
+            settings.open("inf.settings/general");
+          }
+        : undefined,
     busy,
     stale,
     open,
@@ -505,6 +541,11 @@ function NodePackages({ active }: PageProps) {
               installFolder={localDesktop ? installFolder : undefined}
               installing={installing}
             />
+            {catalog?.official?.pending && (
+              <p role="status" className="mt-4 text-sm text-muted-foreground">
+                Busy plugins will update automatically when their work finishes.
+              </p>
+            )}
             {notice && (
               <p role="status" className="mt-4 text-sm text-muted-foreground">
                 {notice}

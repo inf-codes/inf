@@ -12,11 +12,17 @@ const { publicKey, privateKey } = generateKeyPairSync("ec", {
   namedCurve: "prime256v1",
 });
 
-function release(id: string, version: string, serverDigest?: string) {
+function release(
+  id: string,
+  version: string,
+  serverDigest?: string,
+  minAppVersion?: string,
+) {
   const manifest = {
     id,
     name: id,
     version,
+    minAppVersion,
     permissions,
     ...(serverDigest !== undefined ? { unified: true, serverPermissions } : {}),
     requires: { uiApi: "^1.0.0", slots: ["workbench.tools/v1"] },
@@ -39,6 +45,15 @@ const digest = (text: string) =>
 const key = publicKey
   .export({ format: "der", type: "spki" })
   .toString("base64");
+
+test("the client enforces the signed minimum even when the host sends incompatible code", async () => {
+  await expect(
+    verifyRelease(release(id, "1.1.0", undefined, "98.0.0"), key),
+  ).rejects.toThrow("This plugin requires Inf 98.0.0 or later");
+  await expect(
+    verifyRelease(release(id, "1.1.0", undefined, "1.0.0"), key),
+  ).resolves.toMatchObject({ manifest: { id } });
+});
 
 test("a unified release must bind the server digest and cannot be applied through the legacy view catalog", async () => {
   for (const hash of ["", "A".repeat(64), "a".repeat(63), "z".repeat(64)]) {
@@ -175,7 +190,24 @@ async function exercise(unified: boolean) {
     let enabled = false;
     let revision = 0;
     let bad = true;
-    const bundled = "studio.bundled";
+    const bundled = "inf.remote-panel";
+    let pending: number | null = null;
+    const official = () => ({
+      active: pending ?? 1,
+      pending,
+      waiting: pending ? ["inf.provider-acp"] : [],
+      blocked: [
+        {
+          id: "inf.future-server",
+          name: "Future server",
+          target: "computer",
+          kind: "Server",
+          minimum: "99.0.0",
+          version: "2.0.0",
+          current: "1.2.0",
+        },
+      ],
+    });
     let activeBundle = "1.0.0";
     let failOnce = false;
     let reads = 0;
@@ -214,12 +246,30 @@ async function exercise(unified: boolean) {
             : [],
           cursor: laptop ? revision : 0,
           viewsRevision: laptop ? revision : 0,
+          official: laptop ? official() : undefined,
         };
       if (method === "views.list")
         return {
           revision: laptop ? revision : 0,
           views: laptop
             ? [
+                {
+                  id: "inf.future-page",
+                  official: true,
+                  bundled: false,
+                  required: false,
+                  enabled: false,
+                  blocked: {
+                    id: "inf.future-page",
+                    name: "Future page",
+                    description: "Future page description",
+                    version: "1.0.0",
+                    target: "client",
+                    kind: "Interface",
+                    minimum: "98.0.0",
+                    current: params.clientVersion,
+                  },
+                },
                 {
                   id: "inf.marketplace",
                   bundled: true,
@@ -228,9 +278,10 @@ async function exercise(unified: boolean) {
                 },
                 {
                   id: bundled,
+                  official: true,
                   bundled: true,
                   bundledVersion: activeBundle,
-                  required: false,
+                  required: true,
                   enabled: true,
                   version: activeBundle,
                   permissions,
@@ -279,8 +330,16 @@ async function exercise(unified: boolean) {
               : envelope,
         };
       }
+      if (method === "market.refresh" && laptop) {
+        pending = 2;
+        return { active: 1, pending };
+      }
       if (method === "market.list")
-        return { revision: 7, plugins: laptop ? [plugin] : [] };
+        return {
+          revision: 7,
+          plugins: laptop ? [plugin] : [],
+          official: laptop ? official() : undefined,
+        };
       if (
         [
           "views.install",
@@ -370,7 +429,7 @@ async function exercise(unified: boolean) {
       const style = () =>
         page.evaluate(() =>
           getComputedStyle(document.documentElement)
-            .getPropertyValue("--studio-bundled-version")
+            .getPropertyValue("--inf-remote-panel-version")
             .trim(),
         );
       expect(await style()).toBe('"1.0.0"');
@@ -397,6 +456,19 @@ async function exercise(unified: boolean) {
     await toggle("Enable inf.provider-acp").waitFor();
     bad = false;
     await button("Check for updates").click();
+    await page.getByText(/Busy plugins will update automatically/).waitFor();
+    await page.getByText(/Update Inf on the selected computer/).waitFor();
+    await page.getByText(/Update Inf on this device/).waitFor();
+    expect(await toggle("Enable inf.future-page").count()).toBe(0);
+    expect(await button("Open update settings").count()).toBe(1);
+    await button("Details for Future page").click();
+    const future = page.getByRole("main", { name: "Future page" });
+    await future.getByText(/requires Inf 98.0.0 or later/).waitFor();
+    await future.getByText("Update required", { exact: true }).waitFor();
+    await future.getByText("Future page description").waitFor();
+    expect(await future.getByText("Capabilities").count()).toBe(0);
+    await button("Back to plugins").click();
+    expect(await toggle(`Disable ${bundled}`).count()).toBe(0);
     await button(`Details for ${id}`).click();
     if (unified) {
       await page.getByText("Interface + Server", { exact: true }).waitFor();

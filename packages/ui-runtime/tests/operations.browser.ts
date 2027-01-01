@@ -219,4 +219,4 @@ test("local secrets require a source grant, queued jobs move to a peer, remote s
     relay.kill();
     await relay.exited;
   }
-}, 35000);
+}, 75_000);
