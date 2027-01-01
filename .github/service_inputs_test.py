@@ -156,7 +156,7 @@ class ServiceInputs(unittest.TestCase):
         for path in (
             "apps/web/app/page.tsx", "apps/docs/content/guide.md", "packages/ui/src/components/button.tsx",
             "packages/ui/src/styles/themes.css", "packages/tsconfig/base.json", "package.json",
-            "bun.lock", "deployment/sites/Dockerfile.dockerignore", "deployment/sites/host/build.sh",
+            "bun.lock", "deployment/sites/Dockerfile.dockerignore", "deployment/sites/compose.yaml",
         ):
             self.check(path)
         for path in (
@@ -165,7 +165,7 @@ class ServiceInputs(unittest.TestCase):
         ):
             self.check(path, relay=True)
         self.check("deployment/sites/README.md", "deployment/relay/README.md")
-        self.check(".github/workflows/relay.yml", workflow=True)
+        self.check(".github/workflows/relay.yml", relay=True, workflow=True)
         self.check(".github/service_inputs.py", workflow=True)
         self.check(".github/relay-workflow.test.ts", workflow=True)
         self.check(".github/release-policy.ts", workflow=True)

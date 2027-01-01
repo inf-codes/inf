@@ -100,9 +100,10 @@ stay on Avrea.
 [Relay](.github/workflows/relay.yml) and [Sites](.github/workflows/sites.yml)
 have independent builds, triggers and production deployments. To release one
 service manually, open its workflow in Actions, select **Run workflow** and
-choose `main`. The self-hosted runner contacts a separate local socket for
-each deployment. See the [Relay](deployment/relay/README.md) and
-[Sites](deployment/sites/README.md) instructions for runner configuration.
+choose `main`. After verification, the self-hosted runner uses rootless
+Docker Compose to build the selected revision, update its services and
+wait for health checks. See [Relay](deployment/relay/README.md) and
+[Sites](deployment/sites/README.md) for setup and rollback.
 
 The Windows updater tests run in parallel with desktop packaging. The installer
 jobs check for the executable and plugin catalog. The release job verifies

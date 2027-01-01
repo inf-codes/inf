@@ -147,7 +147,7 @@ def cargo_inputs(changes):
 
 def needs_relay(changes, before, after):
     direct = ("apps/relay/", "packages/transport/", "deployment/relay/", ".cargo/")
-    if "Cargo.toml" in changes or any(
+    if "Cargo.toml" in changes or ".github/workflows/relay.yml" in changes or any(
         path.startswith(direct) and not path.endswith(".md") for path in changes
     ):
         return True

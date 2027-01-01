@@ -51,6 +51,8 @@ jobs:
 
   publish:
     needs: build
+    outputs:
+      merged: ${{ steps.catalog.outputs.merged }}
     if: needs.build.outputs.changed == 'true' && github.repository == 'inf-codes/inf' && github.ref == 'refs/heads/main' && github.event_name == 'push'
     environment: official-plugins
     runs-on: ubuntu-24.04
@@ -71,6 +73,21 @@ jobs:
           INF_PLUGIN_PUBLISHER_PEM: ${{ secrets.INF_PLUGIN_PUBLISHER_PEM }}
         run: bun --no-env-file --no-install --no-macros packages/ui-runtime/auto-official.ts sign "$RUNNER_TEMP/candidate" "$RUNNER_TEMP/signed"
       - name: Open and merge the verified two-file catalog PR
+        id: catalog
         env:
           GH_TOKEN: ${{ github.token }}
         run: bun --no-env-file --no-install --no-macros packages/ui-runtime/publish-official.ts "$RUNNER_TEMP/signed" --pull-request
+
+  # Merges made with GITHUB_TOKEN don't trigger push workflows.
+  refresh-sites:
+    needs: publish
+    if: needs.publish.outputs.merged == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - name: Rebuild the public plugin catalog from main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh workflow run sites.yml --repo inf-codes/inf --ref main
