@@ -952,6 +952,7 @@ impl Core {
             "workspaces.create" => "workspaces.create",
             "workspaces.attach" => "workspaces.write",
             "chats.create" | "chats.rename" | "chats.update" | "chats.fork" => "chats.write",
+            "chats.createChild" if plugin.manifest.has("chats.read") => "chats.write",
             "chats.get" | "chats.list" => "chats.read",
             "messages.page" | "messages.list" | "turns.attachments" | "messages.forward" => {
                 "messages.read"
@@ -1033,7 +1034,7 @@ impl Core {
                 method == "turns.queue",
                 tool_owner,
             ),
-            "chats.create" => {
+            "chats.create" | "chats.createChild" => {
                 let mut args = params;
                 args["initiator"] = json!(chain.join("/"));
                 self.entity(method, &args)

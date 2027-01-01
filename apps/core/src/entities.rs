@@ -11,9 +11,10 @@ const WORKSPACES: &str =
     "SELECT json_object('id',id,'projectId',project_id,'nodeId',node_id,'path',path,
  'isWorktree',json(iif(is_worktree,'true','false'))) FROM workspaces";
 const CHATS: &str =
-    "SELECT json_object('id',id,'workspaceId',workspace_id,'title',title,'revision',revision,
+    "SELECT json_patch(json_object('id',id,'workspaceId',workspace_id,'title',title,'revision',revision,
   'pinned',json(iif(pinned,'true','false')),'archived',json(iif(archived,'true','false')),
-  'updatedAt',updated_at,'createdAt',created_at) FROM chats WHERE deleted=0";
+  'updatedAt',updated_at,'createdAt',created_at),json_object('parentChatId',parent_chat_id))
+  FROM chats WHERE deleted=0";
 const MESSAGES: &str =
     "SELECT json_object('id',id,'chatId',chat_id,'turnId',turn_id,'role',role,'text',text)
   FROM messages WHERE chat_id IN (SELECT id FROM chats WHERE deleted=0)";
@@ -418,26 +419,58 @@ impl Core {
                     Ok(workspace)
                 })
             }
-            "chats.create" => db.write(|c| {
+            "chats.create" | "chats.createChild" => db.write(|c| {
                 let workspace = field(p, "workspaceId")?;
-                get(c, WORKSPACES, workspace)?;
+                let parent = optional(p, "parentChatId")?;
+                if (method == "chats.createChild") != parent.is_some() {
+                    return Err(Error::invalid("Unexpected or missing parentChatId"));
+                }
                 let title = optional(p, "title")?.unwrap_or_default();
-                let operation=optional(p,"operationId")?;
-                let initiator=optional(p,"initiator")?.unwrap_or_default();
-                if let Some(op)=operation && let Some((existing,original))=c.query_row("SELECT chat_id,title FROM chat_creations WHERE initiator=? AND operation_id=?",params![initiator,op],|r|Ok((r.get::<_,String>(0)?,r.get::<_,String>(1)?))).optional()?{
-                    let current=chat(c,&existing)?;
-                    if current["workspaceId"]!=workspace || original!=title{return Err(Error::new("operation_conflict","Chat request changed"))}
-                    return Ok(current)
+                let operation = optional(p, "operationId")?;
+                let initiator = optional(p, "initiator")?.unwrap_or_default();
+                // A retry can arrive after the parent has been archived or deleted.
+                if let Some(op) = operation
+                    && let Some((existing, original)) = c
+                        .query_row(
+                            "SELECT chat_id,title FROM chat_creations WHERE initiator=? AND operation_id=?",
+                            params![initiator, op],
+                            |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)),
+                        )
+                        .optional()?
+                {
+                    let current = chat(c, &existing)?;
+                    if current["workspaceId"] != workspace
+                        || current["parentChatId"].as_str() != parent
+                        || original != title
+                    {
+                        return Err(Error::new("operation_conflict", "Chat request changed"));
+                    }
+                    return Ok(current);
+                }
+                if let Some(parent_id) = parent {
+                    let active = c
+                        .prepare("SELECT 1 FROM chats WHERE id=? AND workspace_id=? AND deleted=0 AND archived=0")?
+                        .exists(params![parent_id, workspace])?;
+                    if !active {
+                        return Err(Error::invalid("Expected an active parent chat in this workspace"));
+                    }
+                } else {
+                    get(c, WORKSPACES, workspace)?;
                 }
                 let key = id();
                 c.execute(
-                    "INSERT INTO chats(id,workspace_id,title) VALUES(?,?,?)",
-                    params![key, workspace, title],
+                    "INSERT INTO chats(id,workspace_id,title,parent_chat_id) VALUES(?,?,?,?)",
+                    params![key, workspace, title, parent],
                 )?;
-                if let Some(op)=operation{c.execute("INSERT INTO chat_creations VALUES(?,?,?,?)",params![initiator,op,key,title])?;}
-                let chat = get(c, CHATS, &key)?;
-                emit(c, "chat.created", &chat)?;
-                Ok(chat)
+                if let Some(op) = operation {
+                    c.execute(
+                        "INSERT INTO chat_creations VALUES(?,?,?,?)",
+                        params![initiator, op, key, title],
+                    )?;
+                }
+                let created = chat(c, &key)?;
+                emit(c, "chat.created", &created)?;
+                Ok(created)
             }),
             "chats.rename" => db.write(|c| {
                 let key = field(p, "chatId")?;

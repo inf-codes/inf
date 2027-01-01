@@ -1,6 +1,6 @@
 {
   "id": "inf.preferences",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "name": "Shared preferences",
   "description": "Keep interface settings in sync across devices using this computer.",
   "author": "inf.codes",

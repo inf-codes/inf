@@ -1,7 +1,12 @@
+import pulse from "@iconify-icons/ph/pulse";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   Archive,
+  ArrowUpDown,
+  Check,
   ChevronDown,
+  CircleHelp,
+  Clock,
   Folder,
   FolderPlus,
   Folders,
@@ -30,12 +35,15 @@ import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
 import {
   type Chat,
   errorMessage,
+  Icon,
   type Selection,
   useCore,
 } from "@inf.codes/ui-runtime";
-import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { useWorktreeBranches } from "./branches";
-import { groupChats, type Row, useDirectory } from "./directory";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ChildBadge, ProjectLabel, statusLabel } from "./appearance";
+import { useWorkspaceBranches } from "./branches";
+import { needsYou, type TreeItem, visibleItems } from "./chat-tree";
+import { type Grouping, groupChats, type Row, useDirectory } from "./directory";
 import { Limits } from "./limits";
 import {
   type Action,
@@ -45,33 +53,70 @@ import {
   EditChat,
 } from "./row";
 import { SubagentRows } from "./subagents";
+import { useCreateSubchat } from "./subchats";
+
+const layouts = [
+  ["active", "All active chats"],
+  ["project", "Group by project"],
+  ["recent", "Group by date"],
+] as const;
+const groupingKey = "inf.chat-list.grouping";
+const waitingKey = "inf.chat-list.waiting-first";
+const sortOptions = [
+  { label: "Recent activity", priority: false },
+  { label: "Needs you first", priority: true },
+];
+function saved(key: string) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+function layout(value: string | null): Grouping {
+  return value === "project" || value === "recent" ? value : "active";
+}
 
 export function ChatList(context: Selection) {
   const { state, selected } = useCore();
   const { sources, projects, rows, invoke } = useDirectory();
-  const watchBranch = useWorktreeBranches();
+  const watchBranch = useWorkspaceBranches();
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const update = () => {
+      if (!document.hidden) setNow(Date.now());
+    };
+    const timer = window.setInterval(update, 60000);
+    document.addEventListener("visibilitychange", update);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener("visibilitychange", update);
+    };
+  }, []);
   const [device, chooseDevice] = useState("");
   const [workspace, chooseWorkspace] = useState("");
-  const [archived, archive] = useState(false);
-  const [byProject, group] = useState(() => {
-    try {
-      return localStorage.getItem("inf.chat-list.grouping") !== "recent";
-    } catch {
-      return true;
-    }
-  });
+  const [archiveOpen, setArchiveOpen] = useState(false);
+  const [grouping, group] = useState(() => layout(saved(groupingKey)));
+  const [waitingFirst, prioritize] = useState(
+    () => saved(waitingKey) === "true",
+  );
+  const [sorting, setSorting] = useState(false);
   useLayoutEffect(
-    () =>
-      onPreference("inf.chat-list.grouping", (value) =>
-        group(value !== "recent"),
-      ),
+    () => onPreference(groupingKey, (value) => group(layout(value))),
+    [],
+  );
+  useLayoutEffect(
+    () => onPreference(waitingKey, (value) => prioritize(value === "true")),
     [],
   );
   const [search, filter] = useState("");
   const [collapsed, fold] = useState<string[]>([]);
   const [dialog, edit] = useState<Action>();
-  const [busy, working] = useState(false);
+  const [saving, working] = useState(false);
   const [error, fail] = useState("");
+  const { create: subchat, creating } = useCreateSubchat(context, fail);
+  const busy = saving || creating;
+  const [closed, setClosed] = useState(() => new Set<string>());
   const [searching, setSearching] = useState(false);
   const [filters, setFilters] = useState(false);
   const toggle = useRef<HTMLButtonElement>(null);
@@ -92,7 +137,6 @@ export function ChatList(context: Selection) {
   const project = options.find((item) => item.key === workspace);
   const matching = rows.filter((row) => {
     if (
-      !!row.chat.archived !== archived ||
       (source && source !== row.source) ||
       (project && project !== row.project)
     )
@@ -109,7 +153,60 @@ export function ChatList(context: Selection) {
       ].some((value) => value?.toLocaleLowerCase().includes(query))
     );
   });
-  const grouped = groupChats(matching, byProject);
+  const grouped = groupChats(
+    matching.filter((row) => !row.chat.archived),
+    grouping,
+    grouping === "active" && waitingFirst,
+  );
+  const archived = matching.filter((row) => row.chat.archived);
+  // The Archive heading is its own group. Keep pinned chats first and
+  // preserve subchat relationships without repeating the active headings.
+  const archiveItems = archiveOpen
+    ? groupChats(archived, "active").flatMap((section) => section.rows)
+    : [];
+  // Reveal the new selection, keeping unrelated threads folded.
+  useLayoutEffect(() => {
+    const inArchive = !!context.chat?.archived;
+    if (inArchive) setArchiveOpen(true);
+    if (!closed.size && !collapsed.length) return;
+    // Search can hide a selected chat's ancestors. Find the path it will
+    // occupy after search closes, only when the actual selection changes.
+    const sections =
+      query || inArchive
+        ? groupChats(
+            rows.filter((row) => !!row.chat.archived === inArchive),
+            inArchive ? "active" : grouping,
+          )
+        : grouped;
+    for (const section of sections) {
+      const path: string[] = [];
+      for (const item of section.rows) {
+        path.length = item.depth;
+        if (
+          item.row.source.peer === selected &&
+          item.row.chat.id === context.chat?.id
+        ) {
+          if (!inArchive)
+            fold((keys) => keys.filter((key) => key !== section.key));
+          setClosed((keys) => {
+            const next = new Set(keys);
+            for (const key of path) next.delete(key);
+            return next;
+          });
+          return;
+        }
+        path.push(item.key);
+      }
+    }
+  }, [selected, context.chat?.id]);
+
+  function toggleThread(key: string) {
+    setClosed((keys) => {
+      const next = new Set(keys);
+      if (!next.delete(key)) next.add(key);
+      return next;
+    });
+  }
 
   useEffect(() => {
     function reveal() {
@@ -179,7 +276,6 @@ export function ChatList(context: Selection) {
       }
     }
     closeSearch();
-    archive(false);
     fold([]);
   }
   const change: Change = async (row, update, skip) => {
@@ -215,19 +311,92 @@ export function ChatList(context: Selection) {
       ? project.name
       : [project.name, project.source.name].join(" · ")
     : "All projects";
-  const searchLabel = archived ? "Search archive" : "Search chats";
+  const searchLabel = "Search chats";
   const iconButton =
     "size-10 text-muted-foreground md:pointer-fine:size-[34px]";
-  const archiveCount = rows.filter(
-    (row) =>
-      row.chat.archived &&
-      (!source || source === row.source) &&
-      (!project || project === row.project),
-  ).length;
   useEffect(() => {
     if (searching) input.current?.focus();
   }, [searching]);
   if (!state) return null;
+
+  function renderRows(items: TreeItem[], showLocation: boolean) {
+    return (
+      <div className="grid min-w-0 grid-cols-1">
+        {(query ? items : visibleItems(items, closed)).map(
+          ({ row, key, depth, childCount, childState }) => (
+            <div
+              key={key}
+              data-chat-depth={depth}
+              style={
+                depth
+                  ? { marginInlineStart: Math.min(depth, 4) * 16 }
+                  : undefined
+              }
+              className={`relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto] ${depth ? "border-s border-foreground/15" : "my-1"}`}
+            >
+              <ChatRow
+                row={row}
+                now={now}
+                watchBranch={watchBranch}
+                showComputer={!source && sources.length > 1}
+                compact={depth > 0}
+                withBadges={
+                  (childCount > 0 && !query) || !!row.turn?.subagents?.length
+                }
+                showLocation={showLocation}
+                dialogOpen={!!dialog}
+                current={
+                  row.source.peer === selected &&
+                  context.chat?.id === row.chat.id
+                }
+                local={row.source.peer === selected}
+                busy={busy}
+                open={() => open(row)}
+                subchat={() =>
+                  void subchat(
+                    row.chat,
+                    row.source.peer,
+                    row.source.index.identity,
+                    (params) =>
+                      invoke<Chat>(
+                        row.source.peer,
+                        "inf.conversation",
+                        "subchat",
+                        params,
+                      ),
+                    () => {
+                      if (searching) closeSearch();
+                    },
+                  )
+                }
+                edit={(action) => {
+                  fail("");
+                  edit(action);
+                }}
+                change={change}
+              />
+              {childCount > 0 && !query && (
+                <ChildBadge
+                  label={["Subchats of", row.chat.title].join(" ")}
+                  count={childCount}
+                  state={childState}
+                  expanded={!closed.has(key)}
+                  provider={row.turn?.providerId}
+                  toggle={() => toggleThread(key)}
+                />
+              )}
+              <SubagentRows
+                key={row.turn?.id}
+                row={row}
+                openChat={context.openChat}
+                folds={folds.current}
+              />
+            </div>
+          ),
+        )}
+      </div>
+    );
+  }
 
   return (
     <nav
@@ -310,21 +479,31 @@ export function ChatList(context: Selection) {
                   })),
                 ]}
               />
-              <Button
-                type="button"
-                variant="ghost"
-                className="h-10 justify-start text-muted-foreground md:pointer-fine:h-9"
-                onClick={() => {
-                  savePreference(
-                    "inf.chat-list.grouping",
-                    byProject ? "recent" : "project",
-                  );
-                  setFilters(false);
-                }}
-              >
-                <MessagesSquare />
-                {byProject ? "Group by date" : "Group by project"}
-              </Button>
+              <div className="my-1 border-y border-border py-1">
+                {layouts.map(([value, name]) => (
+                  <Button
+                    key={value}
+                    type="button"
+                    variant="ghost"
+                    className="h-10 w-full justify-start text-muted-foreground aria-pressed:text-foreground md:pointer-fine:h-9"
+                    aria-pressed={grouping === value}
+                    onClick={() => {
+                      savePreference(groupingKey, value);
+                      setFilters(false);
+                    }}
+                  >
+                    {value === "project" ? (
+                      <Folders />
+                    ) : value === "recent" ? (
+                      <Clock />
+                    ) : (
+                      <MessagesSquare />
+                    )}
+                    {name}
+                    {grouping === value && <Check className="ms-auto" />}
+                  </Button>
+                ))}
+              </div>
               <Button
                 type="button"
                 variant="ghost"
@@ -447,10 +626,11 @@ export function ChatList(context: Selection) {
                 if (event.key === "Enter" && query) {
                   const first = grouped
                     .flatMap((group) => group.rows)
-                    .find((row) => !row.source.offline);
+                    .concat(archiveItems)
+                    .find(({ row }) => !row.source.offline);
                   if (first) {
                     event.preventDefault();
-                    open(first);
+                    open(first.row);
                   }
                 }
               }}
@@ -493,151 +673,220 @@ export function ChatList(context: Selection) {
           </p>
         )}
       </header>
-      {!grouped.length ? (
-        <div className="min-h-12 flex-1 overflow-y-auto overscroll-contain px-4">
-          <div className="flex min-h-full flex-col items-center justify-center gap-2.5 py-5 pb-10 text-center text-[0.8125rem] text-muted-foreground [overflow-wrap:anywhere]">
-            {query ? (
-              <Search className="size-6" />
-            ) : (
-              <Folder className="size-7 opacity-80" />
-            )}
-            <p role="status">
-              {query
-                ? "No chats match your search."
-                : archived
-                  ? "No archived chats."
-                  : project
-                    ? "No chats in this project yet."
-                    : source
-                      ? "No chats on this device yet."
-                      : "No chats in your projects yet"}
-            </p>
-            {(query || project || source) && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-10 text-xs text-foreground md:pointer-fine:h-8"
-                onClick={() => {
-                  clear();
-                  input.current?.focus();
-                }}
-              >
-                Clear filters
-              </Button>
-            )}
+      <div className="flex min-h-0 flex-1 flex-col">
+        {!grouped.length ? (
+          <div className="min-h-12 flex-1 overflow-y-auto overscroll-contain px-4">
+            <div className="flex min-h-full flex-col items-center justify-center gap-2.5 py-5 pb-10 text-center text-[0.8125rem] text-muted-foreground [overflow-wrap:anywhere]">
+              {query ? (
+                <Search className="size-6" />
+              ) : (
+                <Folder className="size-7 opacity-80" />
+              )}
+              <p role="status">
+                {query
+                  ? archived.length
+                    ? "No active chats match your search."
+                    : "No chats match your search."
+                  : archived.length
+                    ? "No active chats."
+                    : project
+                      ? "No chats in this project yet."
+                      : source
+                        ? "No chats on this device yet."
+                        : "No chats in your projects yet"}
+              </p>
+              {(query || project || source) && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  className="h-10 text-xs text-foreground md:pointer-fine:h-8"
+                  onClick={() => {
+                    clear();
+                    input.current?.focus();
+                  }}
+                >
+                  Clear filters
+                </Button>
+              )}
+            </div>
           </div>
-        </div>
-      ) : (
-        <div className="min-h-12 flex-1 overflow-y-auto overscroll-contain px-2 pb-1 [overflow-anchor:none]">
-          {grouped.map((section) => {
-            const hidden = !query && collapsed.includes(section.key);
-            const pinned = section.key === "Pinned";
-            const machine =
-              byProject && !source && sources.length > 1
-                ? section.rows[0].source.name
-                : undefined;
-            return (
-              <section key={section.key} className="mb-1.5">
-                {pinned ? (
-                  <h3 className="m-0 flex min-h-9 w-full items-center gap-1.5 px-2 text-[0.8125rem] font-normal text-foreground/75 md:pointer-fine:min-h-8 md:pointer-fine:text-xs">
-                    <Pin className="size-[15px]" />
-                    Pinned
-                  </h3>
-                ) : (
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    aria-expanded={!hidden}
-                    aria-label={
-                      machine
-                        ? [section.label, machine].join(" · ")
-                        : section.label
-                    }
-                    className="flex h-auto min-h-9 w-full items-center justify-start gap-1.5 border-0 px-2 py-1 text-start text-[0.8125rem] font-normal text-foreground/75 aria-expanded:bg-transparent aria-expanded:text-foreground/75 aria-expanded:hover:bg-foreground/[0.065] md:pointer-fine:min-h-8 md:pointer-fine:text-xs"
-                    onClick={() =>
-                      fold((keys) =>
-                        hidden
-                          ? keys.filter((k) => k !== section.key)
-                          : [...keys, section.key],
-                      )
-                    }
-                  >
-                    {byProject && <Folder className="size-[15px]" />}
-                    <span className="min-w-0 flex-1 truncate" dir="auto">
-                      {section.label}
-                    </span>
-                    {machine && (
-                      <span className="max-w-[42%] truncate">{machine}</span>
-                    )}
-                    <ChevronDown
-                      className={
-                        hidden
-                          ? "size-3.5 -rotate-90 motion-safe:transition-transform"
-                          : "size-3.5 motion-safe:transition-transform"
-                      }
-                    />
-                  </Button>
-                )}
-                {!hidden && (
-                  <div className="space-y-0.5">
-                    {section.rows.map((row) => (
-                      <Fragment
-                        key={`${row.source.index.identity.nodeId}:${row.chat.id}`}
+        ) : (
+          <div className="min-h-12 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-1 [overflow-anchor:none]">
+            {grouped.map((section) => {
+              const hidden = !query && collapsed.includes(section.key);
+              const pinned = section.key === "Pinned";
+              const projectGroup = grouping === "project" && !pinned;
+              const active = grouping === "active" && !pinned;
+              const waiting = section.rows.some(
+                (item) => item.depth === 0 && needsYou(item),
+              );
+              const repo = section.rows[0].row.project;
+              const machine =
+                projectGroup && !source && sources.length > 1
+                  ? section.rows[0].row.source.name
+                  : undefined;
+              return (
+                <section key={section.key} className="mb-2">
+                  <div className="relative flex items-center">
+                    <h3 className="m-0 min-w-0 flex-1">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        aria-expanded={!hidden}
+                        aria-label={
+                          machine
+                            ? [section.label, machine].join(" · ")
+                            : section.label
+                        }
+                        aria-description={
+                          waiting ? statusLabel("waiting") : undefined
+                        }
+                        className="flex h-auto min-h-9 w-full min-w-0 items-center justify-start gap-1.5 border-0 px-2.5 py-1 text-start text-xs font-semibold text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-foreground/[0.045] md:pointer-fine:min-h-7 md:pointer-fine:text-[0.6875rem]"
+                        onClick={() =>
+                          fold((keys) =>
+                            hidden
+                              ? keys.filter((k) => k !== section.key)
+                              : [...keys, section.key],
+                          )
+                        }
                       >
-                        <ChatRow
-                          row={row}
-                          watchBranch={watchBranch}
-                          showComputer={!source && sources.length > 1}
-                          showLocation={!byProject || !!row.chat.pinned}
-                          dialogOpen={!!dialog}
-                          current={
-                            row.source.peer === selected &&
-                            context.chat?.id === row.chat.id
+                        {projectGroup ? (
+                          <ProjectLabel project={repo} name={section.label} />
+                        ) : (
+                          <>
+                            {pinned ? (
+                              <Pin className="size-3.5" />
+                            ) : active ? (
+                              <Icon glyph={pulse} size={14} />
+                            ) : (
+                              <Clock className="size-3.5" />
+                            )}
+                            <span className="truncate">{section.label}</span>
+                          </>
+                        )}
+                        {!active && !pinned && (
+                          <span className="shrink-0 font-normal tabular-nums">
+                            {section.rows.length}
+                          </span>
+                        )}
+                        {hidden && waiting && (
+                          <CircleHelp
+                            className="size-3.5"
+                            data-chat-status="waiting"
+                          />
+                        )}
+                        <span className="h-px flex-1 bg-border" />
+                        {machine && (
+                          <bdi className="max-w-[38%] truncate font-normal">
+                            {machine}
+                          </bdi>
+                        )}
+                        {active && <span className="w-9 md:pointer-fine:w-5" />}
+                        <ChevronDown
+                          className={
+                            hidden
+                              ? "size-3 motion-safe:transition-transform"
+                              : "size-3 rotate-180 motion-safe:transition-transform"
                           }
-                          local={row.source.peer === selected}
-                          busy={busy}
-                          open={() => open(row)}
-                          edit={(action) => {
-                            fail("");
-                            edit(action);
-                          }}
-                          change={change}
                         />
-                        <SubagentRows
-                          key={row.turn?.id}
-                          row={row}
-                          openChat={context.openChat}
-                          folds={folds.current}
-                        />
-                      </Fragment>
-                    ))}
+                      </Button>
+                    </h3>
+                    {active && (
+                      <Popover open={sorting} onOpenChange={setSorting}>
+                        <PopoverTrigger
+                          render={
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              aria-label="Sort chats"
+                              title="Sort chats"
+                              className={`absolute end-7 size-9 md:pointer-fine:size-6 ${waitingFirst ? "text-foreground" : "text-muted-foreground"}`}
+                            />
+                          }
+                        >
+                          <ArrowUpDown className="size-3.5" />
+                        </PopoverTrigger>
+                        <PopoverContent
+                          align="end"
+                          className="w-48 gap-0.5 p-1.5"
+                        >
+                          <PopoverTitle className="px-2 py-1 text-xs text-muted-foreground">
+                            Sort chats
+                          </PopoverTitle>
+                          {sortOptions.map(({ label, priority }) => (
+                            <Button
+                              key={label}
+                              type="button"
+                              variant="ghost"
+                              className="h-10 justify-between px-2 md:pointer-fine:h-8"
+                              aria-pressed={waitingFirst === priority}
+                              onClick={() => {
+                                savePreference(waitingKey, String(priority));
+                                setSorting(false);
+                              }}
+                            >
+                              {label}
+                              {waitingFirst === priority && (
+                                <Check className="size-3.5" />
+                              )}
+                            </Button>
+                          ))}
+                        </PopoverContent>
+                      </Popover>
+                    )}
                   </div>
-                )}
-              </section>
-            );
-          })}
-        </div>
-      )}
-      <div className="shrink-0 px-2 py-2">
-        <Button
-          type="button"
-          variant="ghost"
-          aria-label="Archive"
-          aria-pressed={archived}
-          title={archived ? "Exit archive" : "Archive"}
-          className="h-10 w-full justify-start gap-2 border-0 px-2 text-[0.8125rem] font-normal text-foreground/75 aria-pressed:bg-accent aria-pressed:text-foreground md:pointer-fine:h-9"
-          onClick={() => archive(!archived)}
+                  {!hidden && renderRows(section.rows, !projectGroup)}
+                </section>
+              );
+            })}
+          </div>
+        )}
+        <section
+          aria-label="Archived chats"
+          className="flex max-h-1/2 shrink-0 flex-col px-1.5 py-2"
         >
-          <Archive className="size-4" />
-          Archive
-          {archived ? (
-            <X className="ms-auto size-4" />
-          ) : archiveCount > 0 ? (
-            <span className="ms-auto text-xs text-muted-foreground tabular-nums">
-              {archiveCount}
-            </span>
-          ) : null}
-        </Button>
+          <h3 className="m-0 shrink-0">
+            <Button
+              type="button"
+              variant="ghost"
+              aria-label="Archive"
+              aria-expanded={archiveOpen}
+              className="h-10 w-full justify-start gap-1.5 border-0 px-2.5 text-xs font-semibold text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-foreground/[0.045] md:pointer-fine:h-9 md:pointer-fine:text-[0.6875rem]"
+              onClick={() => setArchiveOpen((open) => !open)}
+            >
+              <Archive className="size-3.5" />
+              Archive
+              {archived.length > 0 && (
+                <span className="tabular-nums">({archived.length})</span>
+              )}
+              <span className="h-px flex-1 bg-border" />
+              <ChevronDown
+                className={
+                  archiveOpen
+                    ? "size-3 rotate-180 motion-safe:transition-transform"
+                    : "size-3 motion-safe:transition-transform"
+                }
+              />
+            </Button>
+          </h3>
+          {archiveOpen && (
+            <div className="min-h-0 overflow-y-auto overscroll-contain [overflow-anchor:none]">
+              {archiveItems.length ? (
+                renderRows(archiveItems, true)
+              ) : (
+                <p
+                  role="status"
+                  className="px-2.5 py-2 text-xs text-muted-foreground"
+                >
+                  {query
+                    ? "No archived chats match your search."
+                    : "No archived chats."}
+                </p>
+              )}
+            </div>
+          )}
+        </section>
       </div>
       <Limits sources={sources} />
       {dialog && (

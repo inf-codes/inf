@@ -2,6 +2,7 @@ import { defineView, type Selection, useCore } from "@inf.codes/ui-runtime";
 import { useDeviceNames } from "../../packages/ui-runtime/src/device-names";
 import { AddProject } from "./add-project";
 import { ChatList } from "./list";
+import { Subchats } from "./subchats";
 
 function OpenRepository(context: Selection) {
   const { state, plugin, selected, error } = useCore();
@@ -40,5 +41,6 @@ function OpenRepository(context: Selection) {
 
 export default defineView((ui) => {
   ui.slots.add("workbench.sidebar/v1", ChatList);
+  ui.slots.add("workbench.header.actions/v1", Subchats);
   ui.slots.add("workbench.blank/v1", OpenRepository);
 });

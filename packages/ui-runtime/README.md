@@ -32,7 +32,7 @@ When retiring an entire optional view, remove it from `views` and add its ID to 
 
 ## Shared preferences
 
-The selected computer stores preferences in its Core profile. The required `inf.preferences` plugin shares the active theme, syntax colors, chat deletion confirmation, chat grouping, shortcut order and visibility, chat list and right panel widths, voice input mode, speech model and language, and the automatic download switch on supported platforms. Each screen fits both panels to its available space. Microphone access and app installation remain local actions.
+The selected computer stores preferences in its Core profile. The required `inf.preferences` plugin shares the active theme, syntax colors, chat deletion confirmation, chat grouping and sort order, shortcut order and visibility, chat list and right panel widths, voice input mode, speech model and language, and the automatic download switch on supported platforms. Each screen fits both panels to its available space. Microphone access and app installation remain local actions.
 
 Workbench imports existing choices on the first connection only for settings the computer hasn't set. Each computer has its own cache and queue of offline edits. A save sends just the changed fields with the last read revision. On a conflict, Workbench reads again and reapplies pending edits. Independent edits merge. For the same field, the last accepted write wins. A host without `inf.preferences` uses local settings.
 

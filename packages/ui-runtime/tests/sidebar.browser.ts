@@ -115,6 +115,7 @@ test("sidebar groups chats across nodes, preserves history, manages filtered row
     await actions.getByText("Migrate to SQLite", { exact: true }).waitFor();
     await actions.getByText(/· desk$/).waitFor();
     expect(await actions.getByRole("menuitem").allTextContents()).toEqual([
+      "New subchat",
       "Rename",
       "Pin",
       "Archive",
@@ -126,16 +127,26 @@ test("sidebar groups chats across nodes, preserves history, manages filtered row
     await button("Migrate to SQLite").click({ button: "right" });
     await menu("Archive").click();
     await button("Migrate to SQLite").waitFor({ state: "hidden" });
-    await button("Archive").click();
-    await button("Actions for Migrate to SQLite").click();
+    const archive = button("Archive");
+    const archivedChat = page
+      .getByRole("region", { name: "Archived chats" })
+      .getByRole("button", { name: "Migrate to SQLite", exact: true });
+    await archive.click();
+    expect(await archive.getAttribute("aria-expanded")).toBe("true");
+    expect(
+      await button("Search across projects").getAttribute("aria-current"),
+    ).toBe("page");
+    await archivedChat.click({ button: "right" });
     await menu("Restore").click();
-    await button("Archive").click();
+    await archivedChat.waitFor({ state: "detached" });
+    await archive.click();
+    expect(await archive.getAttribute("aria-expanded")).toBe("false");
     await page.getByRole("heading", { name: "Pinned" }).waitFor();
-    await button("Actions for Migrate to SQLite").click();
+    await button("Migrate to SQLite").click({ button: "right" });
     await menu("Rename").click();
     await page.getByLabel("Chat title").fill("Migration plan");
     await button("Save").click();
-    await button("Actions for Migration plan").click();
+    await button("Migration plan").click({ button: "right" });
     await menu("Unpin").click();
     await page
       .getByRole("heading", { name: "Pinned" })
@@ -147,18 +158,18 @@ test("sidebar groups chats across nodes, preserves history, manages filtered row
     await button("General").click();
     expect(await confirmation.isChecked()).toBe(true);
     await button("Close settings").click();
-    await button("Actions for Migration plan").click();
+    await button("Migration plan").click({ button: "right" });
     await menu("Delete…").click();
     await page.getByRole("checkbox", { name: "Don't ask again" }).click();
     await button("Cancel").click();
-    await button("Actions for Migration plan").click();
+    await button("Migration plan").click({ button: "right" });
     await menu("Delete…").click();
     const skip = page.getByRole("checkbox", { name: "Don't ask again" });
     expect(await skip.isChecked()).toBe(false);
     await skip.click();
     await button("Delete permanently").click();
     await button("Migration plan").waitFor({ state: "hidden" });
-    await button("Actions for Keyboard shortcuts").click();
+    await button("Keyboard shortcuts").click({ button: "right" });
     await menu("Delete permanently").waitFor();
     await page.keyboard.press("Escape");
     expect((await a.call("state.snapshot")).chats).toHaveLength(4);
@@ -205,7 +216,7 @@ test("sidebar groups chats across nodes, preserves history, manages filtered row
     await button("Chats").click();
     await button("Migrate to SQLite").waitFor({ state: "hidden" });
     await button("Mobile navigation").waitFor();
-    await button("Actions for Mobile navigation").click();
+    await button("Mobile navigation").press("ContextMenu");
     await menu("Rename").waitFor();
     await page.keyboard.press("Escape");
     await menu("Rename").waitFor({ state: "hidden" });
@@ -516,7 +527,12 @@ test("chat sidebar mirrors provider marks, child branch controls and shares prel
     await page.locator('html[data-theme="oled"]').waitFor();
     const branch = side.getByRole("list", { name: "Subagents" });
     await branch.waitFor();
-    expect(await side.locator('[data-slot="provider-icon"]').count()).toBe(1);
+    expect(
+      await side
+        .locator('[data-chat-result] [data-slot="provider-icon"]')
+        .count(),
+    ).toBe(1);
+    expect(await branch.locator('[data-slot="provider-icon"]').count()).toBe(5);
     expect(await branch.getByRole("button").count()).toBe(5);
     expect(await branch.getByRole("button").first().innerText()).toContain(
       "Reviewer 0",

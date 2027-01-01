@@ -129,6 +129,12 @@ Each invocation starts a fresh QuickJS subprocess with a 32 MiB JS heap, a 512 K
 
 An active provider can opt into `process.spawn({binary, operation, captureImages: true})` for JSON stdio operations. The host can receive up to 32 MiB per line and 128 MiB total in this mode. It replaces large (at least 512 KiB) base64 PNG, JPEG and WebP strings with `{imageRef, mime}` before passing each frame to JavaScript. The remaining message must still fit the IPC limit. Submit a reference with `turn.image({name, mime, data: {imageRef}})` before stopping the process. References are single-use, private to that process and evicted oldest first above 32 MiB. Core validates the bytes and limits outputs to 16 images and 24 MiB of base64 combined per turn.
 
+## Child chats
+
+Use `ctx.chats.create({ workspaceId, parentChatId, title, operationId })` with both `chats.read` and `chats.write` to create an empty chat under an active chat in the same workspace. Omit `parentChatId` for a root chat. The parent link is immutable. Archiving or deleting the parent leaves its children and their histories intact.
+
+Reuse the same `operationId` and original inputs when retrying a request. Changing the parent, workspace or original title for that operation produces `operation_conflict`. Older Core versions reject child creation. Do not retry as a root chat.
+
 ## Git comparisons
 
 Use `ctx.git.origin({workspaceId})` to read the first configured fetch URL of the workspace's `origin` remote as a pair such as `{host: "github.com", path: "owner/repo"}`. Core accepts HTTPS, SSH and scp-style remotes, strips credentials, the port and the trailing `.git`, and returns `null` for missing, local or unsupported remotes. Linked worktrees share the same origin. This lookup never contacts the remote. Treat the result as a hint and verify access separately.

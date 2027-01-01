@@ -164,6 +164,19 @@ Your [chat list](https://docs.inf.codes/en/chats) shows conversations from all c
 Each computer keeps its own files and chat history. The agent runs on the computer you choose
 and sends the context it needs to your provider.
 
+The **Active** list shows the Git branch and, for linked worktrees, the
+checkout folder. Hover over the folder or open the chat menu for its full path.
+**Needs you** marks a question or approval request. A question mark on a
+collapsed chat's counter means a child needs attention. Use **Sort chats →
+Needs you first** to bring those conversations to the top. The project menu
+also offers grouping by project or date.
+
+Choose **New subchat** in a chat's row menu or open **Subchats** beside the
+title. A subchat starts with an empty history and a separate draft in the same
+workspace. It uses the parent's saved provider and model. Creating it sends
+no message. Use the up arrow to return, or choose **Parent** in **Subchats**
+on a narrow screen. Archiving or deleting a parent leaves its subchats available.
+
 The Codex permission menu remembers your choice on this client for all chats
 on the selected computer, including new chats and subchats. **Full access**
 requires confirmation and stays enabled after a restart. Choose **Read only**

@@ -1,19 +1,23 @@
 {
   "id": "inf.chat-list",
-  "version": "1.3.1",
+  "version": "1.5.1",
   "name": "Chat list",
   "description": "Browse project chats in the sidebar.",
   "author": "inf.codes",
   "category": "Chats",
   "icon": "ph:chats",
-  "usage": "Open Chats, filter by computer or project, then pick a conversation. Use the row menu to pin, archive or rename it.",
+  "usage": "Open Chats to see each conversation’s branch and worktree. Choose Needs you first in the Active sort menu to bring unanswered requests to the top. Right-click a chat, long-press it or press Shift+F10 to create a subchat, pin, archive or rename it. Use Subchats beside the chat title to move between related chats.",
   "screenshots": {
     "en": ["chat-desktop-en.webp", "chat-phone-en.webp"],
     "ru": ["chat-desktop-ru.webp", "chat-phone-ru.webp"]
   },
   "requires": {
     "uiApi": "^1.0.0",
-    "slots": ["workbench.sidebar/v1", "workbench.blank/v1"]
+    "slots": [
+      "workbench.sidebar/v1",
+      "workbench.blank/v1",
+      "workbench.header.actions/v1"
+    ]
   },
   "entries": { "view": "ui.tsx", "style": "style.css" },
   "permissions": [
@@ -28,6 +32,7 @@
     "network.call",
     "network.sync",
     "rpc:inf.conversation/rename",
+    "rpc:inf.conversation/subchat",
     "rpc:inf.conversation/update",
     "rpc:inf.projects/create",
     "dialog.open-directory",

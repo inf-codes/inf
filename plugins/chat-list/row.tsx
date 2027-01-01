@@ -17,8 +17,8 @@ import {
   Archive,
   ArchiveRestore,
   Bot,
-  Ellipsis,
   Folder,
+  MessageCirclePlus,
   Monitor,
   PencilLine,
   Pin,
@@ -35,7 +35,14 @@ import {
 } from "@inf.codes/ui/components/tooltip";
 import { Icon, Slot } from "@inf.codes/ui-runtime";
 import { useEffect, useId, useRef, useState } from "react";
-import type { useWorktreeBranches } from "./branches";
+import {
+  AgentIcon,
+  age,
+  ProjectLabel,
+  Status,
+  statusLabel,
+} from "./appearance";
+import type { useWorkspaceBranches } from "./branches";
 import { date, type Row } from "./directory";
 import en from "./locales/worktrees.en.json";
 import ru from "./locales/worktrees.ru.json";
@@ -51,6 +58,10 @@ function confirmDeletion() {
 const itemClass =
   "min-h-10 gap-2 px-2 text-(length:--text-ui) md:pointer-fine:min-h-8";
 const menuClass = "w-fit min-w-44 max-w-[calc(100vw-2rem)]";
+const timestamp = new Intl.DateTimeFormat(undefined, {
+  dateStyle: "medium",
+  timeStyle: "short",
+});
 
 function LastAgent({
   label,
@@ -88,33 +99,40 @@ export type Change = (row: Row, update: Update, skip?: boolean) => void;
 
 export function ChatRow({
   row,
+  now,
   watchBranch,
   showComputer,
   showLocation,
+  compact,
+  withBadges,
   current,
   dialogOpen,
   busy,
   open,
+  subchat,
   edit,
   change,
   local,
 }: {
   row: Row;
-  watchBranch: ReturnType<typeof useWorktreeBranches>;
+  now: number;
+  watchBranch: ReturnType<typeof useWorkspaceBranches>;
   showComputer: boolean;
   showLocation: boolean;
+  compact: boolean;
+  withBadges: boolean;
   current: boolean;
   dialogOpen: boolean;
   busy: boolean;
   local: boolean;
   open(): void;
+  subchat(): void;
   edit(action: Action): void;
   change: Change;
 }) {
   const { chat, project, source, turn } = row;
   const area = useRef<HTMLDivElement>(null);
-  const more = useRef<HTMLButtonElement>(null);
-  const focusTarget = useRef<HTMLElement | null>(null);
+  const chatButton = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState(false);
   const agentId = useId();
   const ask = !menu || confirmDeletion();
@@ -123,15 +141,10 @@ export function ChatRow({
   const label = ["Actions for", chat.title].join(" ");
   const disabled = busy || source.offline;
   const time = date(chat);
-  const updated = time
-    ? new Date(time).toLocaleString(undefined, {
-        dateStyle: "medium",
-        timeStyle: "short",
-      })
-    : "";
+  const updated = time ? timestamp.format(time) : "";
   const location = [project?.name ?? "No project", source.name].join(" · ");
   const tree = project?.worktree;
-  const key = tree && !source.offline ? project.key : undefined;
+  const key = project?.branchKey;
   const [branch, setBranch] = useState<string | null>(null);
   useEffect(() => {
     setBranch(null);
@@ -147,25 +160,52 @@ export function ChatRow({
     typeof navigator !== "undefined" && navigator.language?.startsWith("ru")
       ? ru
       : en;
-  const details = tree
-    ? [
-        `${labels.worktree} · ${project.workspace.path}`,
-        branch && `${labels.branch} · ${branch}`,
-      ]
-        .filter(Boolean)
-        .join("\n")
-    : undefined;
+  const details = [
+    tree && `${labels.worktree} · ${project.workspace.path}`,
+    branch && `${labels.branch} · ${branch}`,
+  ]
+    .filter(Boolean)
+    .join("\n");
   const lastAgent = turn
     ? [
         "Last agent",
         source.index.providers.get(turn.providerId)?.name ?? turn.providerId,
       ].join(" — ")
     : undefined;
-  const active =
-    turn?.status === "running" || turn?.status === "waiting_for_input";
+  const status = source.offline ? "offline" : turn?.status;
+  const title = (
+    <bdi
+      className={`col-span-full min-w-0 truncate text-foreground/90 leading-5 ${compact ? "flex-1 text-sm md:pointer-fine:text-[0.8125rem]" : "text-[0.9375rem] md:pointer-fine:text-sm"}`}
+      dir="auto"
+      title={chat.title}
+    >
+      {chat.title}
+    </bdi>
+  );
 
-  function openAtRow(trigger: HTMLElement | null) {
-    if (!trigger) return;
+  const worktree = tree && (
+    <Tooltip>
+      <TooltipTrigger
+        render={<span data-chat-worktree="" />}
+        className="inline-flex min-w-0 items-center gap-1 font-normal"
+      >
+        <Folder className="size-3.5" />
+        <bdi dir="ltr" className="truncate font-mono">
+          {tree.name}
+        </bdi>
+      </TooltipTrigger>
+      <TooltipContent
+        role="tooltip"
+        className="max-w-[min(22rem,90vw)] whitespace-pre-line [overflow-wrap:anywhere]"
+      >
+        <bdi dir="ltr">{details}</bdi>
+      </TooltipContent>
+    </Tooltip>
+  );
+
+  function openAtRow() {
+    const trigger = area.current;
+    if (!trigger || disabled) return;
     const rect = trigger.getBoundingClientRect();
     // Base UI anchors a context menu to the event coordinates. Use the
     // focused row for keyboard and assistive technology activation.
@@ -183,19 +223,13 @@ export function ChatRow({
     <ContextMenu
       open={menu}
       onOpenChange={(open) => {
-        if (open) {
-          if (source.offline || busy) return;
-          focusTarget.current =
-            document.activeElement === more.current
-              ? more.current
-              : (area.current?.querySelector("button") ?? null);
-        }
+        if (open && disabled) return;
         setMenu(open);
       }}
     >
       <ContextMenuTrigger
         ref={area}
-        className="relative min-w-0"
+        className="relative col-span-full row-start-1 grid min-w-0 grid-cols-subgrid"
         aria-busy={busy || undefined}
         onKeyDown={(event) => {
           // Until the popup takes focus, Escape still lands on the row in
@@ -217,9 +251,7 @@ export function ChatRow({
             return;
           event.preventDefault();
           event.stopPropagation();
-          openAtRow(
-            event.target === more.current ? more.current : area.current,
-          );
+          openAtRow();
         }}
         onTouchEndCapture={(event) => {
           // After a long press, WebViews can synthesize a click at the
@@ -234,10 +266,19 @@ export function ChatRow({
         }}
       >
         <Button
+          ref={chatButton}
           variant="ghost"
-          className="relative isolate h-auto min-h-11 min-w-0 w-full flex-col items-stretch gap-0.5 border-0 px-2 py-2 text-start font-medium whitespace-normal hover:bg-accent/65 md:pointer-fine:min-h-9 md:pointer-fine:py-[7px]"
+          className={`relative isolate col-span-full grid h-auto min-h-11 min-w-0 w-full grid-cols-subgrid items-center gap-x-0 gap-y-0.5 rounded-md border-0 text-start text-xs font-medium text-muted-foreground hover:bg-foreground/[0.045] hover:text-muted-foreground md:pointer-fine:text-[0.6875rem] ${compact ? "px-1.5 py-1 md:pointer-fine:min-h-7" : "px-2.5 py-2"}`}
+          data-chat-child={compact ? (status ?? "idle") : undefined}
+          title={compact && details ? details : undefined}
           aria-keyshortcuts="Shift+F10 ContextMenu"
-          aria-description={[location, details, updated]
+          aria-description={[
+            location,
+            details,
+            statusLabel(status),
+            lastAgent,
+            updated,
+          ]
             .filter(Boolean)
             .join(" · ")}
           aria-current={current ? "page" : undefined}
@@ -246,105 +287,98 @@ export function ChatRow({
           disabled={source.offline}
           onClick={open}
         >
-          {current && <Selection group="current-chat" />}
-          <span className="flex min-w-0 items-center gap-1.5 pe-9 text-[0.9375rem] leading-5 md:pointer-fine:pe-7 md:pointer-fine:text-sm md:pointer-fine:leading-[18px]">
-            {turn && (active || turn.status === "failed") && (
-              <span
-                title={turn.providerId}
-                className={`size-1.5 shrink-0 rounded-full ${active ? "bg-brand" : turn.status === "failed" ? "bg-danger" : "bg-muted-foreground/40"}`}
-              />
-            )}
-            <span className="truncate" dir="auto" title={chat.title}>
-              {chat.title}
-            </span>
-            {turn && lastAgent && (
-              <LastAgent label={lastAgent} providerId={turn.providerId} />
-            )}
-          </span>
-          <span className="flex min-w-0 items-center gap-1.5 text-[0.8125rem] leading-4 font-normal text-muted-foreground md:pointer-fine:text-xs">
-            {showLocation && (!tree || tree.project) && (
+          {current && (
+            <Selection group="current-chat" className="chat-highlight" />
+          )}
+          <span className="col-span-full flex min-w-0 items-center justify-between gap-2 leading-5">
+            {compact ? (
               <>
-                <Folder className="size-3.5" aria-hidden="true" />
-                <span className="truncate">
-                  {tree?.project ?? project?.name ?? "No project"}
-                </span>
+                <AgentIcon provider={turn?.providerId} />
+                {title}
               </>
-            )}
-            {tree && (
-              <Tooltip>
-                <TooltipTrigger
-                  render={<span data-chat-worktree="" />}
-                  className="inline-flex min-w-0 max-w-[45%] shrink-0 items-center gap-1 text-foreground/80"
-                >
-                  <Icon glyph={branchIcon} size={14} />
-                  <bdi dir="ltr" className="truncate">
-                    {tree.name}
-                  </bdi>
-                </TooltipTrigger>
-                <TooltipContent
-                  role="tooltip"
-                  className="max-w-[min(22rem,90vw)] whitespace-pre-line [overflow-wrap:anywhere]"
-                >
-                  <bdi dir="ltr">{details}</bdi>
-                </TooltipContent>
-              </Tooltip>
-            )}
-            {((showLocation && showComputer) || source.offline) && (
-              <>
-                <Monitor className="size-3.5" />
-                <span className="truncate">{source.name}</span>
-              </>
-            )}
-            {source.offline ? (
-              <span className="shrink-0">Offline</span>
+            ) : showLocation ? (
+              <span className="flex min-w-0 items-center gap-1.5">
+                <ProjectLabel
+                  project={project}
+                  name={tree?.project ?? project?.name ?? "No project"}
+                />
+                {worktree}
+              </span>
             ) : (
-              !showLocation &&
-              !!time && (
-                <time
-                  className="truncate tabular-nums"
-                  dateTime={new Date(time).toISOString()}
-                  title={updated}
-                >
-                  {tree
-                    ? new Date(time).toLocaleString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })
-                    : updated}
-                </time>
-              )
+              title
             )}
+            {status && status !== "completed" ? (
+              <Status status={status} />
+            ) : time ? (
+              <time
+                className="shrink-0 font-medium tabular-nums"
+                dateTime={new Date(time).toISOString()}
+                title={updated}
+              >
+                {age(time, now)}
+              </time>
+            ) : null}
           </span>
+          {!compact && showLocation && title}
+          {(!compact || withBadges) && (
+            <>
+              <span className="col-start-1 flex min-h-4 min-w-0 items-center gap-1.5 leading-4">
+                {!showLocation && worktree}
+                {branch && (
+                  <span
+                    data-chat-branch=""
+                    className="inline-flex min-w-0 items-center gap-1"
+                    title={details}
+                  >
+                    <Icon glyph={branchIcon} size={13} />
+                    <bdi dir="ltr" className="truncate font-mono">
+                      {branch}
+                    </bdi>
+                  </span>
+                )}
+                {!compact &&
+                  ((showLocation && showComputer) ||
+                    source.offline ||
+                    (!tree && !branch)) && (
+                    <bdi className="min-w-0 truncate" title={source.name}>
+                      {source.name}
+                    </bdi>
+                  )}
+              </span>
+              {!compact && (
+                <span className="col-start-4 flex items-center gap-1.5 ps-1.5 text-muted-foreground/80">
+                  <span title={source.name}>
+                    <Monitor className="size-3.5" />
+                  </span>
+                  {turn && lastAgent && (
+                    <LastAgent label={lastAgent} providerId={turn.providerId} />
+                  )}
+                </span>
+              )}
+            </>
+          )}
         </Button>
-        {local && <Slot name="chat-list.row.actions/v1" context={{ chat }} />}
-
-        <Button
-          ref={more}
+        <button
           type="button"
-          variant="ghost"
-          size="icon"
-          className="absolute end-0.5 top-0.5 h-9 w-10 rounded-md text-muted-foreground hover:bg-foreground/10 md:pointer-fine:h-7 md:pointer-fine:w-8"
+          className="sr-only"
+          tabIndex={-1}
           aria-label={label}
           aria-haspopup="menu"
           aria-expanded={menu}
-          disabled={source.offline}
-          aria-disabled={busy || undefined}
-          onClick={(event) => {
-            if (busy) return;
-            event.currentTarget.focus({ preventScroll: true });
-            openAtRow(event.currentTarget);
-          }}
-        >
-          <Ellipsis aria-hidden="true" />
-        </Button>
+          disabled={disabled}
+          onClick={openAtRow}
+        />
       </ContextMenuTrigger>
+      {local && (
+        <div className="col-span-full flex min-w-0 flex-wrap empty:hidden">
+          <Slot name="chat-list.row.actions/v1" context={{ chat }} />
+        </div>
+      )}
       <ContextMenuContent
         aria-label={label}
         aria-describedby={agentId}
         className={menuClass}
-        finalFocus={dialogOpen ? false : focusTarget}
+        finalFocus={dialogOpen ? false : chatButton}
       >
         <div
           id={agentId}
@@ -366,6 +400,16 @@ export function ChatRow({
           )}
         </div>
         <ContextMenuSeparator />
+        {!archived && (
+          <ContextMenuItem
+            disabled={disabled}
+            className={itemClass}
+            onClick={subchat}
+          >
+            <MessageCirclePlus aria-hidden="true" />
+            New subchat
+          </ContextMenuItem>
+        )}
         <ContextMenuItem
           disabled={disabled}
           className={itemClass}

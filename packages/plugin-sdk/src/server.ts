@@ -71,6 +71,7 @@ export type Workspace = {
 export type Chat = {
   id: string;
   workspaceId: string;
+  parentChatId?: string;
   title: string;
   revision: number;
   pinned: boolean;
@@ -436,9 +437,17 @@ function createContext(handle: (method: string, handler: Handler) => void) {
     chats: {
       create: (input: {
         workspaceId: string;
+        parentChatId?: string;
         title?: string;
         operationId?: string;
-      }) => call<Chat>("chats.create", input),
+      }) =>
+        // A Core without child chat support must reject the call, never create a root.
+        call<Chat>(
+          input.parentChatId === undefined
+            ? "chats.create"
+            : "chats.createChild",
+          input,
+        ),
       get: (input: { chatId: string }) => call<Chat>("chats.get", input),
       list: (input: { workspaceId?: string } = {}) =>
         call<Chat[]>("chats.list", input),

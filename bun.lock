@@ -246,7 +246,7 @@
     },
     "plugins/conversation": {
       "name": "@inf.codes/plugin-conversation",
-      "version": "0.2.1",
+      "version": "0.3.0",
       "dependencies": {
         "@inf.codes/plugin-sdk": "workspace:*",
       },
@@ -470,7 +470,7 @@
     },
     "plugins/preferences": {
       "name": "@inf.codes/plugin-preferences",
-      "version": "1.0.1",
+      "version": "1.1.0",
       "dependencies": {
         "@inf.codes/plugin-sdk": "workspace:*",
       },

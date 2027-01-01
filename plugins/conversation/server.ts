@@ -189,6 +189,43 @@ export default definePlugin((ctx) => {
       deleted: input.deleted as boolean | undefined,
     }),
   );
+  async function seedProvider(
+    chatId: string,
+    value: string | { providerId: string; model: string },
+  ) {
+    try {
+      await ctx.values.set({
+        ...preference(chatId),
+        value,
+        expectedRevision: 0,
+      });
+    } catch (e) {
+      // A repeated creation must keep any subsequent manual selection.
+      if (!(e instanceof PluginError) || e.code !== "revision_conflict")
+        throw e;
+    }
+  }
+  ctx.rpc.handle("subchat", async (input) => {
+    const chatId = text(input, "chatId");
+    const operationId = text(input, "operationId");
+    const workspaceId = text(input, "workspaceId");
+    const saved = selection((await ctx.values.get(preference(chatId)))?.value);
+    const child = await ctx.chats.create({
+      workspaceId,
+      parentChatId: chatId,
+      title: "New chat",
+      operationId,
+    });
+    if (saved) {
+      await seedProvider(
+        child.id,
+        saved.model === undefined
+          ? saved.providerId
+          : { providerId: saved.providerId, model: saved.model },
+      );
+    }
+    return child;
+  });
   ctx.rpc.handle("fork", async (input) => {
     const chatId = text(input, "chatId");
     const source = await ctx.chats.get({ chatId });
@@ -200,12 +237,7 @@ export default definePlugin((ctx) => {
       title: "Fork · " + source.title,
     });
     const { providerId } = await ctx.turns.get({ turnId });
-    await ctx.values
-      .set({ ...preference(branch.id), value: providerId, expectedRevision: 0 })
-      .catch((e) => {
-        if (!(e instanceof PluginError) || e.code !== "revision_conflict")
-          throw e;
-      });
+    await seedProvider(branch.id, providerId);
     return branch;
   });
   ctx.rpc.handle("forward", (input) =>

@@ -7,6 +7,7 @@ import {
 } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
 import { useDeviceNames } from "../../packages/ui-runtime/src/device-names";
+import { chatTree, needsYou, type TreeItem, thread } from "./chat-tree";
 
 type Peer = string | null;
 type Directory = ReturnType<typeof summarize>;
@@ -22,6 +23,7 @@ export type ProjectOption = {
   name: string;
   worktree?: { name: string; project?: string };
   key: string;
+  branchKey?: string;
 };
 export type Row = {
   source: Source;
@@ -32,6 +34,9 @@ export type Row = {
 
 function summarize(state: Snapshot) {
   const { identity, chats, workspaces, projects, cursor } = state;
+  const files = state.plugins.find(
+    (item) => item.id === "inf.files" && item.enabled !== false,
+  );
   // Do not retain messages, attachments or activity payloads from other nodes.
   const last = new Map(
     state.turns.map(({ id, chatId, status, providerId, subagents }) => [
@@ -56,6 +61,11 @@ function summarize(state: Snapshot) {
     projects,
     cursor,
     last,
+    files: files && {
+      id: files.id,
+      version: files.version,
+      bindingRevision: files.bindingRevision,
+    },
     providers: new Map(
       state.plugins.flatMap(
         ({ id, version, bindingRevision, provider, enabled, configured }) => {
@@ -82,7 +92,7 @@ function summarize(state: Snapshot) {
 
 export function useDirectory() {
   const names = useDeviceNames();
-  const { state, selected, local, plugin } = useCore();
+  const { state, selected, local, plugin, metadata, error } = useCore();
   const [others, setOthers] = useState<Source[]>([]);
   const [revision, refresh] = useState(0);
   const networkId = state?.identity.networkId;
@@ -188,6 +198,7 @@ export function useDirectory() {
     ? [
         {
           peer: selected,
+          offline: !!error,
           name:
             selected ??
             (/^[a-f0-9-]{36}$/i.test(state.identity.deviceId)
@@ -209,7 +220,7 @@ export function useDirectory() {
   const projects: ProjectOption[] = [];
   const rows: Row[] = [];
   for (const source of sources) {
-    const { workspaces, projects: repos, chats, last } = source.index;
+    const { workspaces, projects: repos, chats, last, files } = source.index;
     const byId = new Map<string, ProjectOption>();
     for (const workspace of workspaces) {
       const repo = repos.find((item) => item.id === workspace.projectId);
@@ -229,6 +240,15 @@ export function useDirectory() {
         name,
         worktree: linked ? { name: dir, project: repo?.name } : undefined,
         key: `${source.index.identity.nodeId}:${workspace.id}`,
+        // Share the selected checkout's preload with Files (files-view/metadata.ts).
+        branchKey:
+          files && !source.offline
+            ? metadata.key(
+                source.index.identity,
+                files,
+                JSON.stringify(["branch", workspace.id, ""]),
+              )
+            : undefined,
       };
       projects.push(item);
       byId.set(workspace.id, item);
@@ -263,8 +283,18 @@ export function period(chat: Chat) {
   return "Earlier";
 }
 
-export function groupChats(rows: Row[], byProject: boolean) {
-  const groups = new Map<string, { key: string; label: string; rows: Row[] }>();
+export type Grouping = "project" | "recent" | "active";
+
+export function groupChats(
+  rows: Row[],
+  grouping: Grouping,
+  waitingFirst = false,
+) {
+  const byProject = grouping === "project";
+  const groups = new Map<
+    string,
+    { key: string; label: string; rows: TreeItem[] }
+  >();
   const ordered = [...rows]
     .reverse()
     .sort(
@@ -272,16 +302,30 @@ export function groupChats(rows: Row[], byProject: boolean) {
         Number(!!b.chat.pinned) - Number(!!a.chat.pinned) ||
         date(b.chat) - date(a.chat),
     );
-  for (const row of ordered) {
+  const roots = chatTree(ordered);
+  if (waitingFirst) {
+    // Keep parent and child order stable within each priority.
+    roots.sort(
+      (a, b) =>
+        Number(!!b.row.chat.pinned) - Number(!!a.row.chat.pinned) ||
+        Number(needsYou(b)) - Number(needsYou(a)),
+    );
+  }
+  for (const root of roots) {
+    const { row } = root;
     const pinned = row.chat.pinned;
     const label = pinned
       ? "Pinned"
       : byProject
         ? (row.project?.name ?? "No project")
-        : period(row.chat);
+        : grouping === "recent"
+          ? period(root.latest.chat)
+          : row.chat.archived
+            ? "Archived"
+            : "Active";
     const key = byProject && !pinned ? (row.project?.key ?? "none") : label;
-    const group = groups.get(key) ?? { key, label, rows: [] };
-    group.rows.push(row);
+    const group = groups.get(key) ?? { key, label, rows: [] as TreeItem[] };
+    for (const item of thread(root)) group.rows.push(item);
     groups.set(key, group);
   }
   return [...groups.values()];

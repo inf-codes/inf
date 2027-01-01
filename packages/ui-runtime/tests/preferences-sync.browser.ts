@@ -57,15 +57,26 @@ async function chatSidebar(page: Page, phone: Page) {
   await expect.poll(() => width(page), { timeout: 8000 }).toBe(initial);
 
   for (const view of [page, phone]) {
+    await button(view, "Sort chats").click();
+    await selected(view, "Recent activity");
+  }
+  await button(phone, "Needs you first").tap();
+  await selected(page, "Needs you first");
+  await page.keyboard.press("Escape");
+
+  for (const view of [page, phone]) {
     await button(view, "All projects, Chat filters").click();
-    await button(view, "Group by date").waitFor();
+    await selected(view, "All active chats");
   }
   await button(phone, "Group by date").tap();
-  await button(page, "Group by project").waitFor();
+  await selected(page, "Group by date");
   await button(phone, "All projects, Chat filters").tap();
-  await button(phone, "Group by project").waitFor();
+  await selected(phone, "Group by date");
   await button(page, "Group by project").click();
-  await button(phone, "Group by date").waitFor();
+  await selected(phone, "Group by project");
+  await button(phone, "All active chats").tap();
+  await button(page, "Sort chats").click();
+  await selected(page, "Needs you first");
 }
 
 test("open desktop and Duo settings share chat preferences, appearance and sidebar shortcuts over the relay", async () => {

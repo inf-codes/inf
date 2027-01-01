@@ -1,6 +1,6 @@
 {
   "id": "inf.conversation",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "name": "Conversations",
   "description": "Select a provider and manage chat turns.",
   "author": "inf.codes",
@@ -39,6 +39,7 @@
     "dequeue",
     "attachments",
     "update",
+    "subchat",
     "fork",
     "forward",
     "steer",
@@ -334,6 +335,16 @@
         }
       },
       "required": ["chatId", "messageId", "operationId"]
+    },
+    "subchat": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": { "type": "string" },
+        "workspaceId": { "type": "string" },
+        "operationId": { "type": "string" }
+      },
+      "required": ["chatId", "workspaceId", "operationId"]
     },
     "fork": {
       "type": "object",

@@ -95,6 +95,27 @@ test("SDK propagates host error codes", async () => {
   await expect(conversation("list", {})).rejects.toMatchObject(error);
 });
 
+test("an older host cannot silently turn a subchat into a root", async () => {
+  const methods: string[] = [];
+  bridge.__infCall = (method) => {
+    methods.push(method);
+    if (method === "values.get")
+      return JSON.stringify({ ok: true, value: null });
+    return JSON.stringify({
+      ok: false,
+      error: { code: "method_not_found", message: "Unsupported host method" },
+    });
+  };
+  await expect(
+    conversation("subchat", {
+      chatId: "parent",
+      workspaceId: "workspace",
+      operationId: "child",
+    }),
+  ).rejects.toMatchObject({ code: "method_not_found" });
+  expect(methods).toEqual(["values.get", "chats.createChild"]);
+});
+
 test("the JavaScript adapter handles run and respond without external services", async () => {
   const input = {
     chatId: "c",

@@ -8,39 +8,38 @@ type Row = {
   update: (branch: string | null) => void;
 };
 
-// One observer for the sidebar. Pinned and ordinary rows share the same
-// read, even when they become visible at different times during scrolling.
-export function useWorktreeBranches() {
-  const { local } = useCore();
+// One observer for the sidebar. The session cache coalesces reads for
+// visible rows of the same workspace and the Files panel.
+export function useWorkspaceBranches() {
+  const { local, metadata } = useCore();
   const list = useMemo(() => {
     const rows = new Map<Element, Row>();
     const visible = new Set<Row>();
-    const requests = new Map<string, Promise<string | null>>();
-
-    async function read({ peer, workspaceId }: Row) {
+    async function load(row: Row, refresh = false) {
+      const { key, peer, workspaceId } = row;
       const call = {
         plugin: "inf.files",
         method: "branch",
         params: { workspaceId },
       };
       try {
-        const { branch } = await local<{ branch: string | null }>(
-          peer === null ? "plugin.call" : "network.call",
-          peer === null ? call : { peer, method: "plugin.call", params: call },
+        const { branch } = await metadata.load(
+          key,
+          () =>
+            local<{ branch: string | null }>(
+              peer === null ? "plugin.call" : "network.call",
+              peer === null
+                ? call
+                : { peer, method: "plugin.call", params: call },
+            ),
+          refresh,
         );
-        return typeof branch === "string" ? branch : null;
+        if (visible.has(row))
+          row.update(typeof branch === "string" ? branch : null);
       } catch {
-        // The path is still useful if the host is offline or lacks inf.files.
-        return null;
+        // The worktree path or device name stays useful if Git is unavailable.
+        if (visible.has(row)) row.update(null);
       }
-    }
-
-    async function load(row: Row) {
-      const request = requests.get(row.key) ?? read(row);
-      requests.set(row.key, request);
-      const name = await request;
-      if (visible.has(row) && request === requests.get(row.key))
-        row.update(name);
     }
 
     let observer: IntersectionObserver | undefined;
@@ -58,8 +57,7 @@ export function useWorktreeBranches() {
 
     return {
       refresh() {
-        requests.clear();
-        for (const row of visible) void load(row);
+        for (const row of visible) void load(row, true);
       },
       watch(element: Element, row: Row) {
         if (typeof IntersectionObserver === "undefined") return;
@@ -70,11 +68,10 @@ export function useWorktreeBranches() {
           observer?.unobserve(element);
           rows.delete(element);
           visible.delete(row);
-          if (!rows.size) requests.clear();
         };
       },
     };
-  }, [local]);
+  }, [local, metadata]);
 
   useEffect(() => {
     window.addEventListener("focus", list.refresh);

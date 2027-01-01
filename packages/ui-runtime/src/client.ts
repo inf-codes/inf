@@ -15,6 +15,7 @@ export interface Workspace {
 export interface Chat {
   id: string;
   workspaceId: string;
+  parentChatId?: string;
   title: string;
   revision: number;
   pinned?: boolean;

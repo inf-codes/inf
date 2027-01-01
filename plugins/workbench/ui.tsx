@@ -453,7 +453,7 @@ function Workbench() {
               />
             </fieldset>
             <div
-              className="flex min-w-0 flex-1 items-center gap-1 self-stretch px-1 md:px-3"
+              className="flex min-w-0 flex-1 items-center gap-1 self-stretch px-1 max-[420px]:gap-0 max-[420px]:px-0 md:px-3"
               data-tauri-drag-region=""
             >
               {chat &&

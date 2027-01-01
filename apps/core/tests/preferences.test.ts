@@ -28,6 +28,7 @@ test("required preferences persist partial writes, resets and revision checks wi
     "inf.codes.codeScheme": "github-dark-high-contrast",
     "inf.codes.chat-list.confirm-delete": "false",
     "inf.chat-list.grouping": "recent",
+    "inf.chat-list.waiting-first": "true",
     [rail]: JSON.stringify({
       order: ["inf.workbench", "inf.tasks-view/active", "demo.tools/Задачи 2"],
       hidden: ["inf.devices"],
@@ -125,6 +126,7 @@ test("preferences reject unrecognized keys, unsafe values and malformed patches 
         { "inf.codes.codeScheme": "blue" },
         { "inf.codes.chat-list.confirm-delete": true },
         { "inf.chat-list.grouping": "other" },
+        { "inf.chat-list.waiting-first": "yes" },
         { "inf.codes.automatic-updates": "1" },
         { "inf.codes.voice": "remote" },
         ...["223", "481", "247.1", "3e2", "0123"].map((size) => ({

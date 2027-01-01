@@ -1,2 +1,45 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind compiles the utilities for this view. */
 @tailwind utilities;
+
+[data-chat-result] > .chat-highlight {
+  background-color: color-mix(in srgb, var(--foreground) 7%, transparent);
+}
+
+[data-chat-status="running"] {
+  color: light-dark(#036d9e, #53c7ff);
+}
+[data-chat-status="waiting"],
+[data-chat-status="waiting_for_input"] {
+  color: light-dark(#5942c4, #b6abff);
+}
+[data-chat-status="failed"] {
+  color: var(--danger);
+}
+
+[data-chat-children] {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+  color: var(--muted-foreground);
+}
+:where([data-chat-depth]:not([data-chat-depth="0"])) [data-chat-children] {
+  margin-bottom: 0.125rem;
+  margin-inline-end: 0.25rem;
+}
+[data-chat-children="running"] {
+  color: light-dark(#036d9e, #53c7ff);
+}
+[data-chat-children="waiting"],
+[data-chat-attention="true"] {
+  background-color: light-dark(#fff0bd, #492813);
+  color: light-dark(#915000, #ffc76d);
+}
+[data-chat-children]:hover {
+  background-color: color-mix(in srgb, currentColor 16%, transparent);
+}
+[data-chat-child="waiting"],
+[data-chat-child="waiting_for_input"] {
+  background-color: light-dark(#fff3d4, #391d0e);
+}
+[data-chat-child="waiting"]:hover,
+[data-chat-child="waiting_for_input"]:hover {
+  background-color: light-dark(#ffeabb, #482614);
+}

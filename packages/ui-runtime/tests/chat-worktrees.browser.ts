@@ -5,7 +5,7 @@ import { productionCatalog, start } from "../../../apps/core/tests/harness";
 import { desktopHarness } from "./browser";
 
 test.skipIf(process.platform === "win32")(
-  "pinned and ordinary chats share one visible worktree branch and keep the path when unavailable",
+  "chats and Files share one branch read per visible checkout and keep the worktree path when unavailable",
   async () => {
     const { home, browser, connect, errors } = await desktopHarness();
     const core = start(undefined, productionCatalog);
@@ -36,7 +36,7 @@ test.skipIf(process.platform === "win32")(
         "-m",
         "Fixture",
       );
-      const { project } = await core.plugin("inf.projects", "open", {
+      const { project, workspace } = await core.plugin("inf.projects", "open", {
         path: repo,
         title: "Main checkout",
       });
@@ -88,8 +88,16 @@ test.skipIf(process.platform === "win32")(
         });
       const pinned = badge("Pinned task");
       const regular = badge("Another task");
-      await button("Main checkout").waitFor();
+      await button("Main checkout")
+        .getByText("main", { exact: true })
+        .waitFor();
       expect(await badge("Main checkout").count()).toBe(0);
+      for (const name of ["Pinned task", "Another task"]) {
+        await button(name)
+          .locator("[data-chat-branch]")
+          .getByText("inf/demo", { exact: true })
+          .waitFor();
+      }
       for (const row of [pinned, regular]) {
         expect(await row.innerText()).toBe(basename(tree.path));
         await row.locator('[aria-hidden="true"]').waitFor();
@@ -104,7 +112,7 @@ test.skipIf(process.platform === "win32")(
       const tooltip = page.getByRole("tooltip");
       await tooltip.filter({ hasText: "inf/demo" }).waitFor();
       expect(await tooltip.innerText()).toContain(tree.path);
-      expect(reads).toEqual([tree.id]);
+      expect([...reads].sort()).toEqual([tree.id, workspace.id].sort());
       if (process.env.INF_UI_EVIDENCE) {
         await page.screenshot({
           path: join(home, "chat-worktrees.png"),
@@ -115,13 +123,62 @@ test.skipIf(process.platform === "win32")(
       git(tree.path, "branch", "-m", "inf/renamed");
       await refocus();
       await tooltip.filter({ hasText: "inf/renamed" }).waitFor();
-      expect(reads).toEqual([tree.id, tree.id]);
-      await button("Actions for Another task").click();
-      const menu = page.getByRole("menu");
+      await button("Another task")
+        .getByText("inf/renamed", { exact: true })
+        .waitFor();
+      expect([...reads].sort()).toEqual(
+        [tree.id, tree.id, workspace.id, workspace.id].sort(),
+      );
+      const current = button("Main checkout");
+      await current.click();
+      const task = button("Another task");
+      const actions = button("Actions for Another task");
+      const menu = page.getByRole("menu", { name: "Actions for Another task" });
+      const checkRow = async () => {
+        expect(
+          await actions.evaluate((el) => ({
+            tabIndex: el.tabIndex,
+            width: el.getBoundingClientRect().width,
+            position: getComputedStyle(el).position,
+            icons: el.querySelectorAll("svg").length,
+          })),
+        ).toEqual({ tabIndex: -1, width: 1, position: "absolute", icons: 0 });
+        expect(
+          await task
+            .locator("time")
+            .evaluate(
+              (el) =>
+                getComputedStyle(el.parentElement as HTMLElement)
+                  .paddingInlineEnd,
+            ),
+        ).toBe("0px");
+      };
+      await task.hover();
+      await checkRow();
+      await task.press("Tab");
+      expect(
+        await actions.evaluate((el) => el === document.activeElement),
+      ).toBe(false);
+      await task.press("ContextMenu");
       await menu.getByText(/inf\/renamed/).waitFor();
       expect(await menu.innerText()).toContain(tree.path);
-      await page.keyboard.press("Escape");
-      await menu.waitFor({ state: "hidden" });
+      const dismiss = async () => {
+        await page.keyboard.press("Escape");
+        await menu.waitFor({ state: "hidden" });
+        await expect
+          .poll(() => task.evaluate((el) => el === document.activeElement))
+          .toBe(true);
+        expect(await current.getAttribute("aria-current")).toBe("page");
+      };
+      await dismiss();
+      await checkRow();
+      // Assistive technology can activate the offscreen control directly.
+      await actions.evaluate((el) => (el as HTMLButtonElement).click());
+      await menu.waitFor();
+      await dismiss();
+      await task.click({ button: "right" });
+      await menu.waitFor();
+      await dismiss();
       // Older nodes may lack both the flag and the branch RPC.
       legacy = true;
       await page.reload();
@@ -130,6 +187,23 @@ test.skipIf(process.platform === "win32")(
       expect(await tooltip.innerText()).toContain(tree.path);
       expect(await tooltip.innerText()).not.toContain("inf/renamed");
       expect(await badge("Main checkout").count()).toBe(0);
+      await page.setViewportSize({ width: 540, height: 840 });
+      await button("Chats").click();
+      await pinned.hover();
+      await tooltip.filter({ hasText: tree.path }).waitFor();
+      await expect
+        .poll(() =>
+          tooltip.evaluate((element) => {
+            const box = element.getBoundingClientRect();
+            return element.contains(
+              document.elementFromPoint(
+                box.x + box.width / 2,
+                box.y + box.height / 2,
+              ),
+            );
+          }),
+        )
+        .toBe(true);
       expect(errors).toEqual([]);
     } finally {
       await browser.close();

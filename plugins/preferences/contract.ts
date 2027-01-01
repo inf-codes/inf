@@ -52,7 +52,8 @@ const allowed: Record<string, (value: string) => boolean> = {
     ].includes(value),
   "inf.codes.chat-list.confirm-delete": flag,
   "inf.chat-list.grouping": (value) =>
-    value === "project" || value === "recent",
+    value === "project" || value === "recent" || value === "active",
+  "inf.chat-list.waiting-first": flag,
   "inf.workbench.rail.v1": structured(
     65536,
     (data) =>

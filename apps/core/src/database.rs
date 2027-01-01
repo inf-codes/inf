@@ -25,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/015_device_names.sql"),
     include_str!("../migrations/016_lan.sql"),
     include_str!("../migrations/017_queue_receipts.sql"),
+    include_str!("../migrations/018_chat_parents.sql"),
 ];
 
 pub(crate) struct Database {
@@ -219,6 +220,35 @@ mod tests {
             )?;
             assert_eq!(actual, linked);
         }
+        Ok(())
+    }
+
+    #[test]
+    fn existing_chats_keep_their_creation_receipts_and_start_as_roots() -> Result<()> {
+        let dir = std::env::temp_dir().join(format!("inf-chat-parents-{}", id()));
+        private_directory(&dir)?;
+        let mut db = Connection::open(dir.join("core.sqlite"))?;
+        migrate(&mut db, &dir, &MIGRATIONS[..17])?;
+        db.execute_batch(
+            "INSERT INTO identity VALUES(1,'network','device','node');
+             INSERT INTO projects VALUES('p','project','/repo','/repo/.git');
+             INSERT INTO workspaces(id,project_id,node_id,path) VALUES('w','p','node','/repo');
+             INSERT INTO chats(id,workspace_id,title) VALUES('c','w','Renamed');
+             INSERT INTO chat_creations VALUES('user','op','c','Original');",
+        )?;
+        migrate(&mut db, &dir, MIGRATIONS)?;
+        assert!(
+            db.prepare(
+                "SELECT 1 FROM chats c JOIN chat_creations r ON r.chat_id=c.id
+                 WHERE c.parent_chat_id IS NULL AND c.title='Renamed' AND r.title='Original'
+                 AND r.initiator='user' AND r.operation_id='op'",
+            )?
+            .exists([])?
+        );
+        assert!(
+            db.execute("UPDATE chats SET parent_chat_id=id WHERE id='c'", [])
+                .is_err()
+        );
         Ok(())
     }
 
