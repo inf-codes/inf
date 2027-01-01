@@ -1,6 +1,7 @@
 import {
   ArrowUp,
   ArrowUpRight,
+  BookOpenText,
   Download,
   Globe,
   Plus,
@@ -19,9 +20,10 @@ import {
   repo,
 } from "../content";
 import { installers } from "../installers";
-import { pageInfo, pages, privacyPaths } from "../language";
+import { Plugins, Showroom } from "../interactive";
+import { pageInfo, pages, pluginPaths, privacyPaths } from "../language";
+import { loadPlugins } from "../plugin-catalog";
 import { Privacy, privacy } from "../privacy";
-import { Showroom } from "../showroom";
 
 type Props = PageProps<"/[[...slug]]">;
 export const dynamicParams = false;
@@ -34,11 +36,15 @@ export function generateStaticParams() {
 }
 
 export async function generateMetadata({ params }: Props): Promise<Metadata> {
-  const { lang, paths, policy, url } = await pageInfo(params);
-  const title = `${policy ? privacy[lang].title : content[lang].title} · inf.codes`;
-  const description = policy
-    ? privacy[lang].summary
-    : content[lang].description;
+  const { lang, paths, url } = await pageInfo(params);
+  const t = content[lang];
+  const [name, description] =
+    paths === pluginPaths
+      ? [t.plugins, t.pluginDescription]
+      : paths === privacyPaths
+        ? [privacy[lang].title, privacy[lang].summary]
+        : [t.title, t.description];
+  const title = `${name} · inf.codes`;
   return {
     metadataBase: new URL(host),
     title,
@@ -75,9 +81,9 @@ function Brand({ href }: { href: string }) {
 }
 
 export default async function Landing({ params }: Props) {
-  const { lang, policy, paths } = await pageInfo(params);
+  const { lang, paths } = await pageInfo(params);
   const other = lang === "ru" ? "en" : "ru";
-  const home = policy ? languages[lang] : "";
+  const home = paths === languages ? "" : languages[lang];
   const t = content[lang];
   const docs = help + languages[lang];
   return (
@@ -91,11 +97,23 @@ export default async function Landing({ params }: Props) {
           <a className="wide-link" href={`${home}#features`}>
             {t.features}
           </a>
+          <a
+            href={pluginPaths[lang]}
+            aria-current={paths === pluginPaths ? "page" : undefined}
+          >
+            {t.plugins}
+          </a>
           <a className="wide-link" href={`${home}#faq`}>
             {t.questions}
           </a>
-          <a href={docs}>
-            {t.docs}
+          <a
+            href={docs}
+            className="docs-link"
+            aria-label={t.docs}
+            title={t.docs}
+          >
+            <BookOpenText size={19} />
+            <span>{t.docs}</span>
             <ArrowUpRight size={15} aria-hidden="true" />
           </a>
           <a
@@ -112,10 +130,17 @@ export default async function Landing({ params }: Props) {
         </nav>
       </header>
       <main id="main">
-        {policy ? <Privacy lang={lang} /> : <Home lang={lang} />}
+        {paths === pluginPaths ? (
+          <Plugins lang={lang} plugins={await loadPlugins(lang)} />
+        ) : paths === privacyPaths ? (
+          <Privacy lang={lang} />
+        ) : (
+          <Home lang={lang} />
+        )}
       </main>
       <footer className="frame">
         <Brand href={home || "#top"} />
+        <a href={pluginPaths[lang]}>{t.plugins}</a>
         <a href={docs}>{t.docs}</a>
         <a href={repo}>GitHub</a>
         <a href={privacyPaths[lang]}>{privacy[lang].title}</a>

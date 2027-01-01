@@ -14,6 +14,8 @@ FROM deps AS build
 ARG APP
 COPY packages/ui/ packages/ui/
 COPY packages/tsconfig/ packages/tsconfig/
+COPY plugins-marketplace/marketplace.json plugins-marketplace/
+COPY plugins-marketplace/official/*.json plugins-marketplace/official/
 COPY apps/${APP}/ apps/${APP}/
 ENV INF_CODES_STANDALONE=1
 WORKDIR /src/apps/${APP}

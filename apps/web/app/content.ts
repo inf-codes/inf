@@ -19,6 +19,9 @@ export const content = {
     releases: "Все версии и подписи",
     iosPending: "Бета скоро откроется",
     features: "Возможности",
+    plugins: "Плагины",
+    pluginDescription:
+      "Плагины для работы с агентами, чатами и проектами в inf.codes. Найдите нужный плагин и узнайте, как включить его в приложении.",
     docs: "Документация",
     questions: "Вопросы",
     otherLanguage: "English",
@@ -76,8 +79,8 @@ export const content = {
       {
         title: "Можно ли расширить возможности приложения?",
         body: "Да. В каталоге можно включать и отключать необязательные плагины и устанавливать свои с компьютера. Изменения применяются на всех устройствах группы.",
-        link: "Работа с плагинами",
-        url: `${help}/plugins`,
+        link: "Открыть каталог плагинов",
+        url: "/plugins",
       },
     ],
     back: "Наверх",
@@ -96,6 +99,9 @@ export const content = {
     releases: "All releases and signatures",
     iosPending: "Beta coming soon",
     features: "Features",
+    plugins: "Plugins",
+    pluginDescription:
+      "Explore plugins for agents, chats and projects in inf.codes. Find the tools you need and see how to enable them in the app.",
     docs: "Documentation",
     questions: "FAQ",
     otherLanguage: "Русский",
@@ -153,8 +159,8 @@ export const content = {
       {
         title: "Can I extend the app?",
         body: "Yes. Use the catalog to turn optional plugins on or off, or install your own from a computer. Changes apply to every device in the group.",
-        link: "Work with plugins",
-        url: `${help}/en/plugins`,
+        link: "Browse plugins",
+        url: "/en/plugins",
       },
     ],
     back: "Back to top",

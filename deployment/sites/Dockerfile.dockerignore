@@ -5,6 +5,8 @@
 !apps/docs/**
 !packages/ui/**
 !packages/tsconfig/**
+!plugins-marketplace/marketplace.json
+!plugins-marketplace/official/*.json
 **/.env*
 **/node_modules
 **/.next

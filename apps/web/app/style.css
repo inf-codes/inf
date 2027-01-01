@@ -146,8 +146,17 @@ footer a:where(:not(.brand)) {
 nav a {
   color: #dce2f1;
 }
-nav a:hover {
+nav a:hover,
+nav a[aria-current] {
   color: white;
+}
+.docs-link svg:where(:first-child) {
+  display: none;
+}
+nav a[aria-current] {
+  text-decoration: underline;
+  text-underline-offset: 7px;
+  text-decoration-color: #ffffffa6;
 }
 nav .language {
   font-size: 14px;
@@ -617,7 +626,7 @@ footer {
   gap: 34px;
 }
 footer .brand {
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 footer a:not(.brand) {
   display: flex;
@@ -644,6 +653,10 @@ footer a:hover {
   }
   .intro p {
     max-width: 510px;
+  }
+  footer {
+    gap: 18px;
+    flex-wrap: wrap;
   }
   .panorama {
     translate: 0 -70%;
@@ -847,6 +860,19 @@ footer a:hover {
   }
   .back {
     order: -1;
+  }
+}
+@media (max-width: 445px) {
+  .docs-link span,
+  .docs-link svg:where(:last-child) {
+    display: none;
+  }
+  .docs-link svg:where(:first-child) {
+    display: block;
+  }
+  nav .docs-link {
+    justify-content: center;
+    min-width: 32px;
   }
 }
 @media (max-width: 360px) {

@@ -11,6 +11,7 @@ git fetch --quiet --no-tags https://github.com/inf-codes/inf.git refs/heads/main
 git merge-base --is-ancestor "$revision" FETCH_HEAD
 git diff --quiet "$revision" FETCH_HEAD -- .github/workflows/sites.yml deployment/sites \
   apps/web apps/docs packages/ui packages/tsconfig package.json bun.lock \
+  plugins-marketplace/marketplace.json ':(glob)plugins-marketplace/official/*.json' \
   ':(exclude,glob)deployment/sites/**/*.md' || {
   echo "A newer site revision is already on main"
   exit 1

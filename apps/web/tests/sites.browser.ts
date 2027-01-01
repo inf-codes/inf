@@ -13,12 +13,13 @@ afterAll(async () => {
   await browser?.close();
 }, 15000);
 
-test("the public site distributes both icon notices", async () => {
+test("the public site distributes the icon notices", async () => {
   const response = await fetch(new URL("/icon-licenses.txt", web));
   expect(response.status).toBe(200);
   const notices = await response.text();
   expect(notices).toContain(phosphorLicense);
   expect(notices).toContain("Copyright (c) 2022 WorkOS");
+  expect(notices).toContain("Copyright (c) 2026 Michael Yong");
 });
 
 test("the panorama stays centered without cropping or enlarging up to 5K", async () => {
@@ -214,6 +215,74 @@ for (const lang of ["ru", "en"] as const) {
       await page.close();
     }
   }, 35000);
+
+  test(`plugin catalog in ${lang} filters published plugins and links to their sources`, async () => {
+    const mobile = lang === "ru";
+    const page = await browser.newPage({
+      viewport: { width: mobile ? 320 : 1360, height: 800 },
+      reducedMotion: "reduce",
+    });
+    try {
+      page.setDefaultTimeout(7500);
+      const path = `${prefix}/plugins`;
+      await page.goto(new URL(home, web).href);
+      await page.locator(`nav a[href="${path}"]`).click();
+      await page.waitForURL(new URL(path, web).href, {
+        waitUntil: "networkidle",
+      });
+      expect(await page.locator("h1").textContent()).toBe(
+        lang === "ru" ? "Плагины" : "Plugins",
+      );
+      expect(
+        await page.locator("nav a[aria-current]").getAttribute("href"),
+      ).toBe(path);
+      expect(await page.locator("header .brand").getAttribute("href")).toBe(
+        home,
+      );
+      await page
+        .locator(`main a[href="https://docs.inf.codes${path}"]`)
+        .waitFor();
+      const cards = page.locator("#plugin-results li");
+      const total = await cards.count();
+      expect(total).toBeGreaterThan(1);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth <= innerWidth,
+        ),
+      ).toBe(true);
+
+      if (mobile) await page.getByRole("combobox").selectOption("Agents");
+      else await page.getByRole("button", { name: /^Agents/ }).click();
+      expect(await cards.count()).toBeLessThan(total);
+      expect(await cards.locator("h2").allTextContents()).toContain("Codex");
+      await page.keyboard.press("Control+k");
+      const search = page.getByRole("searchbox");
+      expect(await search.evaluate((el) => document.activeElement === el)).toBe(
+        true,
+      );
+      await search.fill("  CODEX  inf.provider  ");
+      expect(await cards.count()).toBe(1);
+      expect(await cards.locator("a").getAttribute("href")).toBe(
+        "https://github.com/inf-codes/inf/tree/main/plugins/provider-codex",
+      );
+      await search.fill("inf.github");
+      expect(await cards.count()).toBe(0);
+      await page
+        .getByRole("button", {
+          name: lang === "ru" ? "Сбросить фильтры" : "Clear filters",
+        })
+        .click();
+      expect(await cards.count()).toBe(total);
+      expect(await search.inputValue()).toBe("");
+      await page.locator("a[hreflang]").click();
+      await page.waitForURL(
+        new URL(lang === "en" ? "/plugins" : "/en/plugins", web).href,
+      );
+      expect(await page.locator("html").getAttribute("lang")).not.toBe(lang);
+    } finally {
+      await page.close();
+    }
+  }, 25000);
 
   test(`privacy in ${lang} opens without scripts and switches to the corresponding translation`, async () => {
     const page = await browser.newPage({
@@ -471,6 +540,8 @@ for (const [base, origin] of [
     expect(paths).toContain("/");
     expect(paths).toContain("/en");
     if (base === web) {
+      expect(paths).toContain("/plugins");
+      expect(paths).toContain("/en/plugins");
       expect(paths).toContain("/privacy");
       expect(paths).toContain("/en/privacy");
       const invalid = await fetch(new URL("/download/unknown", base));
