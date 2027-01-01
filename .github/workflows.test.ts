@@ -30,9 +30,13 @@ function expression(value: string) {
   return `\${{ ${value} }}`;
 }
 
-test("only iOS compilation can fall back when Avrea lacks the Duo SDK", () => {
+test("only macOS signing and the iOS SDK fallback use GitHub-hosted runners", () => {
   for (const [name, job] of Object.entries(ci)) {
     const runner = job["runs-on"];
+    if (name === "macos") {
+      expect(runner).toBe("macos-26");
+      continue;
+    }
     if (name === "ios") {
       expect(runner).toBe(expression("needs.rust.outputs.ios_runner"));
       const probe = ci.rust.steps.find((step) => step.run?.includes("--probe"));
@@ -86,16 +90,16 @@ test("parallel notarization and Windows updater checks still gate publication", 
   }
 });
 
-test("the macOS signing runner checks the Avrea transfer before loading keys", () => {
+test("the macOS signing runner checks the GitHub artifact before loading keys", () => {
   const producer = ci["desktop-macos"];
   const consumer = ci.macos;
-  const upload = producer.steps.find((step) =>
-    step.uses?.startsWith("avrea-com/upload-artifact@"),
+  const upload = producer.steps.find(
+    (step) => step.with?.name === "macos-signing-input",
   );
   const download = consumer.steps.findIndex((step) =>
-    step.uses?.startsWith("avrea-com/download-artifact@"),
+    step.uses?.startsWith("actions/download-artifact@"),
   );
-  expect(upload?.with?.name).toBe("macos-signing-input");
+  expect(upload?.uses).toStartWith("actions/upload-artifact@");
   expect(upload?.with?.["retention-days"]).toBe(1);
   expect(consumer.steps[download]?.with?.name).toBe(upload?.with?.name);
   expect(consumer.steps[download]?.with?.["digest-mismatch"]).toBe("error");

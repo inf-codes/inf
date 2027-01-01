@@ -116,9 +116,9 @@ Inspect the post-job statistics for compiler hits.
 Container checks use [separate BuildKit caches](https://docs.avrea.com/cache/build-cache/docker/)
 for the relay, website and documentation.
 
-The macOS build job sends the ad hoc signed bundle to the signing runner
-through [Avrea artifacts](https://docs.avrea.com/workflow-artifacts/) with
-one-day retention.
+The macOS build job sends the ad hoc signed bundle through GitHub Actions
+artifacts with one-day retention. A fresh GitHub-hosted `macos-26` runner
+signs the app and DMG, retrieves both notarization tickets and verifies them.
 The signing runner checks the build job's SHA-256 before importing keys.
 The iOS transfer and all downloadable packages stay on GitHub. Signing runs
 in fresh jobs with no compiler cache steps. No extra tokens or cache settings

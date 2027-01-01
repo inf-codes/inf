@@ -61,7 +61,19 @@ notarize() {
     xcrun notarytool log "$(jq -er .id "$receipt")" "${notary_auth[@]}" | jq .issues
     exit 1
   fi
-  xcrun stapler staple "$2"
+  # A ticket can lag behind Accepted. Retry CloudKit lookup failures only.
+  local delay status
+  for delay in 0 10 30 60; do
+    sleep "$delay"
+    if xcrun stapler staple "$2"; then
+      break
+    else
+      status=$?
+      if [[ "$status" != 68 || "$delay" == 60 ]]; then
+        return "$status"
+      fi
+    fi
+  done
   xcrun stapler validate "$2"
 }
 
