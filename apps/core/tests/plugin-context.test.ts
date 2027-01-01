@@ -32,7 +32,7 @@ async function fixture() {
       ctx.jobs.register("foreign", ({params})=>ctx.turns.start(params));
       async function run(p) {
         const tools = await ctx.turn.tools();
-        const data = {context:p.pluginContext ?? [], tools:tools.map(t=>t.name)};
+        const data = {context:p.pluginContext ?? [], tools:tools.map(t=>t.name), history:p.history, forkFrom:p.forkFrom};
         if (p.text === "ask") {
           try {
             data.result = await ctx.turn.callTool({
@@ -45,7 +45,7 @@ async function fixture() {
           } catch (e) { data.error = e.code; }
         }
         await ctx.values.set({...key,value:data});
-        await ctx.turn.delta({text:"Done"});
+        await ctx.turn.delta({text:p.text.startsWith("long reply") ? "First " + "🔎".repeat(30000) + " Last" : "Done"});
         return {status:"completed"};
       }
       ctx.providers.register({run,respond:run});
@@ -153,6 +153,10 @@ test("private read-only hooks receive Core scope and only enabled, relevant summ
     });
     expect(context[1].text).toContain(note.summary);
     expect(context[1].text).not.toContain(note.details);
+    const next = (await result((await send("inspect")).id)).context;
+    expect(context[1].revision).toMatch(/^[a-f0-9]{64}$/);
+    expect(next[1].revision).toBe(context[1].revision);
+    expect(next[0].revision).not.toBe(context[0].revision);
     expect(JSON.stringify(await core.call("state.snapshot"))).not.toContain(
       note.summary,
     );
@@ -185,6 +189,42 @@ test("private read-only hooks receive Core scope and only enabled, relevant summ
     }
     await core.call("plugins.enable", { id: memory, enabled: false });
     expect((await result((await send("inspect")).id)).context).toHaveLength(1);
+    await core.call("plugins.enable", { id: memory, enabled: true });
+    const restored = (await result((await send("inspect")).id)).context;
+    expect(restored[1].text).toBe(context[1].text);
+    expect(restored[1].revision).not.toBe(context[1].revision);
+  } finally {
+    await core.stop();
+  }
+});
+
+test("a fork keeps both ends of a large exchange without changing stored messages or copying a provider session", async () => {
+  const { core, chat, send, result } = await setup();
+  try {
+    const text = "long reply " + "字".repeat(34000) + " end";
+    const turn = await send(text);
+    expect((await result(turn.id)).history).toBeUndefined();
+    const branch = await core.conversation("fork", {
+      chatId: chat.id,
+      turnId: turn.id,
+      operationId: "long-branch",
+    });
+    const inherited = await result(
+      (await send("continue", native, branch.id)).id,
+      native,
+    );
+    expect(inherited.forkFrom).toBeUndefined();
+    const [user, answer] = inherited.history;
+    expect(user.role).toBe("user");
+    expect(answer.role).toBe("assistant");
+    expect(user.text).toMatch(/^long reply 字+\n.*omitted.*\n字+ end$/u);
+    expect(answer.text).toMatch(/^First 🔎+\n.*omitted.*\n🔎+ Last$/u);
+    expect(Buffer.byteLength(user.text + answer.text)).toBeLessThanOrEqual(
+      96000,
+    );
+    const stored = await core.conversation("history", { chatId: branch.id });
+    expect(stored[0].text).toBe(text);
+    expect(stored[1].text).toBe("First " + "🔎".repeat(30000) + " Last");
   } finally {
     await core.stop();
   }

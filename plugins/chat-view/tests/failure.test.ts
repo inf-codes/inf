@@ -38,6 +38,10 @@ test("timeouts use the recorded duration and never guess a limit for old history
 });
 
 test("connection, output and account failures have different recovery steps", () => {
+  expect(describeFailure("response_interrupted", true)).toEqual({
+    title: "Связь прервалась во время ответа",
+    hint: expect.stringContaining("Проверьте"),
+  });
   for (const [source, action] of [
     [
       "binary_untrusted: No matching owner-approved binary",
@@ -50,6 +54,11 @@ test("connection, output and account failures have different recovery steps", ()
     ["plugin_limit: Invalid or excessive host calls", "smaller steps"],
     ["codex_stopped: Codex usage limit reached", "limit to reset"],
     ["codex_stopped: This thread has reached its context limit", "new chat"],
+    [
+      "codex_stopped: This thread has reached its context limit. Send /compact to compress the history.",
+      "/compact",
+    ],
+    ["codex_stopped: Codex could not compact this thread", "new chat"],
     [
       "codex_error: Codex rejected thread/start. Check sign-in in Settings → Providers",
       "Settings → Providers",

@@ -166,7 +166,7 @@ impl Core {
         if pinned.is_none() && archived.is_none() && deleted != Some(true) {
             return Err(Error::invalid("Expected chat change"));
         }
-        self.0.db.write(|c|{
+        let result = self.0.db.write(|c|{
             let current=chat(c,key)?;
             check_position(c,key,p)?;
             if current["revision"]!=revision {return Err(Error::new("revision_conflict","Chat has changed"))}
@@ -178,7 +178,11 @@ impl Core {
             let result=if deleted==Some(true){json!({"id":key,"deleted":true})}else{chat(c,key)?};
             emit(c,"chat.updated",&result)?;
             Ok(result)
-        })
+        })?;
+        if archived == Some(true) || deleted == Some(true) {
+            self.0.resources.idle.discard_chat(key);
+        }
+        Ok(result)
     }
 
     pub(crate) fn fork(&self, p: &Value, initiator: &str) -> Result<Value> {

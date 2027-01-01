@@ -1,6 +1,6 @@
 import { errorMessage, useCore } from "@inf.codes/ui-runtime";
 import { useRef, useState } from "react";
-import { backend } from "./model";
+import { backend, type Overview } from "./model";
 import { useOverview } from "./overview";
 
 export function useSession(visible: boolean) {
@@ -19,7 +19,9 @@ export function useSession(visible: boolean) {
     setBusy(true);
     fail("");
     try {
-      await plugin(backend, method, params);
+      if (method === "configure")
+        overview.confirmPolicy(await plugin<Overview>(backend, method, params));
+      else await plugin(backend, method, params);
       done?.();
     } catch (error) {
       fail(errorMessage(error));

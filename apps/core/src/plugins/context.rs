@@ -3,6 +3,7 @@
 use super::{Core, Error, Invocation, Manifest, Request, Result, denied, tools};
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -109,7 +110,16 @@ impl Core {
             .filter_map(|(id, activation, text)| {
                 let plugin = self.0.plugins.get(&id)?;
                 let current = activation == *plugin.session_id.lock().unwrap();
-                current.then(|| json!({"plugin": id, "text": text}))
+                current.then(|| {
+                    // A provider can recognize an unchanged contribution
+                    // without storing its text. Reactivation invalidates it.
+                    let digest = Sha256::new()
+                        .chain_update(activation)
+                        .chain_update([0])
+                        .chain_update(&text)
+                        .finalize();
+                    json!({"plugin": id, "text": text, "revision": format!("{digest:x}")})
+                })
             })
             .collect();
         if !context.is_empty() {

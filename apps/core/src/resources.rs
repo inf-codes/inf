@@ -24,6 +24,7 @@ const MAX_OPERATION_TIMEOUT: Duration = Duration::from_secs(5 * 60);
 pub(crate) struct Resources {
     profile: PathBuf,
     vault: Mutex<Option<vault::Vault>>,
+    pub(crate) idle: process::IdleProcesses,
 }
 
 pub(crate) type Binaries = BTreeMap<String, Binary>;
@@ -196,6 +197,7 @@ pub(crate) struct Session<'a> {
     binaries: &'a Binaries,
     permissions: &'a [String],
     turn_id: Option<&'a str>,
+    activation: &'a str,
     deadline: Instant,
     http_requests: u8,
     process: Option<process::Running>,
@@ -210,6 +212,7 @@ impl Resources {
         Ok(Self {
             profile: profile.canonicalize()?,
             vault: Mutex::new(None),
+            idle: process::IdleProcesses::default(),
         })
     }
 
@@ -220,8 +223,9 @@ impl Resources {
         version: &'a str,
         binaries: &'a Binaries,
         permissions: &'a [String],
-        turn_id: Option<&'a str>,
+        provider: Option<(&'a str, &'a str)>,
     ) -> Session<'a> {
+        let (turn_id, activation) = provider.unzip();
         let duration = if turn_id.is_some() {
             PROVIDER_TIMEOUT
         } else {
@@ -235,6 +239,7 @@ impl Resources {
             binaries,
             permissions,
             turn_id,
+            activation: activation.unwrap_or_default(),
             deadline: Instant::now() + duration,
             http_requests: 0,
             process: None,

@@ -308,13 +308,14 @@ impl Core {
             }
             Ok(())
         })?;
-        if self.0.official.status().is_none()
-            && self
-                .0
-                .plugins
-                .snapshot()
+        let plugins = self.0.plugins.snapshot();
+        let jobs =
+            self.0.official.status().is_some() || plugins.values().any(|p| !p.jobs().is_empty());
+        // A provider can retain a child even in a profile without any jobs.
+        if !jobs
+            && !plugins
                 .values()
-                .all(|p| p.jobs().is_empty())
+                .any(|p| p.installed_tools().is_some_and(|tools| !tools.is_empty()))
         {
             return Ok(());
         }
@@ -325,7 +326,8 @@ impl Core {
                 loop {
                     thread::sleep(Duration::from_millis(150));
                     let Some(inner) = owner.upgrade() else { break };
-                    if let Err(e) = Core(inner).tick() {
+                    inner.resources.idle.reap();
+                    if jobs && let Err(e) = Core(inner).tick() {
                         eprintln!("Job scheduler error: {}", e.code)
                     }
                 }

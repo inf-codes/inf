@@ -594,6 +594,10 @@ native(
     const flags=process.argv.slice(2);
     const option=key=>flags[flags.indexOf(key)+1];
     assert(flags.includes("--print") && flags.includes("--strict-mcp-config") && flags.includes("--safe-mode"));
+    assert.deepEqual(JSON.parse(option("--settings")).env, {
+      API_TIMEOUT_MS:"0", API_FORCE_IDLE_TIMEOUT:"0", CLAUDE_ENABLE_STREAM_WATCHDOG:"0",
+      CLAUDE_ENABLE_BYTE_WATCHDOG:"0", CLAUDE_CODE_DISABLE_NONSTREAMING_FALLBACK:"1"
+    });
     assert(!flags.includes("not-a-flag"));
     assert.equal(option("--tools"),"");
     assert.equal(option("--permission-mode"),"dontAsk");
@@ -601,7 +605,7 @@ native(
     assert.equal(option("--input-format"),"stream-json");
     const {message}=JSON.parse(await Bun.stdin.text());
     assert.equal(message.role,"user");
-    const text=message.content[0].text;
+    const text=message.content.find(block=>!block.cache_control).text;
     const emit=frame=>console.log(JSON.stringify(frame));
     if(text==="error"){
       emit({type:"result",subtype:"error_during_execution",is_error:true,result:"agent-private-details"});

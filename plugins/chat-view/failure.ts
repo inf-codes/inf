@@ -31,6 +31,8 @@ export function describeFailure(
       );
     case "process_closed":
       return message("closed");
+    case "response_interrupted":
+      return message("partial");
     case "process_output":
       return message("output", "shorten");
     case "plugin_limit":
@@ -52,6 +54,11 @@ export function describeFailure(
       if (reason.includes("sign-in")) return message("signIn", "settings");
       if (reason.includes("usage limit")) return message("usage", "reset");
       if (reason.includes("context limit"))
+        return message(
+          "context",
+          reason.includes("/compact") ? "compact" : "newChat",
+        );
+      if (reason.includes("could not compact"))
         return message("context", "newChat");
       if (reason.includes("model in Settings")) return { title: t("model") };
       if (reason.includes("temporarily overloaded"))

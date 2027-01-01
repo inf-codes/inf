@@ -46,10 +46,11 @@ If users select the model in the CLI, as they do with Freehand, you can register
 ## Session lifecycle
 
 1. `initialize` negotiates protocol version 1 with empty `clientCapabilities`. The adapter offers no terminal or filesystem through ACP. Interactive permission requests receive a cancelled response. Sign in to the CLI in advance.
-2. With `loadSession` support, the adapter looks up `acpSessionId` in chat-scoped `values`. It calls `session/load` for a known ID or `session/new` with `cwd` and an empty `mcpServers` list, then stores a fresh ID with a revision check. It ignores replayed history during load.
-3. Model selection uses `session/set_config_option` or `session/set_model`. The adapter checks `effort`, `serviceTier` and allowed `sessionOptions` against agent choices. Unlisted settings and unknown values yield `invalid_params`.
-4. `session/prompt` receives new branch history, attachments, [skills](/en/ai/skills), the request and tool instructions. Images require `promptCapabilities.image`. The adapter handles updates for this session, tool reports and context usage.
-5. Normal completion is `end_turn`. A questionnaire answer can continue once on the same connection. Cancellation uses `session/cancel`. The process stops in `finally`.
+2. The adapter opens a new session with `session/new`, the workspace `cwd` and an empty `mcpServers` list. When the agent supports restoration, the adapter saves `acpSessionId` in chat-scoped `values`. It prefers `session/resume` when the agent advertises `sessionCapabilities.resume`. Otherwise it uses `session/load` with `loadSession` support and ignores replayed history.
+3. Model selection uses `session/set_config_option` or `session/set_model`. The adapter checks `effort`, `serviceTier` and allowed `sessionOptions` against agent choices. Unlisted settings and unknown values yield `invalid_params`. Returning to automatic restores the original value only if the same model session still has the setting Inf applied.
+4. `session/prompt` receives branch history once in a new session, attachments, [skills](/en/ai/skills), the request and current tool prefixes. Images require `promptCapabilities.image`. A restored session can reuse unchanged tool instructions. The adapter refreshes them after a model change, a reported window change or a drop in context usage. It reads `used` and `size` from the agent's `usage_update` notifications. The agent controls compaction.
+5. If the restored session advertises `compact`, send `/compact` by itself without attachments. The adapter sends only the command. It supplies current tool instructions and references again on the next turn.
+6. Normal completion is `end_turn`. A questionnaire answer can continue once on the same connection. Cancellation uses `session/cancel`. The process stops in `finally`.
 
 ## Handle failures
 

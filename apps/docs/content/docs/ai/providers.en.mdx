@@ -35,6 +35,8 @@ A provider is a trusted server with the `provider.run` grant. Both private metho
 
 `ctx.turn.report` accepts `model`, `usage` with `used` and `limit`, an `Activity` as `activity`, a `Subagent` as `subagent` or a `canSteer` flag. Keep the ID stable when updating an activity. Supply useful names, status and a short detail without secrets.
 
+Report the latest context occupancy and the active model's window size. Use `limit: 0` if the size is unknown. A billing total can include earlier requests and overstate the current context. Codex uses `tokenUsage.last` and `modelContextWindow`. ACP uses `usage_update`. For an isolated Claude Code request, count cached, newly cached and uncached input tokens once each, then add output tokens. After compaction the reported usage can decrease.
+
 For steering, call `readEvent()` on a [NativeStream](/en/server/process). Deliver `steer.text` to the agent and call `ctx.turn.steered({ id: steer.id, accepted })` according to the actual outcome. Disable steering when the session stops accepting input.
 
 ## Images

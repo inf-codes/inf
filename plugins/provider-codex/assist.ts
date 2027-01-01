@@ -7,7 +7,7 @@ import {
 
 const key = { scope: "profile", key: "assist" } as const;
 type Options = { enabled: boolean; titles: boolean; limit: number };
-const defaults: Options = { enabled: false, titles: false, limit: 48000 };
+const defaults: Options = { enabled: false, titles: false, limit: 12000 };
 type Generate = (prompt: string, model: string | undefined) => Promise<string>;
 
 function redacted(text: string) {
@@ -24,6 +24,48 @@ function redacted(text: string) {
       /-----BEGIN [^-]+PRIVATE KEY-----[\s\S]*?-----END [^-]+PRIVATE KEY-----/gu,
       "[redacted]",
     );
+}
+
+type Page = Awaited<ReturnType<PluginContext["messages"]["page"]>>;
+
+// Read backwards only as far as the configured budget. Reserve space for
+// the user's request even when the last answer alone exceeds the limit.
+export async function recentMessages(
+  messages: Pick<PluginContext["messages"], "page">,
+  chatId: string,
+  page: Page,
+  limit: number,
+) {
+  const recent = [];
+  let left = limit;
+  const request = page.messages
+    .slice()
+    .reverse()
+    .find((row) => row.role === "user");
+  let reserve = Math.min(request?.text.length ?? 0, Math.floor(limit / 2));
+  while (left > 0) {
+    for (let i = page.messages.length - 1; i >= 0; i--) {
+      const row = page.messages[i];
+      if (row === request) reserve = 0;
+      const room = left - reserve;
+      if (room <= 0) continue;
+      let body = redacted(row.text);
+      if (body.length > room) {
+        body =
+          row.role === "user"
+            ? body.slice(0, room).replace(/[\uD800-\uDBFF]$/, "")
+            : body.slice(-room).replace(/^[\uDC00-\uDFFF]/, "");
+      }
+      if (!body) continue;
+      recent.push({ role: row.role, text: body });
+      left -= body.length;
+      if (recent.length === 400 || !left) return recent.reverse();
+    }
+    const beforeTurnId = page.turns[0]?.id;
+    if (!page.hasMore || !beforeTurnId) break;
+    page = await messages.page({ chatId, beforeTurnId, limit: 20 });
+  }
+  return recent.reverse();
 }
 
 export function installAssist(ctx: PluginContext, generate: Generate) {
@@ -66,24 +108,26 @@ export function installAssist(ctx: PluginContext, generate: Generate) {
     const chatId = turn.chatId;
     const chat = await ctx.chats.get({ chatId });
     if (chat.archived) return;
-    const messages = await ctx.messages.list({ chatId });
+    const page = await ctx.messages.page({ chatId, limit: 1 });
+    const { messages } = page;
     const last = messages.at(-1);
     if (last?.turnId !== turnId || last.role !== "assistant") return;
-    const first = Array.from(messages[0].text.trim().replace(/\s+/gu, " "))
-      .slice(0, 80)
-      .join("");
     const title =
       config.titles &&
+      !page.hasMore &&
       messages[0].turnId === turn.id &&
       chat.revision === 2 &&
-      chat.title === first;
+      chat.title ===
+        Array.from(messages[0].text.trim().replace(/\s+/gu, " "))
+          .slice(0, 80)
+          .join("");
     if (!title && !config.enabled) return;
     return {
       config,
       chat,
       turn,
       title,
-      messages,
+      page,
       operationId: "assist-" + turnId + "-" + config.revision,
     };
   }
@@ -116,15 +160,13 @@ export function installAssist(ctx: PluginContext, generate: Generate) {
     const turnId = text(params, "turnId");
     const target = await eligible(turnId);
     if (!target || target.operationId !== operationId) return null;
-    const { chat, config, title, turn, messages } = target;
-    const recent = [];
-    let left = config.limit;
-    for (const row of messages.slice(-400).reverse()) {
-      if (left <= 0) break;
-      const body = redacted(row.text).slice(-left);
-      recent.unshift({ role: row.role, text: body });
-      left -= body.length;
-    }
+    const { chat, config, title, turn, page } = target;
+    const recent = await recentMessages(
+      ctx.messages,
+      chat.id,
+      page,
+      config.limit,
+    );
     const prompt = [
       'Generate short metadata in the language of the user. Return only a JSON object with two string fields, "title" and "reply".',
       title

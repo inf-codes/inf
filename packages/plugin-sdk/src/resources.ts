@@ -8,14 +8,19 @@ export type HttpRequest = { endpoint: string; body?: Json };
 export type HttpResponse = { status: number; body: Json };
 export type NativeStream = {
   cwd: string;
+  /** The current provider operation can be retained between completed turns. */
+  canKeepAlive?: boolean;
+  /** Protocol key from a previous turn if Core returned an initialized stream. */
+  reused?: string;
   write(message: Input): Promise<void>;
-  read(): Promise<Input>;
+  read(timeoutMs?: number): Promise<Input>;
   readEvent(): Promise<
     { frame: Input } | { steer: { id: string; text: string } }
   >;
   closeInput(): Promise<void>;
   cancelWith(message: Input): Promise<void>;
-  stop(): Promise<void>;
+  /** Pass a protocol key only after a successful turn with no pending work. */
+  stop(keepAlive?: string): Promise<void>;
 };
 type SecretRef = { set: string; key: string };
 export type SecretStatus = SecretRef & {
@@ -35,25 +40,33 @@ export function resources(
     process: {
       run: (input: NativeOperation) => call<NativeResult>("process.run", input),
       async spawn(
-        input: NativeOperation & { captureImages?: boolean },
+        input: NativeOperation & {
+          captureImages?: boolean;
+          reusable?: boolean;
+        },
       ): Promise<NativeStream> {
-        const { id, cwd } = await call<{ id: string; cwd: string }>(
-          "process.spawn",
-          input,
-        );
+        const { id, cwd, canKeepAlive, reused } = await call<
+          Pick<NativeStream, "cwd" | "canKeepAlive" | "reused"> & { id: string }
+        >("process.spawn", input);
         return {
           cwd,
+          canKeepAlive,
+          reused,
           write: (message) => call<void>("process.write", { id, message }),
           readEvent: () =>
             call<{ frame: Input } | { steer: { id: string; text: string } }>(
               "process.readEvent",
               { id },
             ),
-          read: () => call<Input>("process.read", { id }),
+          read: (timeoutMs) => call<Input>("process.read", { id, timeoutMs }),
           closeInput: () => call<void>("process.closeInput", { id }),
           cancelWith: (message) =>
             call<void>("process.cancelWith", { id, message }),
-          stop: () => call<void>("process.stop", { id }),
+          stop: (keepAlive) =>
+            call<void>("process.stop", {
+              id,
+              keepAlive: canKeepAlive ? keepAlive : undefined,
+            }),
         };
       },
     },

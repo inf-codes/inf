@@ -278,10 +278,12 @@ native(
       assert.equal(params.input.length,1);
       if(turnId==="two"){
         assert.equal(params.input[0].text,"branch");
+        assert(!params.additionalContext.inf_prefixes);
+        assert(!params.additionalContext.inf_tools.value.includes("Arguments for inf_control"));
         reply({turn:{id:turnId}});complete();continue;
       }
       assert.equal(params.collaborationMode.mode,"plan");
-      assert.equal(params.serviceTierForTurn,"fast");
+      assert.equal(params.serviceTierForTurn,"priority");
       assert.equal(params.effort,"persistent");
       assert.equal(params.collaborationMode.settings.reasoning_effort,"persistent");
       reply({turn:{id:turnId}});
@@ -528,17 +530,18 @@ for (const [providerId, binary] of [
      assert.equal(params.protocolVersion, 1);
      assert.equal(params.clientInfo.name, ${JSON.stringify(providerId)});
      assert.deepEqual(params.clientCapabilities, {});
-     reply({protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{options:{}}}});
+     reply({protocolVersion:1,agentCapabilities:{loadSession:true,sessionCapabilities:{options:{},resume:${binary === "agy" ? "{}" : "false"}}}});
    } else if (method === "session/options") {
      update({sessionUpdate:"available_commands_update",availableCommands:[{name:"review",description:"Review code"}]});
      reply({configOptions});
-   } else if (method === "session/new" || method === "session/load") {
+   } else if (method === "session/new" || method === "session/load" || method === "session/resume") {
      assert.deepEqual(params.mcpServers, []);
      assert.equal(params.cwd, process.cwd());
-     loaded = method === "session/load";
+     loaded = method !== "session/new";
      if (loaded) {
+       assert.equal(method, ${binary === "agy" ? '"session/resume"' : '"session/load"'});
        assert.equal(params.sessionId, sessionId);
-       chunk("replayed history");
+       if (method === "session/load") chunk("replayed history");
      }
      reply({sessionId,configOptions});
    } else if (method === "session/set_config_option") {
@@ -557,14 +560,23 @@ for (const [providerId, binary] of [
      if (loaded) {
        assert.equal(guide, undefined);
        assert.ok(blocks.includes("continue"));
+       assert.ok(!blocks.some(text => text.includes("Arguments for inf_control")));
+       assert.ok(!blocks.some(text => text.includes("Fixture preference")));
+       assert.ok(blocks.some(text => text.includes("latest quoted data from inf.memory")));
        chunk("ignored", "other-session");
        chunk("resumed");
        reply({stopReason:"end_turn"});
      } else {
        assert.ok(guide);
+       assert.ok(blocks.some(text => text.includes("Arguments for inf_control")));
+       assert.ok(blocks.some(text => text.includes("Fixture preference")));
        assert.ok(blocks.includes(mention + " list models"));
-       const prefix = blocks.join("\n").match(/INF_CONTROL [0-9a-f]{32} /)?.[0];
-       assert.ok(prefix);
+       const tags = blocks.at(-1);
+       assert.ok(tags.includes("INF_CONTROL"));
+       assert.equal(tags.match(/[0-9a-f]{32}/g)?.length, 1);
+       const template = tags.match(/<TAG> [0-9a-f]{32} /)?.[0];
+       assert.ok(template);
+       const prefix = template.replace("<TAG>", "INF_CONTROL");
        pending = {id, prefix};
        emit({id:"approval",method:"session/request_permission",params:{sessionId,options:[]}});
      }
@@ -607,6 +619,13 @@ for (const [providerId, binary] of [
           commands: [{ name: "review", description: "Review code" }],
         });
         const { chat } = await core.open();
+        await core.plugin("inf.memory", "save", {
+          name: "test-reference",
+          scope: "global",
+          summary: "Fixture preference",
+          details: "Private details",
+          reason: "Test unchanged summaries",
+        });
         const send = async (
           text: string,
           sessionOptions: object = { thinking: true },

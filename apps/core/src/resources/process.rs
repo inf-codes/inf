@@ -21,7 +21,9 @@ const MAX_LINE: usize = 4 * 1024 * 1024;
 const MAX_STREAM: usize = 16 * 1024 * 1024;
 
 mod discovery;
+mod idle;
 mod images;
+pub(crate) use idle::IdleProcesses;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -43,6 +45,8 @@ struct Launch {
     operation: String,
     #[serde(default, rename = "captureImages")]
     capture_images: bool,
+    #[serde(default)]
+    reusable: bool,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +54,10 @@ struct Launch {
 struct Handle {
     id: String,
     message: Option<Value>,
+    #[serde(rename = "keepAlive")]
+    keep_alive: Option<String>,
+    #[serde(rename = "timeoutMs")]
+    timeout_ms: Option<u64>,
 }
 
 fn untrusted() -> Error {
@@ -201,9 +209,10 @@ impl Core {
         Ok(true)
     }
 
-    fn bound(&self, plugin: &str, binary: &str) -> Result<Option<Binding>> {
+    fn bound(&self, plugin: &str, binary: &str) -> Result<Option<(Binding, i64)>> {
         let db = self.0.db.read()?;
-        Binding::read(&db, plugin, binary)
+        let revision = Self::binding_revision(&db, plugin)?;
+        Ok(Binding::read(&db, plugin, binary)?.map(|b| (b, revision)))
     }
 
     // Local control plane only. The caller chooses a program, never its args
@@ -252,14 +261,16 @@ impl Core {
             .filter(|tool| tool.source == Source::Installed)
             .ok_or_else(denied)?;
         if method == "binaries.unbind" {
-            return self.0.db.write(|db| {
+            self.0.db.write(|db| {
                 db.execute(
                     "DELETE FROM native_bindings WHERE plugin=? AND binary=?",
                     [id, name],
                 )?;
                 binding_changed(db, "binary.detached", id, name)?;
-                Ok(Value::Null)
-            });
+                Ok(())
+            })?;
+            self.0.resources.idle.discard_plugin(id);
+            return Ok(Value::Null);
         }
         let path = Path::new(field(&request, "path")?);
         if !path.is_absolute() {
@@ -270,6 +281,7 @@ impl Core {
             .map_err(|_| Error::new("not_found", "Executable not found"))?;
         let binding = Binding::prepare(plugin.version(), path, tool)?;
         let revision = self.0.db.write(|db| binding.store(db, id, name))?;
+        self.0.resources.idle.discard_plugin(id);
         Ok(json!({
             "path": binding.path, "configured": true, "sha256": binding.sha256,
             "bindingRevision": revision,
@@ -319,7 +331,7 @@ impl Session<'_> {
         Ok(())
     }
 
-    fn authorize(&self, launch: &Launch, mode: Mode) -> Result<(PathBuf, &Operation, bool)> {
+    fn authorize(&self, launch: &Launch, mode: Mode) -> Result<(PathBuf, &Operation, Option<i64>)> {
         let binary = self.binaries.get(&launch.binary).ok_or_else(denied)?;
         let op = binary
             .operations
@@ -338,7 +350,7 @@ impl Session<'_> {
             return Err(denied());
         }
         if binary.source == Source::Installed
-            && let Some(binding) = self.core.bound(self.plugin, &launch.binary)?
+            && let Some((binding, revision)) = self.core.bound(self.plugin, &launch.binary)?
         {
             // A new operation needs a new binding. Existing, byte-equivalent
             // policies can keep working while the owner reviews the addition.
@@ -346,8 +358,15 @@ impl Session<'_> {
             if binding.version != self.version || trusted.get(&launch.operation) != Some(op) {
                 return Err(untrusted());
             }
-            verify(&binding.path, &binding.sha256)?;
-            return Ok((binding.path, op, true));
+            // Hashing a large CLI must not hold SQLite. A disconnect or
+            // rebind during that work invalidates this launch as well.
+            if verify(&binding.path, &binding.sha256).is_err()
+                || Core::binding_revision(&*self.core.0.db.read()?, self.plugin)? != revision
+            {
+                self.resources.idle.discard_plugin(self.plugin);
+                return Err(untrusted());
+            }
+            return Ok((binding.path, op, Some(revision)));
         }
         let grant = owner_grants(&self.resources.profile)?
             .into_iter()
@@ -374,11 +393,11 @@ impl Session<'_> {
             }
         };
         verify(&program, &grant.sha256)?;
-        Ok((program, op, false))
+        Ok((program, op, None))
     }
 
     fn launch(&self, request: Launch, mode: Mode) -> Result<(Running, PathBuf)> {
-        let (program, op, local_account) = self.authorize(&request, mode)?;
+        let (program, op, revision) = self.authorize(&request, mode)?;
         let cwd = match op.cwd {
             Cwd::Workspace => {
                 let root = workspace(self.core, self.turn_id.ok_or_else(denied)?)?;
@@ -395,8 +414,20 @@ impl Session<'_> {
                 dir
             }
         };
-        let mut command = Command::new(program);
         let stdio = op.mode == Mode::Stdio;
+        // Even a warm stream must pass the full binary, permission, workspace
+        // and live turn checks. Owner grants and private operations are one-shot.
+        let scope = self.process_scope(&request, op, revision, &cwd)?;
+        if let Some((scope, previous)) = &scope
+            && let Some(mut child) = self.resources.idle.take(scope, previous.as_deref())
+        {
+            // This turn has its own authorization and worker watchdog. Never
+            // charge it for time spent on a prior turn or waiting in the pool.
+            child.deadline = ProcessDeadline::new(Instant::now(), self.deadline, op.timeout());
+            ensure_active(self.core, self.turn_id, child.deadline)?;
+            return Ok((child, cwd));
+        }
+        let mut command = Command::new(program);
         // A secret-bearing operation has an exit status only. Removing output
         // pipes entirely also handles split, escaped and transformed secrets.
         let capture = op.secret_env.is_empty();
@@ -413,7 +444,7 @@ impl Session<'_> {
             .stderr(Stdio::null());
         // A provider connected through local Settings uses the desktop user's
         // CLI profile. Never inherit API keys or the host's whole environment.
-        if local_account {
+        if revision.is_some() {
             for name in [
                 "HOME",
                 "USER",
@@ -444,6 +475,8 @@ impl Session<'_> {
             .map_err(|_| Error::new("process_start", "Unable to start approved program"))?;
         let running = Running {
             id: id(),
+            scope: scope.map(|(scope, _)| scope),
+            keep_alive: None,
             child,
             deadline,
             buffer: Vec::new(),
@@ -481,8 +514,14 @@ impl Session<'_> {
                     let (mut child, _) = self.launch(launch, Mode::Run)?;
                     return child.finish(self.core, self.turn_id);
                 }
-                let (child, cwd) = self.launch(launch, Mode::Stdio)?;
-                let response = json!({"id":child.id,"cwd":cwd});
+                let (mut child, cwd) = self.launch(launch, Mode::Stdio)?;
+                let mut response = json!({"id":child.id,"cwd":cwd});
+                if child.scope.is_some() {
+                    response["canKeepAlive"] = Value::Bool(true);
+                    if let Some(key) = child.keep_alive.take() {
+                        response["reused"] = Value::String(key);
+                    }
+                }
                 self.process = Some(child);
                 Ok(response)
             }
@@ -495,10 +534,21 @@ impl Session<'_> {
                 let child = self
                     .process
                     .as_mut()
-                    .filter(|p| p.id == handle.id)
+                    .filter(|p| p.id == handle.id && p.keep_alive.is_none())
                     .ok_or_else(denied)?;
                 if method == "process.stop" {
-                    self.process = None;
+                    if let Some(key) = handle.keep_alive
+                        && child.scope.is_some()
+                        && !key.is_empty()
+                        && key.len() <= 4096
+                        && child.child.stdin.is_some()
+                    {
+                        // Only a successful provider result can release this to
+                        // another turn. It is already closed to this invocation.
+                        child.keep_alive = Some(key);
+                    } else {
+                        self.process = None;
+                    }
                     return Ok(Value::Null);
                 }
                 if method == "process.closeInput" {
@@ -521,7 +571,12 @@ impl Session<'_> {
                     }
                     child.write(self.core, self.turn_id, message)
                 } else {
-                    child.read(self.core, self.turn_id, method == "process.readEvent")
+                    child.read(
+                        self.core,
+                        self.turn_id,
+                        method == "process.readEvent",
+                        handle.timeout_ms,
+                    )
                 };
                 if let Err(error) = &outcome {
                     if error.code == "turn_closed" || error.code == "process_timeout" {
@@ -635,6 +690,8 @@ fn nonblocking(pipe: &impl std::os::fd::AsRawFd) -> Result<()> {
 
 pub(super) struct Running {
     id: String,
+    scope: Option<idle::Scope>,
+    keep_alive: Option<String>,
     child: Child,
     deadline: ProcessDeadline,
     buffer: Vec<u8>,
@@ -744,11 +801,20 @@ impl Running {
         Ok(true)
     }
 
-    fn read(&mut self, core: &Core, turn: Option<&str>, controls: bool) -> Result<Value> {
+    fn read(
+        &mut self,
+        core: &Core,
+        turn: Option<&str>,
+        controls: bool,
+        timeout_ms: Option<u64>,
+    ) -> Result<Value> {
         let mut next_poll = std::time::Instant::now();
+        let deadline = timeout_ms.map_or(self.deadline, |ms| {
+            ProcessDeadline::new(next_poll, self.deadline.at, Duration::from_millis(ms))
+        });
         let mut scanned = 0;
         loop {
-            ensure_active(core, turn, self.deadline)?;
+            ensure_active(core, turn, deadline)?;
             if controls
                 && let Some(key) = turn
                 && next_poll.elapsed() > Duration::ZERO

@@ -17,6 +17,74 @@ enum Outcome {
     Running,
 }
 
+const BRANCH_BYTES: usize = 96_000;
+
+fn branch_excerpt(text: &mut String, limit: usize) {
+    if text.len() <= limit {
+        return;
+    }
+    const GAP: &str = "\n[… middle of quoted message omitted …]\n";
+    let half = (limit - GAP.len()) / 2;
+    let start = text.floor_char_boundary(half);
+    let end = text.ceil_char_boundary(text.len() - half);
+    text.replace_range(start..end, GAP);
+}
+
+fn branch_history(c: &Connection, provider: &str, args: &mut Value) -> Result<()> {
+    let chat = field(args, "chatId")?;
+    let Some((source, original)) = c
+        .prepare_cached(
+            "SELECT f.turn_id,t.provider_id FROM chat_forks f JOIN turns t ON t.id=f.turn_id
+             WHERE f.chat_id=?",
+        )?
+        .query_row([chat], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?))
+        })
+        .optional()?
+    else {
+        return Ok(());
+    };
+    // Read newest first. Large branches should never materialize as one
+    // JSON aggregate. Keep whole messages except for an oversized last pair.
+    let mut query = c.prepare_cached(
+        "SELECT m.role,m.text FROM messages m JOIN turns t ON t.id=m.turn_id
+         WHERE m.chat_id=? AND t.initiator='fork' AND t.status='completed' ORDER BY m.rowid DESC",
+    )?;
+    let mut rows = query.query([chat])?;
+    let mut messages = Vec::new();
+    let mut remaining = BRANCH_BYTES;
+    while let Some(row) = rows.next()? {
+        let text: String = row.get(1)?;
+        if text.len() > remaining && messages.len() >= 2 {
+            break;
+        }
+        remaining = remaining.saturating_sub(text.len());
+        messages.push((row.get::<_, String>(0)?, text));
+        if remaining == 0 && messages.len() >= 2 {
+            break;
+        }
+    }
+    // A single large response used to discard the entire fork. Keep the
+    // latest request alongside it, sharing the budget only if necessary.
+    match messages.as_mut_slice() {
+        [(_, last)] => branch_excerpt(last, BRANCH_BYTES),
+        [(_, last), (_, previous)] => {
+            branch_excerpt(last, BRANCH_BYTES - previous.len().min(BRANCH_BYTES / 2));
+            branch_excerpt(previous, BRANCH_BYTES - last.len());
+        }
+        _ => {}
+    }
+    if original == provider {
+        args["forkFrom"] = json!(source);
+    }
+    args["history"] = messages
+        .into_iter()
+        .rev()
+        .map(|(role, text)| json!({ "role": role, "text": text }))
+        .collect();
+    Ok(())
+}
+
 fn message(c: &Connection, chat: &str, turn: &str, role: &str, text: &str) -> Result<String> {
     let key = id();
     c.execute(
@@ -254,6 +322,7 @@ impl Core {
         })?;
         drop(gate);
         if released {
+            self.0.resources.idle.discard_turn(key);
             self.wake_turns();
         }
         Ok(current)
@@ -328,25 +397,9 @@ impl Core {
                 );
             }
         }
+        // Ordinary chats need no transcript lookup, regardless of length.
         // Branches inherit a bounded transcript, never a live agent session or its authorizations.
-        let history:String=self.0.db.read()?.query_row("SELECT json_group_array(json_object('role',role,'text',text)) FROM (SELECT m.role,m.text FROM messages m JOIN turns t ON t.id=m.turn_id WHERE m.chat_id=? AND t.initiator='fork' AND t.status='completed' ORDER BY m.rowid)",[field(&args,"chatId")?],|r|r.get(0))?;
-        if history != "[]" {
-            if let Some(key)=self.0.db.read()?.query_row("SELECT f.turn_id FROM chat_forks f JOIN turns t ON t.id=f.turn_id WHERE f.chat_id=? AND t.provider_id=?",params![field(&args,"chatId")?,provider],|r|r.get::<_,String>(0)).optional()?{
-                args["forkFrom"]=json!(key);
-            }
-            let mut messages: Vec<Value> = serde_json::from_str(&history)?;
-            let mut remaining = 96000;
-            let mut start = messages.len();
-            for entry in messages.iter().rev() {
-                let size = entry["text"].as_str().map_or(0, str::len);
-                if size > remaining {
-                    break;
-                }
-                remaining -= size;
-                start -= 1;
-            }
-            args["history"] = Value::Array(messages.split_off(start));
-        }
+        branch_history(&*self.0.db.read()?, &provider, &mut args)?;
         let result = self.provider_call(&provider, key, method, args)?;
         let outcome: Outcome = serde_json::from_value(result)?;
         if let Outcome::WaitingForInput { ref question } = outcome
@@ -387,6 +440,9 @@ impl Core {
             Ok(n==1 && status!="waiting_for_input")
         })?;
         drop(gate);
+        if !released || status != "completed" {
+            self.0.resources.idle.discard_turn(key);
+        }
         if released {
             self.wake_turns();
         }

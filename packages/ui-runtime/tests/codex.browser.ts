@@ -1,6 +1,7 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
 import { join } from "node:path";
+import { codexResponse } from "../../../apps/core/tests/codex-fixture";
 import {
   newProfile,
   productionCatalog,
@@ -21,6 +22,13 @@ test.skipIf(!codex)(
     const repo = join(home, "sample");
     expect(Bun.spawnSync(["git", "init", "--quiet", repo]).exitCode).toBe(0);
     const prompts: string[] = [];
+    let metadataTools: unknown;
+    let metadataEffort: unknown;
+    const toolContext: {
+      policies: number;
+      fallback: boolean;
+      native: boolean;
+    }[] = [];
     const example = join(root, "examples/chat-search");
     const { server } = await readPlugin(example);
     const catalog = join(home, "plugins.json");
@@ -41,6 +49,26 @@ test.skipIf(!codex)(
         if (new URL(request.url).pathname !== "/v1/responses")
           return new Response(null, { status: 404 });
         const data = await request.json();
+        if (prompts.length === 2) {
+          metadataTools =
+            data.tools ??
+            data.input.find(
+              (item: { type: string }) => item.type === "additional_tools",
+            )?.tools ??
+            [];
+          metadataEffort = data.reasoning?.effort;
+        }
+        if (prompts.length < 2 || prompts.length === 3) {
+          // Check the actual requests on creation, resume and a native fork.
+          const history = JSON.stringify(data.input);
+          toolContext.push({
+            policies: history.split("## Inf controls").length - 1,
+            fallback: history.includes("Arguments for inf_control:"),
+            native: data.tools?.some(
+              (tool: { name?: string }) => tool.name === "inf_control",
+            ),
+          });
+        }
         const skill = data.tools?.find((item: { name?: string }) =>
           item.name?.startsWith("inf_skill_find_"),
         );
@@ -69,69 +97,9 @@ test.skipIf(!codex)(
             : "Local response " + prompts.length;
         const search = skill && !advertised;
         if (search) advertised = skill.name;
-        const item = search
-          ? {
-              id: "fc_search",
-              type: "function_call",
-              call_id: "call_search",
-              name: advertised,
-              arguments: JSON.stringify({ query: "Skill test" }),
-            }
-          : {
-              id: "msg_" + prompts.length,
-              type: "message",
-              role: "assistant",
-              phase: "final_answer",
-              status: "completed",
-              content: [{ type: "output_text", text, annotations: [] }],
-            };
-        const response = {
-          id: "resp_" + prompts.length,
-          object: "response",
-          model: "gpt-5",
-          created_at: Math.floor(Date.now() / 1000),
-          status: "completed",
-          output: [item],
-        };
-        const frames = [
-          {
-            type: "response.created",
-            response: { ...response, status: "in_progress", output: [] },
-          },
-          {
-            type: "response.output_item.added",
-            output_index: 0,
-            item: search
-              ? { ...item, arguments: "" }
-              : { ...item, status: "in_progress", content: [] },
-          },
-          ...(search
-            ? []
-            : [
-                {
-                  type: "response.output_text.delta",
-                  item_id: item.id,
-                  output_index: 0,
-                  content_index: 0,
-                  delta: text,
-                },
-              ]),
-          { type: "response.output_item.done", output_index: 0, item },
-          { type: "response.completed", response },
-        ];
-        return new Response(
-          frames
-            .map(
-              (event) =>
-                "event: " +
-                event.type +
-                "\ndata: " +
-                JSON.stringify(event) +
-                "\n\n",
-            )
-            .join(""),
-          { headers: { "Content-Type": "text/event-stream" } },
-        );
+        return codexResponse("gpt-5", prompts.length, text, {
+          search: search ? advertised : undefined,
+        });
       },
     });
     const env = { HOME: home, PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8" };
@@ -208,6 +176,10 @@ wire_api="responses"
         await button("Stop").waitFor({ state: "detached" });
       }
       const snapshot = await core.call("state.snapshot");
+      expect(toolContext).toEqual([
+        { policies: 1, fallback: false, native: true },
+        { policies: 1, fallback: false, native: true },
+      ]);
       expect(snapshot.turns.map((t: { status: string }) => t.status)).toEqual([
         "completed",
         "completed",
@@ -219,6 +191,13 @@ wire_api="responses"
         "Local response 2",
       ]);
       expect(prompts).toEqual(["123", "Follow up"]);
+      await input.fill("/comp");
+      await page
+        .getByText("/compact", { exact: true })
+        .click({ timeout: 5000 });
+      expect((await input.inputValue()).trim()).toBe("/compact");
+      expect(prompts).toHaveLength(2);
+      await input.fill("");
       expect(errors).toEqual([]);
       if (process.env.INF_UI_EVIDENCE)
         await page.screenshot({ path: join(home, "codex-response.png") });
@@ -250,6 +229,8 @@ wire_api="responses"
       expect(await assist()).toEqual(result);
       expect(prompts).toHaveLength(3);
       expect(prompts[2]).toContain("Follow up");
+      expect(metadataTools).toEqual([]);
+      expect(metadataEffort).toBe("low");
       expect((await core.call("state.snapshot")).messages).toEqual(
         snapshot.messages,
       );
@@ -279,6 +260,11 @@ wire_api="responses"
         snapshot.messages,
       );
       expect(prompts[3]).toBe("Branch plan");
+      expect(toolContext[2]).toEqual({
+        policies: 1,
+        fallback: false,
+        native: true,
+      });
       expect(userSkill).toBe(false);
       expect(advertised).toBeUndefined();
       const { chat: skillChat } = await core.plugin("inf.projects", "open", {

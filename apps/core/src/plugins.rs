@@ -663,6 +663,9 @@ impl Core {
             Ok(result)
         })?;
         drop(gate);
+        if !enabled {
+            self.0.resources.idle.discard_plugin(id);
+        }
         if admission {
             self.wake_turns();
         }
@@ -815,7 +818,7 @@ impl Core {
             &m.version,
             &m.binaries,
             &m.permissions,
-            turn_id,
+            turn_id.map(|turn| (turn, session_id.as_str())),
         );
         let timeout = if turn_id.is_some() {
             inf_plugin_host::PROVIDER_WATCHDOG
@@ -958,6 +961,9 @@ impl Core {
             && session_id != *plugin.session_id.lock().unwrap()
         {
             return Err(denied());
+        }
+        if turn_id.is_some() && output["status"] == "completed" {
+            res.keep_alive();
         }
         Ok(output)
     }

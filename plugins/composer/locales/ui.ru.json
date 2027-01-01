@@ -69,6 +69,7 @@
   "Start a new chat…": "Начните новый чат…",
   "Stop": "Остановить",
   "Stop not confirmed. Check the active turn before trying again.": "Остановка не подтверждена. Проверьте, выполняется ли запрос, прежде чем повторять попытку.",
+  "Summarize this chat with Codex to free context space": "Сжать историю чата с помощью Codex и освободить контекст",
   "Switch computer · {device}": "Сменить компьютер · {device}",
   "The context window is nearly full.": "Контекст почти заполнен.",
   "The new worktree did not match the requested destination.": "Рабочее дерево создано не в той папке, которую вы выбрали.",

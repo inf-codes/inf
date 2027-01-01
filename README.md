@@ -190,6 +190,28 @@ on the selected computer, including new chats and subchats. **Full access**
 requires confirmation and stays enabled after a restart. Choose **Read only**
 in the same menu to turn it off for future messages.
 
+After a successful turn, Inf can keep the local Codex App Server and its MCP
+connections open. Only the same chat with matching access and settings can
+reuse them. Changing reasoning effort or Fast mode keeps the connection.
+Each authorized turn gets its own 48-hour limit, regardless of
+time spent on previous turns or between messages. Inf retains at most four
+idle processes per profile until the last turn's deadline. Archiving the
+chat, disconnecting Codex or disabling the provider closes idle connections.
+The chat history survives.
+
+Codex manages automatic compaction using the active model's context window and
+your CLI settings. To request a summary sooner, send `/compact` on its own in
+an existing Codex chat. This uses a model request and keeps the original chat
+history in Inf. The context meter shows the latest usage reported by the
+agent. It can decrease after compaction.
+
+Antigravity and other ACP agents can resume a saved session if their CLI
+supports it. Send `/compact` only if the agent offers that command.
+Claude Code runs one isolated request per message. Inf puts stable tool
+instructions first for prompt caching. When a reply takes a long time,
+use **Stop** to interrupt it. Inf disables Claude Code's stream watchdogs
+for this process only. Your CLI settings stay unchanged.
+
 To take notes without sending a request to an agent, choose **No assistant** in the [model menu](https://docs.inf.codes/en/agents).
 
 ### Choose project files and agent skills

@@ -10,6 +10,18 @@ description: "Set up Codex, Claude Code, Antigravity, Freehand or another ACP ag
 3. In **Chats**, choose **Open repository** and select the Git project root on this computer. Create a chat and choose the provider and model below the message field.
 4. Start with a read-only question such as “Where does this project handle keyboard shortcuts and which tests cover them?”
 
+## Context and long tasks
+
+The context meter uses the last size reported by your agent. Its reading can drop after the agent summarizes older messages. The original conversation remains in Inf.
+
+- **Codex** uses the active model's limits and CLI settings for automatic compaction. To request a summary sooner, send `/compact` by itself in an existing Codex chat. This can use model quota. Setting reasoning effort back to **Auto** restores your CLI or model default. Plan mode can have its own default.
+- **Antigravity and other ACP agents** resume the saved session when supported. Use `/compact` only when the agent lists that command.
+- **Claude Code** sends each message as an isolated request. Include any earlier details the answer needs. Inf places stable tool instructions first for prompt caching.
+
+An agent can work for up to 48 hours per turn. Use **Stop** to interrupt it. Inf disables Claude Code's stream watchdogs for this process only. For a custom Codex Responses endpoint without an explicit idle timeout, Inf sets the stream timeout to the turn limit. The CLI profile stays unchanged. Network and service limits can still end a request earlier.
+
+If Codex or Claude Code signals a retry after the reply has started streaming, Inf can stop the retry to avoid duplicating a partial response. Check the last message and any file changes before asking the agent to continue.
+
 ## Freehand mode
 
 1. [Install Freehand](https://github.com/microsoft/FreeHand#install) on the computer with your project, run `freehand login` and select your model in the CLI.

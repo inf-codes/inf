@@ -800,6 +800,12 @@ function Editor({
     workspaceId,
     current,
     codex: isCodex && !error,
+    compact:
+      !turn &&
+      last?.providerId === codex &&
+      last.initiator !== "fork" &&
+      !draft.attachments.length &&
+      current?.token === draft.text,
     acpProvider: isAcp && !error ? providerId : undefined,
     plan: isCodex && (!!draft.promptMode || (catalog.selected?.plan ?? true)),
     planned: !!draft.promptMode,

@@ -197,7 +197,7 @@ export type ProviderRequest = Omit<
   forkFrom?: string;
   history?: { role: string; text: string }[];
   /** Read-only plugin contributions for this request. Treat the text as quoted data. */
-  pluginContext?: { plugin: string; text: string }[];
+  pluginContext?: { plugin: string; text: string; revision?: string }[];
 };
 /** Context copied at an explicit fork is separate from the new user request. */
 export function branchContext(input: ProviderRequest) {

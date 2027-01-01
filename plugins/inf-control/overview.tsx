@@ -47,6 +47,19 @@ export function useOverview(visible: boolean) {
       }),
     [query, node],
   );
+  // Use a confirmed limit immediately. A second edit may arrive before the
+  // next overview, and a late receipt must never switch computers or undo
+  // a newer policy. Proposals and deliveries refresh independently.
+  function confirmPolicy({ limit, autoArchive, revision }: Overview) {
+    receive((current) =>
+      current?.data && current.node === node && current.data.revision < revision
+        ? {
+            node: current.node,
+            data: { ...current.data, limit, autoArchive, revision },
+          }
+        : current,
+    );
+  }
   const refresh = useSettingsRefresh({
     enabled: live && !!node,
     cursor: state?.cursor,
@@ -59,7 +72,13 @@ export function useOverview(visible: boolean) {
     },
   });
   const current = snapshot?.node === node && live ? snapshot : undefined;
-  return { data: current?.data, loadError: current?.error, live, refresh };
+  return {
+    data: current?.data,
+    loadError: current?.error,
+    live,
+    refresh,
+    confirmPolicy,
+  };
 }
 
 export function Notice({

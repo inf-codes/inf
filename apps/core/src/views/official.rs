@@ -753,6 +753,9 @@ impl Feed {
             store.commit()?;
         }
         tx.commit()?;
+        for id in replace.keys() {
+            core.0.resources.idle.discard_plugin(id);
+        }
         live.extend(replace);
         *core.0.plugins.trusted.write().unwrap() = views.reserved.clone();
         *current = views;

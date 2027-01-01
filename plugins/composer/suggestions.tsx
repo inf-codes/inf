@@ -15,6 +15,7 @@ import {
   type SkillSummary as Skill,
   type Snapshot,
   useCore,
+  useI18n,
 } from "@inf.codes/ui-runtime";
 import { type KeyboardEvent, useEffect, useState } from "react";
 import { codex as codexId } from "./models";
@@ -66,6 +67,7 @@ export function useSuggestions({
   current,
   modelPicker,
   codex,
+  compact,
   acpProvider,
   acpCommands,
   plan,
@@ -77,6 +79,7 @@ export function useSuggestions({
   current?: Trigger;
   modelPicker: boolean;
   codex: boolean;
+  compact: boolean;
   acpProvider?: string;
   acpCommands: () => Promise<Skill[]>;
   plan: boolean;
@@ -85,6 +88,7 @@ export function useSuggestions({
   close: () => void;
 }) {
   const { state, query, metadata } = useCore();
+  const { t: tr } = useI18n("ui");
   const [result, setResult] = useState<{
     scope: string;
     rows?: Item[];
@@ -265,6 +269,14 @@ export function useSuggestions({
       label: planned ? "Turn off plan mode" : "Turn on plan mode",
       value: "plan",
       action: "plan",
+    });
+  if (codex && compact)
+    actions.push({
+      icon: terminal,
+      label: "/compact",
+      value: "compact",
+      command: "compact",
+      description: tr("Summarize this chat with Codex to free context space"),
     });
   if (commands)
     actions.push(

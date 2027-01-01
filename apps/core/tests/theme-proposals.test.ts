@@ -102,8 +102,9 @@ test.skipIf(process.platform !== "darwin" && process.platform !== "linux")(
         path,
         `#!${process.execPath} --no-env-file
         const prompt=JSON.parse(await Bun.stdin.text()).message.content.at(-1).text;
-        const prefix=prompt.match(/PROPOSE_THEME [0-9a-f]{32} /)?.[0];
-        if(!prefix) throw Error("Missing theme marker");
+        const template=prompt.match(/<TAG> [0-9a-f]{32} /)?.[0];
+        if(!template || !prompt.includes("PROPOSE_THEME")) throw Error("Missing theme marker");
+        const prefix=template.replace("<TAG>","PROPOSE_THEME");
         const result=prefix+JSON.stringify(${JSON.stringify({ name, ...colors })});
         for(const text of [result.slice(0,7),result.slice(7)])
           console.log(JSON.stringify({type:"stream_event",event:{type:"content_block_delta",delta:{type:"text_delta",text}}}));

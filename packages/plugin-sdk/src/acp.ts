@@ -90,6 +90,30 @@ function catalog(session: Input) {
 }
 
 type Rpc = (method: string, params: Input) => Promise<Input>;
+type WindowUsage = { used: number; limit: number };
+function windowUsage(update: Input): WindowUsage | undefined {
+  const { used, size } = update;
+  if (
+    update.sessionUpdate === "usage_update" &&
+    typeof used === "number" &&
+    typeof size === "number" &&
+    Number.isSafeInteger(used) &&
+    Number.isSafeInteger(size) &&
+    used >= 0 &&
+    size > 0
+  )
+    return { used, limit: size };
+}
+
+function supports(session: Input, name: string) {
+  const capability = object(session.sessionCapabilities ?? {})[name];
+  return (
+    capability === true ||
+    (!!capability &&
+      typeof capability === "object" &&
+      !Array.isArray(capability))
+  );
+}
 type Agent = {
   binary: string;
   clientInfo: { name: string; version: string };
@@ -111,17 +135,17 @@ async function configure(
   sessionId: string,
   session: Input,
   input: ProviderRequest,
+  previous: Input[],
 ) {
   const invalid = () =>
     new PluginError("invalid_params", "Unsupported ACP session option");
+  function accepts(option: Input, value: unknown): value is string | boolean {
+    return option.type === "boolean"
+      ? typeof value === "boolean"
+      : choices(option).some((o) => o.value === value);
+  }
   async function select(option: Input | undefined, value: string | boolean) {
-    if (
-      !option ||
-      (option.type === "boolean"
-        ? typeof value !== "boolean"
-        : !choices(option).some((o) => o.value === value))
-    )
-      throw invalid();
+    if (!option || !accepts(option, value)) throw invalid();
     if (option.currentValue === value) return;
     const next = await request("session/set_config_option", {
       sessionId,
@@ -136,13 +160,28 @@ async function configure(
     if (option) await select(option, input.model);
     else if (object(session.models ?? {}).currentModelId !== input.model) {
       if (!catalog(session).some((m) => m.id === input.model)) throw invalid();
-      await request("session/set_model", { sessionId, modelId: input.model });
+      const next = await request("session/set_model", {
+        sessionId,
+        modelId: input.model,
+      });
+      if (Array.isArray(next.configOptions))
+        session.configOptions = next.configOptions;
     }
   }
-  if (input.effort) await select(config(session, effortKeys), input.effort);
+  // Session options can stick across resume. Remember only safe selections
+  // Inf changed for this model, and leave independent CLI changes alone.
+  const requested = new Map<string, string | boolean>();
+  const requestChoice = (
+    option: Input | undefined,
+    value: string | boolean,
+  ) => {
+    if (!option || typeof option.id !== "string") throw invalid();
+    requested.set(option.id, value);
+  };
+  if (input.effort) requestChoice(config(session, effortKeys), input.effort);
   if (input.serviceTier) {
     const option = config(session, tierKeys);
-    await select(
+    requestChoice(
       option,
       option?.type === "boolean"
         ? input.serviceTier === "fast"
@@ -151,11 +190,31 @@ async function configure(
   }
   for (const [key, value] of Object.entries(input.sessionOptions ?? {})) {
     if (!safeOptions.has(key)) throw invalid();
-    await select(
-      rows(session.configOptions).find((row) => row.id === key),
-      value,
-    );
+    requested.set(key, value);
   }
+  const find = (id: string) =>
+    rows(session.configOptions).find((row) => row.id === id);
+  for (const { id, initial, value } of previous) {
+    if (typeof id !== "string" || !safeOptions.has(id) || requested.has(id))
+      continue;
+    const option = find(id);
+    if (option && option.currentValue === value && accepts(option, initial))
+      await select(option, initial);
+  }
+  const changes = [];
+  for (const [id, value] of requested) {
+    const option = find(id);
+    if (!option) throw invalid();
+    const old = previous.find((row) => row.id === id);
+    const initial =
+      old && old.value === option.currentValue
+        ? old.initial
+        : option.currentValue;
+    if (safeOptions.has(id) && initial !== value && accepts(option, initial))
+      changes.push({ id, initial, value });
+    await select(option, value);
+  }
+  return changes;
 }
 
 // The adapter owns JSON-RPC, including requests from the agent. No filesystem,
@@ -165,12 +224,14 @@ function connection(
   ctx: PluginContext,
   commands: { name: string; description: string }[] = [],
   reply?: Awaited<ReturnType<typeof providerTools>>,
+  observe?: (usage: WindowUsage) => Promise<void>,
 ) {
   let seq = 0;
-  return async (method: string, params: Input) => {
+  return async (method: string, params: Input, allowFallback = true) => {
     const id = ++seq;
     const calls = new Map<string, { kind: string; title: string }>();
     let configOptions: unknown;
+    let restored: { sessionId: string; usage: WindowUsage } | undefined;
     let textOnly = true;
     let usedTool = false;
     await stream.write({ jsonrpc: "2.0", id, method, params });
@@ -195,6 +256,9 @@ function connection(
           if (params.sessionId && event.sessionId !== params.sessionId)
             continue;
           const update = object(event.update);
+          const usage = windowUsage(update);
+          if (usage && typeof event.sessionId === "string")
+            restored = { sessionId: event.sessionId, usage };
           if (
             update.sessionUpdate === "config_option_update" &&
             Array.isArray(update.configOptions)
@@ -222,18 +286,8 @@ function connection(
           const event = object(frame.params);
           if (event.sessionId !== params.sessionId) continue;
           const update = object(event.update);
-          if (update.sessionUpdate === "usage_update") {
-            const { used, size } = update;
-            if (
-              typeof used === "number" &&
-              typeof size === "number" &&
-              Number.isSafeInteger(used) &&
-              Number.isSafeInteger(size) &&
-              used >= 0 &&
-              size > 0
-            )
-              await ctx.turn.report({ usage: { used, limit: size } });
-          }
+          const usage = windowUsage(update);
+          if (usage) await observe?.(usage);
           if (
             update.sessionUpdate === "tool_call" ||
             update.sessionUpdate === "tool_call_update"
@@ -316,17 +370,81 @@ function connection(
       if (frame.error) {
         const code = object(frame.error).code;
         throw new PluginError(
-          "acp_error",
+          method === "session/resume" && code === -32601
+            ? "acp_resume_unsupported"
+            : "acp_error",
           `Agent rejected ${method}${typeof code === "number" ? ` (${code})` : ""}`,
         );
       }
       const response = object(frame.result ?? {});
+      if (
+        restored &&
+        restored.sessionId === (params.sessionId ?? response.sessionId)
+      )
+        await observe?.(restored.usage);
       if (method === "session/prompt" && response.stopReason === "end_turn")
-        await reply?.finish(textOnly, undefined, usedTool);
+        await reply?.finish(allowFallback && textOnly, undefined, usedTool);
       if (!response.configOptions && configOptions)
         response.configOptions = configOptions;
       return response;
     }
+  };
+}
+
+// Track the current session, including updates during setup. Do not copy a
+// previous turn's usage into a new turn unless the agent confirms it.
+function contextWindow(ctx: PluginContext) {
+  let latest: WindowUsage | undefined;
+  let refresh = false;
+  let live = false;
+  let reported = false;
+  return {
+    async observe(usage: WindowUsage) {
+      if (
+        reported &&
+        latest?.limit === usage.limit &&
+        latest.used === usage.used
+      )
+        return;
+      if (latest && (latest.limit !== usage.limit || usage.used < latest.used))
+        refresh = true;
+      latest = usage;
+      if (live) {
+        await ctx.turn.report({ usage });
+        reported = true;
+      }
+    },
+    changeModel() {
+      // Some CLIs start at their default on every connection. Ignore the
+      // provisional window and compare the selected model to the receipt.
+      latest = undefined;
+      refresh = false;
+    },
+    async start(saved: Input) {
+      // Reapply the policy after a context reduction or window change. Only
+      // the agent knows when to compact and how much space the model has.
+      if (latest) {
+        await ctx.turn.report({ usage: latest });
+        reported = true;
+        if (
+          typeof saved.used === "number" &&
+          (saved.limit !== latest.limit || latest.used < saved.used)
+        )
+          refresh = true;
+      } else if (
+        typeof saved.used === "number" &&
+        typeof saved.limit === "number"
+      ) {
+        latest = { used: saved.used, limit: saved.limit };
+      }
+      live = true;
+      const required = refresh;
+      refresh = false;
+      return required;
+    },
+    receipt() {
+      return { ...latest, refresh };
+    },
   };
 }
 
@@ -348,9 +466,13 @@ async function prompt(
       true,
       pluginTools,
     );
-    const request = connection(agent, ctx, [], tools);
+    const window = contextWindow(ctx);
+    const commands: { name: string; description: string }[] = [];
+    const request = connection(agent, ctx, commands, tools, window.observe);
     const capabilities = await initialize(request, clientInfo);
     const canLoad = capabilities.loadSession === true;
+    const canResume = supports(capabilities, "resume");
+    const persistent = canResume || canLoad;
     if (
       input.attachments?.some((file) => file.mime !== "text/plain") &&
       (!capabilities.promptCapabilities ||
@@ -366,50 +488,143 @@ async function prompt(
       id: input.chatId,
       key: "acpSessionId",
     } as const;
-    const previous = canLoad ? await ctx.values.get(key) : null;
+    const previous = persistent ? await ctx.values.get(key) : null;
     const setup = { cwd: agent.cwd, mcpServers: [] };
-    let sessionId = previous?.value;
-    if (typeof sessionId === "string" && sessionId) {
-      // Ignore replayed message history during load. Never retry a failed prompt.
-      session = await request("session/load", { ...setup, sessionId });
+    let sessionId: string;
+    const savedSession =
+      typeof previous?.value === "string"
+        ? { sessionId: previous.value }
+        : object(previous?.value ?? {});
+    const prior = savedSession.sessionId;
+    if (typeof prior === "string" && prior.trim()) {
+      sessionId = prior;
+      const params = { ...setup, sessionId };
+      // Resume skips history replay. Only a definitive method-not-found
+      // before submission permits a fallback to an advertised load method.
+      try {
+        session = await request(
+          canResume ? "session/resume" : "session/load",
+          params,
+        );
+      } catch (error) {
+        if (
+          !canLoad ||
+          !(error instanceof PluginError) ||
+          error.code !== "acp_resume_unsupported"
+        )
+          throw error;
+        session = await request("session/load", params);
+      }
+      if (session.sessionId !== undefined && session.sessionId !== sessionId)
+        throw new PluginError("acp_protocol", "Unexpected restored session ID");
     } else {
       const created = await request("session/new", setup);
       if (typeof created.sessionId !== "string" || !created.sessionId.trim())
         throw new PluginError("acp_protocol", "Missing session ID");
       session = created;
       sessionId = created.sessionId;
-      if (canLoad)
-        await ctx.values.set({
-          ...key,
-          value: sessionId,
-          expectedRevision: previous?.revision ?? 0,
-        });
     }
-    await configure(request, sessionId as string, session, input);
-    if (input.model) await ctx.turn.report({ model: input.model });
+    const current =
+      config(session, ["model"])?.currentValue ??
+      object(session.models ?? {}).currentModelId;
+    if (input.model && input.model !== current) window.changeModel();
+    const model =
+      input.model ??
+      (typeof current === "string" && current.trim() && current.length <= 192
+        ? current
+        : "");
+    const restored = prior === sessionId;
+    const changes = await configure(
+      request,
+      sessionId,
+      session,
+      input,
+      restored && savedSession.model === model
+        ? rows(savedSession.changes)
+        : [],
+    );
+    if (model) await ctx.turn.report({ model });
+    const state = changes.length ? { changes, model, sessionId } : sessionId;
+    if (persistent && JSON.stringify(previous?.value) !== JSON.stringify(state))
+      await ctx.values.set({
+        ...key,
+        value: state,
+        expectedRevision: previous?.revision ?? 0,
+      });
+    const compact =
+      restored &&
+      !input.attachments?.length &&
+      input.text.trim() === "/compact" &&
+      commands.some((command) => command.name === "compact");
+    const { policy, prefixes } = compact
+      ? { policy: "", prefixes: "" }
+      : tools.context();
+    const policyKey = { ...key, key: "acpToolPolicy" };
+    const sharedPolicy = pluginTools === "selected" ? "" : policy;
+    // User input, selected skills and single-use prefixes are never cached.
+    const stored =
+      persistent && restored ? (await ctx.values.get(policyKey))?.value : null;
+    const saved =
+      stored &&
+      typeof stored === "object" &&
+      !Array.isArray(stored) &&
+      stored.sessionId === sessionId
+        ? stored
+        : {};
+    const refresh = await window.start(saved.model === model ? saved : {});
+    const unchanged =
+      !refresh &&
+      !saved.refresh &&
+      saved.model === model &&
+      saved.policy === sharedPolicy;
+    const reference = compact ? "" : (tools.reference?.revision ?? "");
+    const retained =
+      unchanged && reference === saved.reference ? reference : undefined;
+    // A changed prompt may reach the agent even if its reply never arrives.
+    // Retire the previous receipt first so reverting a note, tool or model
+    // cannot point the next turn at an unconfirmed version in the transcript.
+    const invalidate =
+      saved.sessionId &&
+      (compact || !unchanged || reference !== saved.reference);
+    if (invalidate) await ctx.values.set({ ...policyKey, value: null });
+    const instructions = [
+      unchanged && pluginTools !== "selected"
+        ? ""
+        : policy ||
+          (saved.policy ? "No Inf tools are available this turn." : ""),
+      prefixes,
+    ]
+      .filter(Boolean)
+      .join("\n\n");
     await agent.cancelWith({
       jsonrpc: "2.0",
       method: "session/cancel",
       params: { sessionId },
     });
-    let result = await request("session/prompt", {
-      sessionId,
-      prompt: [
-        ...(!previous && input.history?.length
-          ? [{ type: "text", text: branchContext(input) }]
-          : []),
-        ...(input.attachments ?? []).map((file) =>
-          file.mime === "text/plain"
-            ? { type: "text", text: `${file.name}\n${file.content}` }
-            : { type: "image", mimeType: file.mime, data: file.data },
-        ),
-        ...tools.skillPrompt,
-        { type: "text", text: input.text },
-        ...(tools.instructions
-          ? [{ type: "text", text: tools.instructions }]
-          : []),
-      ],
-    });
+    let result = await request(
+      "session/prompt",
+      {
+        sessionId,
+        // An advertised slash command must be the entire prompt. Extra blocks
+        // can make an agent treat it as an ordinary model request.
+        prompt: compact
+          ? [{ type: "text", text: "/compact" }]
+          : [
+              ...(!restored && input.history?.length
+                ? [{ type: "text", text: branchContext(input) }]
+                : []),
+              ...(input.attachments ?? []).map((file) =>
+                file.mime === "text/plain"
+                  ? { type: "text", text: `${file.name}\n${file.content}` }
+                  : { type: "image", mimeType: file.mime, data: file.data },
+              ),
+              ...tools.userPrompt(undefined, retained),
+              { type: "text", text: input.text },
+              ...(instructions ? [{ type: "text", text: instructions }] : []),
+            ],
+      },
+      !compact,
+    );
     // Continue once on this exact connection after a successful questionnaire.
     // The adapter consumed the fallback marker. Never re-send the original
     // prompt or allow a second marker to execute during the continuation.
@@ -430,6 +645,22 @@ async function prompt(
         "acp_stopped",
         "Agent stopped without completing the prompt",
       );
+    if (persistent && (sharedPolicy || reference)) {
+      const value = {
+        sessionId,
+        model,
+        policy: sharedPolicy,
+        reference,
+        ...window.receipt(),
+      };
+      if (
+        invalidate ||
+        Object.entries(value).some(([key, field]) => saved[key] !== field)
+      )
+        // A missing receipt just costs a fresh policy. Never turn a
+        // completed prompt into a failed one over this optimization.
+        await ctx.values.set({ ...policyKey, value }).catch(() => undefined);
+    }
     return { status: "completed" };
   } finally {
     await agent.stop();
@@ -448,9 +679,7 @@ export function createAcp(ctx: PluginContext, agentConfig: Agent) {
       const commands: { name: string; description: string }[] = [];
       const request = connection(agent, ctx, commands);
       const capabilities = await initialize(request, clientInfo);
-      const available = object(capabilities.sessionCapabilities ?? {}).options;
-      const options =
-        available === true || (!!available && typeof available === "object");
+      const options = supports(capabilities, "options");
       const session = await request(
         options ? "session/options" : "session/new",
         options ? { cwd: agent.cwd } : { cwd: agent.cwd, mcpServers: [] },

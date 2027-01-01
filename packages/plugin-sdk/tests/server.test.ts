@@ -116,6 +116,71 @@ test("an older host cannot silently turn a subchat into a root", async () => {
   expect(methods).toEqual(["values.get", "chats.createChild"]);
 });
 
+test("native streams request reuse only when the host advertises support", async () => {
+  const plugin = definePlugin((ctx) => {
+    ctx.rpc.handle("session", async () => {
+      const stream = await ctx.process.spawn({
+        binary: "agent",
+        operation: "session",
+        reusable: true,
+      });
+      if (stream.reused) await stream.read(5000);
+      await stream.stop("thread-key");
+      return stream.reused ?? null;
+    });
+  });
+  for (const supported of [false, true]) {
+    const calls = mockHost((method) => {
+      if (method === "process.spawn")
+        return {
+          id: "stream",
+          cwd: "/workspace",
+          ...(supported ? { canKeepAlive: true, reused: "thread-key" } : {}),
+        };
+    });
+    expect(await plugin("session", {})).toBe(supported ? "thread-key" : null);
+    expect(calls[0]).toEqual([
+      "process.spawn",
+      { binary: "agent", operation: "session", reusable: true },
+    ]);
+    expect(calls.at(-1)).toEqual([
+      "process.stop",
+      supported ? { id: "stream", keepAlive: "thread-key" } : { id: "stream" },
+    ]);
+    if (supported)
+      expect(calls[1]).toEqual([
+        "process.read",
+        { id: "stream", timeoutMs: 5000 },
+      ]);
+  }
+});
+
+test("a rejected process launch is never retried", async () => {
+  const plugin = definePlugin((ctx) => {
+    ctx.rpc.handle("session", async () => {
+      const stream = await ctx.process.spawn({
+        binary: "agent",
+        operation: "session",
+        reusable: true,
+      });
+      await stream.stop();
+      return null;
+    });
+  });
+  const calls: string[] = [];
+  bridge.__infCall = (method) => {
+    calls.push(method);
+    return JSON.stringify({
+      ok: false,
+      error: { code: "permission_denied", message: "Denied" },
+    });
+  };
+  await expect(plugin("session", {})).rejects.toMatchObject({
+    code: "permission_denied",
+  });
+  expect(calls).toEqual(["process.spawn"]);
+});
+
 test("the JavaScript adapter handles run and respond without external services", async () => {
   const input = {
     chatId: "c",

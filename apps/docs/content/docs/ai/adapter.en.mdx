@@ -15,7 +15,10 @@ The adapter exposes all available Inf tools by default. For agents with their ow
 | --- | --- |
 | `definitions` | Native model tool declarations with names, descriptions and `inputSchema` |
 | `instructions` | Instructions for the current request with available tools |
+| `context(native?)` | Separate stable `policy` from one-turn `prefixes`. Pass a set of registered native tool names to omit duplicate fallback schemas |
 | `skillPrompt` | Text blocks in the current user request with selected skills and quoted plugin context |
+| `userPrompt(native?, revision?)` | Build user blocks without repeating schemas for registered native skill tools. Pass the revision only when the session already has the matching untrusted quotes |
+| `reference` | Optional quotes with `text` and an opaque `revision`. Keep them untrusted. Send them again after compaction |
 
 Supply your own `stream` in this example. Use the active session and end iteration normally only after a successful final agent event. Throw from the generator on interruption.
 

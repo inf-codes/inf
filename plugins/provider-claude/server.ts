@@ -16,6 +16,40 @@ function object(value: unknown): Input {
   return value as Input;
 }
 
+function record(value: unknown): value is Input {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function count(value: unknown): value is number {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
+}
+
+// Context occupancy is the last top-level message, not the sum of all
+// requests in a result. The three Claude input counters are disjoint.
+function contextUsage(frame: Input, model: string, last?: Input) {
+  const models = record(frame.modelUsage) ? frame.modelUsage : {};
+  const keys = Object.keys(models);
+  const id = model || (keys.length === 1 ? keys[0] : "");
+  const row = models[id];
+  const single = keys.length <= 1 && (frame.num_turns ?? 1) === 1;
+  const usage =
+    last ?? (single && record(frame.usage) ? frame.usage : undefined);
+  const totals = single && record(row) ? row : {};
+  const raw = usage ? usage.input_tokens : totals.inputTokens;
+  const read =
+    (usage ? usage.cache_read_input_tokens : totals.cacheReadInputTokens) ?? 0;
+  const write =
+    (usage
+      ? usage.cache_creation_input_tokens
+      : totals.cacheCreationInputTokens) ?? 0;
+  const output = usage ? usage.output_tokens : totals.outputTokens;
+  const limit = record(row) && count(row.contextWindow) ? row.contextWindow : 0;
+  if (!count(raw) || !count(read) || !count(write) || !count(output)) return;
+  const input = raw + read + write;
+  const used = input + output;
+  if (count(used)) return { used, limit, input, output };
+}
+
 // Execute one isolated print-mode request. The prompt travels over stdin even
 // when it starts with a dash or contains newlines and shell punctuation.
 async function prompt(
@@ -23,6 +57,7 @@ async function prompt(
   input: ProviderRequest,
 ): Promise<ProviderResult> {
   const tools = await providerTools(ctx, input);
+  const { policy, prefixes } = tools.context();
   const claude = await ctx.process.spawn({
     binary: "claude",
     operation: "prompt",
@@ -35,6 +70,17 @@ async function prompt(
       message: {
         role: "user",
         content: [
+          // The CLI can cache this stable prefix across isolated print calls.
+          // Keep the request, attachments, skills, notes and nonce after it.
+          ...(policy
+            ? [
+                {
+                  type: "text",
+                  text: policy,
+                  cache_control: { type: "ephemeral" },
+                },
+              ]
+            : []),
           ...(input.history?.length
             ? [{ type: "text", text: branchContext(input) }]
             : []),
@@ -52,20 +98,39 @@ async function prompt(
           ),
           ...tools.skillPrompt,
           { type: "text", text: input.text },
-          ...(tools.instructions
-            ? [{ type: "text", text: tools.instructions }]
-            : []),
+          ...(prefixes ? [{ type: "text", text: prefixes }] : []),
         ],
       },
     });
     await claude.closeInput();
     let streamed = false;
     let complete = true;
+    let model = "";
+    let last: Input | undefined;
     while (true) {
       const frame = await claude.read();
-      if (frame.type === "stream_event" && !frame.parent_tool_use_id) {
+      // The CLI can retry an interrupted stream before the next response.
+      // Keep transient retries before output, never replay a partial answer.
+      if (streamed && frame.type === "system" && frame.subtype === "api_retry")
+        throw new PluginError(
+          "response_interrupted",
+          "Claude lost the stream after partial output",
+        );
+      if (
+        frame.type === "system" &&
+        frame.subtype === "init" &&
+        typeof frame.model === "string"
+      ) {
+        model = frame.model;
+      } else if (frame.type === "stream_event" && !frame.parent_tool_use_id) {
         const event = object(frame.event);
+        if (event.type === "message_start" && record(event.message)) {
+          if (typeof event.message.model === "string")
+            model = event.message.model;
+          last = record(event.message.usage) ? event.message.usage : undefined;
+        }
         if (event.type === "message_delta") {
+          if (last && record(event.usage)) last = { ...last, ...event.usage };
           const reason = object(event.delta).stop_reason;
           if (reason && reason !== "end_turn") complete = false;
         }
@@ -106,6 +171,12 @@ async function prompt(
         if (!streamed && typeof frame.result === "string" && frame.result) {
           await tools.delta(frame.result);
         }
+        const usage = contextUsage(frame, model, last);
+        if (usage || model)
+          await ctx.turn.report({
+            usage,
+            model: model.trim() && model.length <= 192 ? model : undefined,
+          });
         await tools.finish(
           complete &&
             (!frame.stop_reason || frame.stop_reason === "end_turn") &&

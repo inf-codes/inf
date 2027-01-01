@@ -6,13 +6,29 @@ import { desktopHarness } from "./browser";
 test("Inf Control delegates independently and the optional Agent Graph follows its tasks", async () => {
   const { home, browser, errors, connect } = await desktopHarness();
   const core = start();
+  const refreshed = Promise.withResolvers<void>();
   try {
     await core.useEchoFixture();
     const { chat: worker } = await core.open("Worker");
     const { chat: owner, project } = await core.open("Coordinator");
     const overview = () => core.plugin("inf.inf-control", "overview");
     const page = browser.pages()[0];
-    await connect(page, core.call);
+    // Both changes must work even when a remote overview takes longer
+    // than the next click. Only the configure receipt has the new revision.
+    let holdOverview = false;
+    await connect(page, async (method, params) => {
+      if (
+        method === "plugin.call" &&
+        "plugin" in params &&
+        params.plugin === "inf.inf-control" &&
+        "method" in params
+      ) {
+        if (params.method === "configure") holdOverview = true;
+        if (params.method === "overview" && holdOverview)
+          await refreshed.promise;
+      }
+      return core.call(method, params);
+    });
     const button = (name: string) =>
       page.getByRole("button", { name, exact: true });
     const shot = async (name: string) => {
@@ -45,6 +61,7 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
       .getByRole("switch", { name: "Auto-archive worker chats" })
       .click();
     await expect.poll(async () => (await overview()).autoArchive).toBe(true);
+    refreshed.resolve();
     await shot("inf-control-settings");
     await button("Close settings").click();
 
@@ -399,6 +416,7 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
     if (process.env.INF_UI_EVIDENCE)
       console.log("Inf Control screenshots", home);
   } finally {
+    refreshed.resolve();
     await browser.close();
     await core.stop();
   }

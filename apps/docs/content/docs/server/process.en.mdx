@@ -61,6 +61,10 @@ For an operation in `mode: "stdio"`, call `await ctx.process.spawn({ binary: "ag
 | `read()`, `readEvent()` | Read an object or an event containing `frame` or `steer`. [Acknowledge steering](/en/ai/providers) after delivery |
 | `cancelWith(message)` | Set a message for the host to send on cancellation |
 | `closeInput()` | End writes when the process waits for end of input |
-| `stop()` | Stop the process. Call from `finally` |
+| `stop()` | Close the process in `finally` |
+
+With Core 1.3.2 or later, pass `reusable: true` to `ctx.process.spawn` if your protocol can resume a session. When `stream.canKeepAlive` is true, call `stop(key)` after a successful turn with no pending work. Use a non-secret key of at most 4096 bytes. On the next call check `stream.reused` against the expected session before sending input. Apply effort and service tier for each new turn, including a return to the default values. Use `read(timeoutMs)` for a bounded handshake on a retained stream. A timeout closes it. A plain `stop()` always closes it.
+
+Codex can keep its App Server and MCP connections open between turns. Core retains up to four idle processes per profile until their last authorized deadline. Only locally bound workspace stdio operations with the full 48-hour provider timeout qualify. Core rechecks the executable and limits reuse to the same chat, workspace, binding, permissions and session options. Each authorized turn gets its own time budget. A new process can resume the saved thread. Never retry a prompt if the server might already have accepted it.
 
 The output limit is 4 MiB per line and 16 MiB per stream. For live providers, `captureImages: true` raises these limits to 32 MiB per line and 128 MiB per stream. For provider streams longer than five minutes, the byte budget renews every five minutes. The line limit always applies. Core returns a single-use `imageRef` for large images. Submit it [before stopping the process](/en/ai/providers). See the [ACP adapter](/en/ai/acp) for a complete protocol.
