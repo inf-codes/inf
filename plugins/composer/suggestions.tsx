@@ -64,6 +64,7 @@ export function trigger(text: string, position: number): Trigger | undefined {
 export function useSuggestions({
   workspaceId,
   current,
+  modelPicker,
   codex,
   acpProvider,
   acpCommands,
@@ -74,6 +75,7 @@ export function useSuggestions({
 }: {
   workspaceId: string;
   current?: Trigger;
+  modelPicker: boolean;
   codex: boolean;
   acpProvider?: string;
   acpCommands: () => Promise<Skill[]>;
@@ -236,20 +238,19 @@ export function useSuggestions({
       action: "mention",
     },
   ];
-  actions.push(
-    {
+  if (modelPicker)
+    actions.push({
       icon: robot,
       label: "Choose model",
       value: "model",
       action: "model",
-    },
-    {
-      icon: gear,
-      label: "Manage providers",
-      value: "providers",
-      action: "providers",
-    },
-  );
+    });
+  actions.push({
+    icon: gear,
+    label: "Manage providers",
+    value: "providers",
+    action: "providers",
+  });
   if (codex || local.length) {
     actions.push({
       icon: lightning,

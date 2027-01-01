@@ -94,6 +94,7 @@ test("GitHub keeps project filters, PR tabs, drafts and position across navigati
   const project = button("Select project");
   const picker = page.getByPlaceholder("Search projects…");
   const requests: Request[] = [];
+  const launches: unknown[] = [];
   const unexpected: string[] = [];
   let first: WorkItem;
   const pulls = [
@@ -201,9 +202,18 @@ test("GitHub keeps project filters, PR tabs, drafts and position across navigati
               { id: "other", path: "/Worktrees/editor" },
               { id: "main", path: "/Projects/inf.codes" },
             ],
-            providers: [{ id: "reviewer", name: "Reviewer" }],
-            previous: { workspaceId: "other", providerId: "reviewer" },
+            providers: [
+              { id: "reviewer", name: "Reviewer" },
+              { id: "inf.provider-freehand", name: "Freehand" },
+            ],
+            previous: {
+              workspaceId: "other",
+              providerId: "inf.provider-freehand",
+            },
           };
+        case "launch":
+          launches.push(request.params);
+          throw Error("Simulated launch failure");
         case "files":
           return {
             nodes: [
@@ -346,6 +356,23 @@ test("GitHub keeps project filters, PR tabs, drafts and position across navigati
     expect(await page.getByLabel("Workspace for studio/inf").inputValue()).toBe(
       "main",
     );
+    const agent = page.getByLabel("Agent", { exact: true });
+    expect(await agent.inputValue()).toBe("");
+    expect(await button("Confirm and start").isDisabled()).toBe(true);
+    await agent.selectOption("reviewer");
+    await page.getByText("Start a read-only review").waitFor();
+    await agent.selectOption("inf.provider-freehand");
+    await page.getByText("Freehand can change files").waitFor();
+    expect(await page.getByText("Start a read-only review").count()).toBe(0);
+    expect(launches).toHaveLength(0);
+    await button("Allow full access and start").click();
+    await expect.poll(() => launches.length).toBe(1);
+    expect(launches[0]).toMatchObject({
+      providerId: "inf.provider-freehand",
+      workspaceId: "main",
+      confirmed: true,
+      allowFullAccess: true,
+    });
     await button("Back").click();
     await table.getByText(pulls[4], { exact: true }).waitFor();
     await page.mouse.move(0, 0);

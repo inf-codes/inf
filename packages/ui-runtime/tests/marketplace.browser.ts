@@ -120,9 +120,23 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
       "inf.provider-antigravity",
       "inf.provider-claude",
       "inf.provider-codex",
+      "inf.provider-freehand",
     ];
     const toggle = (id: string, action: string) =>
       page.getByRole("switch", { name: [action, id].join(" "), exact: true });
+    // The unfiltered catalog previews six cards per category. Freehand and
+    // other providers can be outside that preview, including after reload.
+    async function showAgents() {
+      const agents = page.getByRole("region", { name: "Agents", exact: true });
+      await agents.waitFor();
+      const expand = agents.getByRole("button", {
+        name: "Show all",
+        exact: true,
+      });
+      if (await expand.count()) await expand.click();
+    }
+    await showAgents();
+    await button("Details for Freehand").waitFor();
     for (const id of providerIds) await toggle(id, "Disable").waitFor();
     expect(await button("Details for Test provider").count()).toBe(0);
     expect(await toggle("inf.projects", "Disable").count()).toBe(0);
@@ -309,6 +323,7 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
     await button("Close settings").click();
     await page.setViewportSize({ width: 1200, height: 800 });
     await button("Plugins").click();
+    await showAgents();
     for (const id of providerIds) await toggle(id, "Disable").click();
     for (const id of providerIds) await toggle(id, "Enable").waitFor();
     const enabled = async () =>
@@ -318,6 +333,7 @@ test("plugin catalog keeps tabs, filters and workspace state across desktop and 
     expect(await enabled()).toEqual(providerIds.map(() => false));
     await page.reload();
     await button("Plugins").click();
+    await showAgents();
     for (const id of providerIds) await toggle(id, "Enable").waitFor();
     await shot("disabled");
     await dark("disabled");

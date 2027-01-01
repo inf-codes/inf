@@ -1,6 +1,6 @@
 ---
 title: "Connect agents"
-description: "Set up Codex, Claude Code, Antigravity or an ACP agent on the computer with your project."
+description: "Set up Codex, Claude Code, Antigravity, Freehand or another ACP agent on the computer with your project."
 ---
 
 ## First chat
@@ -9,6 +9,16 @@ description: "Set up Codex, Claude Code, Antigravity or an ACP agent on the comp
 2. Open **Settings → Providers**. On macOS and Linux, the app checks standard paths for supported CLIs. Return to the app window after installing one. For a custom path or generic ACP, choose **Configure** and review the executable.
 3. In **Chats**, choose **Open repository** and select the Git project root on this computer. Create a chat and choose the provider and model below the message field.
 4. Start with a read-only question such as “Where does this project handle keyboard shortcuts and which tests cover them?”
+
+## Freehand mode
+
+1. [Install Freehand](https://github.com/microsoft/FreeHand#install) on the computer with your project, run `freehand login` and select your model in the CLI.
+2. In **Settings → Providers → Freehand**, connect the executable. On macOS and Linux, `command -v freehand` shows the path. Inf adds the `acp` argument.
+3. Click the hand icon below the message field and confirm access for this chat. **Freehand runs commands with your account's permissions without asking again.** It can access the network and files outside the project.
+
+Freehand keeps a separate session for each chat. Turn the mode back on to resume that session. Turning it off or reloading Inf restores your previous model for new messages. Queued messages keep their original permissions.
+
+Confirm full access for each GitHub launch and each message to Freehand in [Inf Control](/en/inf-control). Freehand can modify files even during a pull request review. To schedule an automation, choose a chat whose last completed reply came from Freehand and allow full access for every run of that task. Turning off the chat switch leaves the automation running.
 
 ## When a provider does not respond
 

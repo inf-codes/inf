@@ -511,6 +511,11 @@ test("desktop ships real adapters, excludes the fixture and enforces disabled st
         },
       },
       claude: { operations: { prompt: session } },
+      freehand: {
+        operations: {
+          session: { ...session, args: ["acp"], cwd: "workspace" },
+        },
+      },
     });
     expect(ids(bundled)).not.toContain("inf.provider-test");
     expect(
@@ -538,6 +543,7 @@ test("desktop ships real adapters, excludes the fixture and enforces disabled st
       "inf.provider-antigravity",
       "inf.provider-claude",
       codex,
+      "inf.provider-freehand",
       "inf.push-notifications",
       "inf.theme-assist",
     ]);

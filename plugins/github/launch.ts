@@ -1,6 +1,12 @@
 import { type Input, text } from "@inf.codes/plugin-sdk/server";
 import { detail, fail, type GitHubContext } from "./graphql.ts";
-import { type Detail, link, type Reference, type Targets } from "./model.ts";
+import {
+  type Detail,
+  freehand,
+  link,
+  type Reference,
+  type Targets,
+} from "./model.ts";
 import { checkouts, origin } from "./projects.ts";
 
 export async function targets(
@@ -51,6 +57,12 @@ export async function launch(ctx: GitHubContext, input: Input, ref: Reference) {
   const workspaceId = text(input, "workspaceId");
   const path = text(input, "path");
   const providerId = text(input, "providerId");
+  if (providerId === freehand) {
+    if (input.allowFullAccess !== true)
+      fail("Confirm full access for this Freehand launch.");
+  } else if (input.allowFullAccess !== undefined) {
+    fail("Full access is only available for Freehand.");
+  }
   const key = text(input, "operationId");
   if (!/^[a-zA-Z0-9-]{8,80}$/.test(key)) fail("Invalid operation ID.");
   const { workspaces, providers } = await targets(ctx, ref.repo);
@@ -88,7 +100,12 @@ export async function launch(ctx: GitHubContext, input: Input, ref: Reference) {
     expectedChatRevision: chat.revision,
     expectedLastTurnId: null,
     providerId,
-    permission: ref.kind === "pr" ? "read-only" : "workspace-write",
+    permission:
+      providerId === freehand
+        ? "full"
+        : ref.kind === "pr"
+          ? "read-only"
+          : "workspace-write",
     text: prompt(ref, data),
   });
   // Once Core accepted the turn, a local history failure must not invite another send.

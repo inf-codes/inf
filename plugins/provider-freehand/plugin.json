@@ -1,0 +1,37 @@
+{
+  "id": "inf.provider-freehand",
+  "version": "0.1.0",
+  "minAppVersion": "1.3.1",
+  "minCoreVersion": "1.3.1",
+  "name": "Freehand",
+  "description": "Use Microsoft Freehand in a chat with its own shell, model and session history.",
+  "author": "inf.codes",
+  "category": "Agents",
+  "icon": "ph:hand-palm",
+  "usage": "Run freehand login and connect the freehand executable in Settings → Providers. Turn on Freehand in the composer for a trusted chat. Commands run with your full account access without asking.",
+  "readme": "README.md",
+  "entries": { "server": "server.ts", "view": "ui.tsx", "style": "style.css" },
+  "optional": true,
+  "provider": {
+    "id": "inf.provider-freehand",
+    "name": "Freehand",
+    "optional": true
+  },
+  "permissions": ["provider.run", "values.own", "process.run:freehand/session"],
+  "methods": ["provider.run", "provider.respond"],
+  "binaries": {
+    "freehand": {
+      "source": "installed",
+      "operations": {
+        "session": {
+          "args": ["acp"],
+          "mode": "stdio",
+          "cwd": "workspace",
+          "timeoutMs": 172800000
+        }
+      }
+    }
+  },
+  "requires": { "uiApi": "^1.0.0", "slots": ["composer.actions/v1"] },
+  "viewPermissions": []
+}

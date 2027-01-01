@@ -18,6 +18,7 @@
     "../../plugins/provider-antigravity/*.ts",
     "../../plugins/provider-claude/*.ts",
     "../../plugins/provider-codex/*.ts",
+    "../../plugins/provider-freehand/*.ts",
     "../../plugins/inf-control/server.ts"
   ],
   "exclude": ["tests/fixtures/**/dist"]

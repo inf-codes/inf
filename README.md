@@ -157,6 +157,11 @@ registered project's HEAD. Personal chats have no worktree action.
 For Antigravity, run `agy login` on the computer that hosts your workspace.
 Choose Antigravity in the model picker. Its limits appear in the sidebar's **Limits** panel.
 
+For [Microsoft Freehand](plugins/provider-freehand), run `freehand login`
+and connect the executable in **Settings → Providers → Freehand**. Use
+the hand switch in a trusted chat. Freehand runs shell commands with your
+account's full access and without approval prompts.
+
 Use **Settings → Providers** to choose a default, disable an agent or check
 the connection. Use **Configure** for a custom path, a replacement executable
 or a generic ACP agent. Detection preserves manual paths and explicit disconnects.

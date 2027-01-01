@@ -11,6 +11,7 @@ import {
   arm,
   claim,
   conflict,
+  freehand,
   getTask,
   listTasks,
   nextAt,
@@ -133,7 +134,13 @@ export async function create(ctx: PluginContext, input: Input) {
   const source = text(input, "source");
   const turnId = input.turnId === undefined ? undefined : text(input, "turnId");
   const draft = parsePlan(input.plan);
-  const request = JSON.stringify({ source, turnId, draft });
+  const freehandFullAccess = input.freehandFullAccess === true;
+  const request = JSON.stringify({
+    source,
+    turnId,
+    draft,
+    ...(freehandFullAccess && { freehandFullAccess }),
+  });
   const read = async () => {
     const row = await ctx.db.get<{
       id: string;
@@ -156,21 +163,28 @@ export async function create(ctx: PluginContext, input: Input) {
   );
   if (!workspace || chat.archived) invalid("Source chat is unavailable");
   const turn = await sourceTurn(ctx, source, turnId);
+  const isFreehand = turn.providerId === freehand;
+  if (isFreehand && !freehandFullAccess)
+    invalid("Allow Freehand full access for every run of this task.");
+  if (!isFreehand && freehandFullAccess)
+    invalid("Choose a completed Freehand turn for Freehand access.");
   if (
     !(await ctx.providers.list()).some(
       (p) => p.id === turn.providerId && p.enabled && p.configured,
     )
   )
     invalid("Configure the source provider first");
-  // Only replay inference settings. Never import credentials, session
-  // overrides, attachments, skills or the original access mode.
-  const agent: Agent = {
-    provider: turn.providerId,
-    model: turn.model ?? undefined,
-    effort: turn.effort ?? undefined,
-    serviceTier: turn.serviceTier ?? undefined,
-    promptMode: turn.promptMode ?? undefined,
-  };
+  // Never inherit a turn's access mode. Freehand requires its own consent
+  // for this task, separate from the plan a model can propose.
+  const agent: Agent = isFreehand
+    ? { provider: freehand, permission: "full" }
+    : {
+        provider: turn.providerId,
+        model: turn.model ?? undefined,
+        effort: turn.effort ?? undefined,
+        serviceTier: turn.serviceTier ?? undefined,
+        promptMode: turn.promptMode ?? undefined,
+      };
   const due = await nextAt(ctx, draft);
   await arm(ctx);
   const { changes } = await ctx.db.run({

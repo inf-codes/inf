@@ -41,6 +41,8 @@ If the local agent program speaks the Agent Client Protocol, use `createAcp` in 
 
 The adapter returns a `provider` and a public `catalog` method. Catalog reads run in a private directory and use `session/options` where supported or a disposable `session/new`. The result contains `models` and `commands`. Turn execution uses the workspace. Select the computer, bind the CLI in **Settings → Providers** and check `catalog` [through the CLI](/en/release/testing) before sending a prompt.
 
+If users select the model in the CLI, as they do with Freehand, you can register just the `provider` and declare only the `session` operation. Set `pluginTools: "selected"` in `createAcp` to include Inf tool instructions only for [selected skills](/en/ai/skills).
+
 ## Session lifecycle
 
 1. `initialize` negotiates protocol version 1 with empty `clientCapabilities`. The adapter offers no terminal or filesystem through ACP. Interactive permission requests receive a cancelled response. Sign in to the CLI in advance.

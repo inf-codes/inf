@@ -61,9 +61,24 @@ export async function providerTools(
   input: ProviderRequest,
   models?: Models,
   continueQuestions = false,
+  pluginTools?: "selected",
 ) {
   const skills = await ctx.turn.skills();
-  const definitions = await ctx.turn.tools();
+  const available = await ctx.turn.tools();
+  const definitions =
+    pluginTools === "selected"
+      ? available.filter((tool) =>
+          skills.some(
+            (skill) =>
+              skill.tool === tool.name ||
+              // The delegate skill uses its plugin's existing tool instead
+              // of exporting a second RPC with a generated inf_skill_ name.
+              (skill.plugin === "inf.inf-control" &&
+                skill.name === "delegate" &&
+                tool.name === "inf_control"),
+          ),
+        )
+      : available;
   const calls = new Set<string>();
   const prefixes = new Map<string, string>();
   const skillTools = new Map<string, string>();
@@ -258,12 +273,17 @@ export async function providerTools(
 
   // Invoke only on a successful, complete provider response. If the provider
   // sends an authoritative final text, it must agree with the streamed bytes.
-  async function finish(complete: boolean, finalText?: string) {
+  async function finish(
+    complete: boolean,
+    finalText?: string,
+    usedTool = false,
+  ) {
     const value = candidate;
     candidate = null;
     if (
       value &&
       complete &&
+      (!usedTool || pluginTools === "selected") &&
       !calls.size &&
       (finalText === undefined || value === finalText)
     ) {
@@ -277,6 +297,15 @@ export async function providerTools(
         } catch {
           break;
         }
+        // After a shell command the only permitted fallback is the worker's
+        // final report. Inf Control verifies the turn against the assignment.
+        if (
+          usedTool &&
+          (name !== "inf_control" ||
+            args.action !== "reply" ||
+            args.final !== true)
+        )
+          break;
         const result = await invoke({
           name,
           callId: "fallback",

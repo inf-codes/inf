@@ -1,4 +1,5 @@
 export const maxSteps = 8;
+export const freehand = "inf.provider-freehand";
 export function endedOnce(task: Task) {
   return (
     task.plan.schedule.kind !== "cron" && task.nextAt === null && !task.active

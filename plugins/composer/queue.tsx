@@ -3,8 +3,14 @@ import x from "@iconify-icons/ph/x";
 import { Button } from "@inf.codes/ui/components/button";
 import { errorMessage, Icon, useCore, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useState } from "react";
+import { freehand } from "./models";
 
-type Entry = { id: string; text: string; paused?: boolean };
+type Entry = {
+  id: string;
+  text: string;
+  providerId?: string;
+  paused?: boolean;
+};
 export function Queue({
   chatId,
   running,
@@ -71,7 +77,11 @@ export function Queue({
       {items.map((item) => (
         <div key={item.id} className="flex items-center gap-2 text-dim">
           <Icon glyph={queue} size={15} />
-          <span className="shrink-0 text-[12px]">{tr("Queued")}</span>
+          <span className="shrink-0 text-[12px]">
+            {item.providerId === freehand
+              ? `Freehand · ${tr("Full access")}`
+              : tr("Queued")}
+          </span>
           <span title={item.text} className="truncate text-text">
             {item.text}
           </span>

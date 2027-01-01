@@ -13,11 +13,23 @@ const preference = (id: string) =>
   ({ scope: "chat", id, key: "providerId" }) as const;
 const defaultProvider = { scope: "profile", key: "providerId" } as const;
 const notebook = "inf.provider-notes";
+// Freehand is a temporary, full-access override for an explicit turn.
+const freehand = "inf.provider-freehand";
 const localAgents = new Set([
   "inf.provider-codex",
   "inf.provider-claude",
   "inf.provider-antigravity",
 ]);
+
+function persistentProvider(input: Input) {
+  const id = text(input, "providerId");
+  if (id === freehand)
+    throw new PluginError(
+      "invalid_params",
+      "Enable Freehand in the chat composer.",
+    );
+  return id;
+}
 
 // Plain provider IDs predate per-chat model selection. Keep the two values
 // under one revision to avoid applying a model to a different provider.
@@ -52,7 +64,9 @@ export default definePlugin((ctx) => {
     const available = preferred && providers.some((p) => p.id === preferred);
     // A suggestion is for the interactive composer only. Never change the
     // destination of an automation, a retired provider or a notebook.
-    const ready = providers.filter((p) => p.enabled && p.configured);
+    const ready = providers.filter(
+      (p) => p.enabled && p.configured && p.id !== freehand,
+    );
     const suggestedProviderId =
       !stored &&
       !fallback &&
@@ -72,7 +86,7 @@ export default definePlugin((ctx) => {
   ctx.rpc.handle("setDefaultProvider", (input) =>
     ctx.values.set({
       ...defaultProvider,
-      value: text(input, "providerId"),
+      value: persistentProvider(input),
       expectedRevision: integer(input, "expectedRevision"),
     }),
   );
@@ -81,9 +95,9 @@ export default definePlugin((ctx) => {
       ...preference(text(input, "chatId")),
       value:
         input.model === undefined
-          ? text(input, "providerId")
+          ? persistentProvider(input)
           : {
-              providerId: text(input, "providerId"),
+              providerId: persistentProvider(input),
               model: text(input, "model"),
             },
       expectedRevision:
@@ -129,9 +143,14 @@ export default definePlugin((ctx) => {
     });
     if (!chat.title || (chat.title === "New chat" && chat.revision === 1)) {
       // Only seed an unconfigured chat. A later manual choice always wins.
-      await ctx.values
-        .set({ ...preference(chatId), value: providerId, expectedRevision: 0 })
-        .catch(() => undefined);
+      if (providerId !== freehand)
+        await ctx.values
+          .set({
+            ...preference(chatId),
+            value: providerId,
+            expectedRevision: 0,
+          })
+          .catch(() => undefined);
       const title = Array.from(message.trim().replace(/\s+/gu, " "))
         .slice(0, 80)
         .join("");
@@ -237,7 +256,7 @@ export default definePlugin((ctx) => {
       title: "Fork · " + source.title,
     });
     const { providerId } = await ctx.turns.get({ turnId });
-    await seedProvider(branch.id, providerId);
+    if (providerId !== freehand) await seedProvider(branch.id, providerId);
     return branch;
   });
   ctx.rpc.handle("forward", (input) =>

@@ -27,7 +27,13 @@ export function Retry({ turn }: { turn: Turn }) {
       t.chatId === turn.chatId &&
       ["running", "waiting_for_input"].includes(t.status),
   );
-  if (state?.turns.some((t) => t.retryOf === turn.id)) return null;
+  // Core retries are always read-only. Freehand requires an explicit send
+  // from the composer, where the user can review full access again.
+  if (
+    turn.providerId === "inf.provider-freehand" ||
+    state?.turns.some((t) => t.retryOf === turn.id)
+  )
+    return null;
   async function retry() {
     if (sending.current || pending || error) return;
     sending.current = true;

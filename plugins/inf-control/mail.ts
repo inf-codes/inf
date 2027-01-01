@@ -7,11 +7,11 @@ import {
 import {
   type Call,
   fail,
+  freehand,
   page,
   preferred,
   random,
   ref,
-  resolveAgent,
   type State,
 } from "./contract.ts";
 
@@ -139,15 +139,12 @@ export async function deliver(
   s: Call,
   chainId: string,
   target: Chat,
+  agent: { providerId: string; model?: string; previousTurn: string | null },
   task?: Assignment,
-  creation?: { providerId: string; model?: string },
 ) {
   const { ctx, origin, policy, args } = s;
   if (target.id === origin.chatId || target.archived)
     fail("Choose a different, unarchived chat");
-  const agent = creation
-    ? { ...creation, previousTurn: null }
-    : await resolveAgent(s, target);
   const taskId = task?.taskId ?? (await random(ctx));
   const now = Date.now();
   if (!task) {
@@ -158,7 +155,7 @@ export async function deliver(
         chainId,
         origin.chatId,
         target.id,
-        creation && policy.autoArchive ? policy.revision : null,
+        args.action === "start" && policy.autoArchive ? policy.revision : null,
         target.revision,
       ],
     });
@@ -264,9 +261,9 @@ async function admit(s: State, row: Delivery) {
       expectedChatRevision: row.expectedRevision,
       providerId: row.providerId,
       model: row.model ?? undefined,
-      permission: "read-only",
+      permission: row.providerId === freehand ? "full" : "read-only",
       operationId: `control/${row.taskId}/${row.seq}`,
-      text: `[Inf Control · ${row.assignment ? "assignment" : "message"} · task ${row.taskId} · from ${ref(s, "chat", row.sender)}]\n${row.text}`,
+      text: `[Inf Control · ${row.assignment ? "assignment" : "message"} · task ${row.taskId} · from ${ref(s, "chat", row.sender)}]\n${row.providerId === freehand ? "$inf.inf-control:delegate\n" : ""}${row.text}`,
     });
     if (!(await update(s, row, "admitted", turn.id)))
       await ctx.turns.cancel({ turnId: turn.id });

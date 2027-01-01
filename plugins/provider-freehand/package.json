@@ -1,0 +1,22 @@
+{
+  "name": "@inf.codes/plugin-provider-freehand",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun --no-macros ../../packages/plugin-sdk/build.ts .",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@iconify-icons/ph": "2.0.0",
+    "@inf.codes/plugin-sdk": "workspace:*",
+    "@inf.codes/ui": "workspace:*",
+    "@inf.codes/ui-runtime": "workspace:*",
+    "react": "catalog:"
+  },
+  "devDependencies": {
+    "@inf.codes/tsconfig": "workspace:*",
+    "@types/react": "catalog:",
+    "typescript": "catalog:"
+  }
+}

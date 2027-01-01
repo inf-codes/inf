@@ -83,6 +83,7 @@ const provider = {
   enabled: true,
   configured: true,
 };
+const freehand = "inf.provider-freehand";
 const launch = {
   ...target,
   updatedAt: sample.updatedAt,
@@ -175,6 +176,7 @@ beforeEach(() => {
           { ...provider, configured: false, id: "missing" },
           { ...provider, enabled: false, id: "disabled" },
           { ...provider, id: "inf.provider-notes" },
+          { ...provider, id: freehand, name: "Freehand" },
         ]);
       case "chats.create":
         creations.push(params);
@@ -200,7 +202,7 @@ afterEach(() => {
 test("declares one fixed POST, a Core bearer binding and a view RPC for every method", () => {
   expect(manifest).toMatchObject({
     id: "inf.github",
-    version: "1.2.2",
+    version: "1.2.3",
     minAppVersion: "1.3.1",
     optional: true,
   });
@@ -747,6 +749,8 @@ test("malformed input never reaches the network or an agent", async () => {
     ["work", { ...work, endpoint: "any" }],
     ["launch", { ...launch, confirmed: false }],
     ["launch", { ...launch, text: "override" }],
+    ["launch", { ...launch, permission: "full" }],
+    ["launch", { ...launch, allowFullAccess: true }],
   ] as const) {
     await expect(call(method, params)).rejects.toMatchObject({
       code: "invalid_params",
@@ -843,7 +847,29 @@ test("require exact workspace, path, configured agent and unchanged issue before
   expect(starts).toHaveLength(0);
 });
 
-for (const kind of ["issue", "pr"])
+for (const kind of ["issue", "pr"]) {
+  test(`Freehand ${kind} launch requires separate full access confirmation every time`, async () => {
+    const request = { ...launch, kind, providerId: freehand };
+    for (const allowFullAccess of [undefined, false, "true"]) {
+      await expect(
+        call("launch", { ...request, allowFullAccess }),
+      ).rejects.toMatchObject({ code: "invalid_params" });
+    }
+    expect(requests).toHaveLength(0);
+    expect(creations).toHaveLength(0);
+    replies.push(item(kind === "issue" ? sample : pull));
+    await call("launch", { ...request, allowFullAccess: true });
+    expect(starts).toMatchObject([
+      { providerId: freehand, permission: "full", chatId: "new-chat" },
+    ]);
+    if (kind === "pr") expect(starts[0].text).toContain("read-only");
+    await expect(
+      call("launch", { ...request, operationId: "clicked-0002" }),
+    ).rejects.toMatchObject({ code: "invalid_params" });
+    expect(starts).toHaveLength(1);
+    expect(creations).toHaveLength(1);
+  });
+
   test(`confirmed ${kind} launch binds a fresh snapshot and persists a repository-specific chat link`, async () => {
     const data = kind === "issue" ? sample : pull;
     replies.push(item(data), item(data));
@@ -872,7 +898,7 @@ for (const kind of ["issue", "pr"])
       code: "github_project",
     });
     expect(await call("targets", { repo: repo.toUpperCase() })).toMatchObject({
-      providers: [{ id: provider.id }],
+      providers: [{ id: provider.id }, { id: freehand, name: "Freehand" }],
       previous: { workspaceId: workspace.id, providerId: provider.id },
     });
     expect(await call("detail", { ...issue, kind })).toMatchObject({
@@ -888,3 +914,4 @@ for (const kind of ["issue", "pr"])
       },
     ]);
   });
+}

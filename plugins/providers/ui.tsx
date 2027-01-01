@@ -48,6 +48,7 @@ type Choice = {
 };
 const codex = "inf.provider-codex";
 const antigravity = "inf.provider-antigravity";
+const freehand = "inf.provider-freehand";
 
 function Connection({
   identity,
@@ -215,6 +216,12 @@ function Connection({
               {tr("in Terminal to sign in on this computer.")}
             </>
           )
+        ) : tool.plugin === freehand ? (
+          <>
+            {tr("Run")} <code>freehand login</code>{" "}
+            {tr("in Terminal to sign in on this computer.")}{" "}
+            {tr("New sessions use the model set in the Freehand CLI.")}
+          </>
         ) : isCodex ? (
           tr(
             "Uses the local Codex CLI account. Checking lists models without sending a prompt. Chats start read-only. You can allow workspace edits for one message.",
@@ -349,6 +356,7 @@ type Machine = {
 const kinds: Record<string, string> = {
   [codex]: "Codex App Server",
   [antigravity]: "Antigravity CLI",
+  [freehand]: "Freehand CLI",
   "inf.provider-claude": "Claude Code CLI",
   "inf.provider-acp": "ACP",
 };
@@ -363,6 +371,7 @@ function DiscoverOnFocus() {
       (p) =>
         p.provider &&
         p.id !== "inf.provider-acp" &&
+        p.id !== freehand &&
         p.enabled !== false &&
         p.configured === false &&
         !p.bindingRevision,
@@ -425,7 +434,10 @@ function MachinePage({
     (p) => p.provider,
   );
   const providers = installed.flatMap((p) =>
-    p.provider && p.enabled !== false && p.configured !== false
+    p.provider &&
+    p.provider.id !== freehand &&
+    p.enabled !== false &&
+    p.configured !== false
       ? [p.provider]
       : [],
   );
@@ -628,6 +640,13 @@ function MachinePage({
                       </span>
                     )}
                   </div>
+                  {id === freehand && (
+                    <p className="mt-2 text-[13px] text-muted-foreground">
+                      {tr(
+                        "Freehand runs commands with your account’s full permissions without asking first. Enable it separately in each chat.",
+                      )}
+                    </p>
+                  )}
                   {visible &&
                     identity &&
                     binaries.map((tool) => (

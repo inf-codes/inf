@@ -11,6 +11,7 @@ import {
   type Call,
   command,
   fail,
+  freehand,
   lookup,
   models,
   page,
@@ -217,7 +218,12 @@ async function execute(s: Call, approved?: string) {
   const isMail = !!args.message;
   if (isMail && s.policy.quota === 0)
     fail("Agent messaging is off in Inf Control settings.", "messaging_off");
-  const agent = create ? await resolveAgent(s, source, true) : undefined;
+  const agent = create
+    ? await resolveAgent(s, source, true)
+    : isMail && chat
+      ? await resolveAgent(s, chat)
+      : undefined;
+  const fullAccess = isMail && agent?.providerId === freehand;
   if (
     agent &&
     args.model &&
@@ -249,6 +255,8 @@ async function execute(s: Call, approved?: string) {
   if (create && !slug && !workspace && args.project !== "none")
     fail("Attach the project's default worktree first");
   if (
+    approved !== undefined ||
+    fullAccess ||
     args.worktree ||
     (origin.tool?.fallback && !isMail) ||
     (action === "archive" && chat?.id === source.id)
@@ -263,6 +271,7 @@ async function execute(s: Call, approved?: string) {
         message: args.message,
         provider: agent?.providerId,
         model: args.model ?? agent?.model,
+        fullAccess: fullAccess || undefined,
         workspacePath: args.worktree
           ? slug
             ? `${project?.path}-${slug}`
@@ -271,6 +280,7 @@ async function execute(s: Call, approved?: string) {
         branch: slug ? `inf/${slug}` : undefined,
       },
       revision: chat?.revision,
+      previousTurn: fullAccess && chat ? agent?.previousTurn : undefined,
       sourceRevision: source.revision,
       workspaceId: workspace?.id,
       projectId: project?.id,
@@ -313,26 +323,38 @@ async function execute(s: Call, approved?: string) {
       title: text(args, "title").trim(),
       operationId: origin.key,
     });
-    await ctx.rpc.call({
-      plugin: "inf.conversation",
-      method: "setProvider",
-      params: {
-        chatId: next.id,
-        providerId: agent.providerId,
-        model: args.model ?? agent.model,
-        expectedRevision: 0,
-      },
-    });
+    if (agent.providerId === freehand) {
+      if (!chainId)
+        await ctx.values.set({
+          scope: "chat",
+          id: next.id,
+          key: "recipient",
+          value: freehand,
+          expectedRevision: 0,
+        });
+    } else
+      await ctx.rpc.call({
+        plugin: "inf.conversation",
+        method: "setProvider",
+        params: {
+          chatId: next.id,
+          providerId: agent.providerId,
+          model: args.model ?? agent.model,
+          expectedRevision: 0,
+        },
+      });
     await link(s, next);
     if (chainId)
-      return deliver(s, chainId, next, undefined, {
+      return deliver(s, chainId, next, {
         providerId: agent.providerId,
         model: args.model ?? agent.model,
+        previousTurn: null,
       });
     return { status: "created", chat: summary(next) };
   }
   if (!chat) fail("Choose a chat");
-  if (chainId) return deliver(s, chainId, chat, replying?.assignment);
+  if (chainId && agent)
+    return deliver(s, chainId, chat, agent, replying?.assignment);
   const edit = { chatId: chat.id, expectedRevision: chat.revision };
   if (action === "rename")
     await ctx.chats.rename({ ...edit, title: text(args, "title").trim() });

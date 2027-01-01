@@ -4,7 +4,14 @@ import { type Turn, useArea, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useMemo, useState } from "react";
 import { useModelLoader } from "./catalog";
 import type { Options } from "./drafts";
-import { type AgentInfo, type Choice, codex, notes, usesAcp } from "./models";
+import {
+  type AgentInfo,
+  type Choice,
+  codex,
+  freehand,
+  notes,
+  usesAcp,
+} from "./models";
 
 function glyph(id: string) {
   const Glyph = id === notes ? MessageSquareOff : Bot;
@@ -34,7 +41,7 @@ export function useProvider(
   const providers: AgentInfo[] = useMemo(
     () =>
       (plugins ?? []).flatMap(({ provider: p, enabled, configured }) =>
-        p && enabled !== false && configured !== false
+        p && p.id !== freehand && enabled !== false && configured !== false
           ? [
               {
                 ...p,

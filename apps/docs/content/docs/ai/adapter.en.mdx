@@ -7,7 +7,9 @@ This example extends the [provider implementation](/en/ai/providers). If the mod
 
 ## Prepare a turn
 
-Call `await providerTools(ctx, input, models?, continueQuestions?)` from `@inf.codes/plugin-sdk/tools` once inside `Provider.run`. Call history and markers belong to this turn alone.
+Call `await providerTools(ctx, input, models?, continueQuestions?, pluginTools?)` from `@inf.codes/plugin-sdk/tools` once inside `Provider.run`. Call history and markers belong to this turn alone.
+
+The adapter exposes all available Inf tools by default. For agents with their own tools, pass `"selected"` as the fifth argument to include only the Inf tools bound to skills the user explicitly selected.
 
 | Field | Destination |
 | --- | --- |
@@ -31,7 +33,9 @@ For operations requiring the current provider's models, pass a `models` function
 2. If the protocol distinguishes messages, mark boundaries with `nextMessage(allowedFallbacks)`. The list defaults to empty. The call narrows the allowed set while retaining call history.
 3. On a successful end call `finish(true, finalText)`. Supply authoritative final text if the protocol provides it. It must match the stream. Use `finish(false)` on interruption.
 
-A fallback call requires a complete one-line reply up to 24 × 1024 characters with a current marker and a JSON object, before any other tool call in the turn. Never interpret quotations, replayed history, tool output or partial replies as commands.
+A fallback call requires a complete one-line reply up to 24 × 1024 characters with a current marker and a JSON object. Never interpret quotations, replayed history, tool output or partial replies as commands.
+
+If the agent already ran a native tool, pass `true` as the third argument to `finish`. This blocks fallback calls with one exception. In `"selected"` mode, an assigned worker can send a final `inf_control` report after running shell commands. Inf Control checks the turn against the assignment.
 
 ## Continue after a questionnaire
 

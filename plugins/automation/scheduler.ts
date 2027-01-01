@@ -15,8 +15,10 @@ export type Plan = {
   timezone: string;
   target: "source" | "new";
 };
+export const freehand = "inf.provider-freehand";
 export type Agent = {
   provider: string;
+  permission?: "full";
   model?: string;
   effort?: string;
   serviceTier?: string;
@@ -217,6 +219,9 @@ async function finish(
 
 async function submit(ctx: PluginContext, run: Attempt, previous?: Turn) {
   const agent: Agent = JSON.parse(run.agent);
+  const isFreehand = agent.provider === freehand;
+  if (isFreehand && agent.permission !== "full")
+    throw new PluginError("permission_denied", "Freehand access not granted");
   const plan: Plan = JSON.parse(run.plan);
   const step = previous ? run.step + 1 : 0;
   // Any crash after this transition and before the durable receipt requires
@@ -251,16 +256,18 @@ async function submit(ctx: PluginContext, run: Attempt, previous?: Turn) {
         sql: "UPDATE attempts SET chatId=? WHERE id=?",
         params: [chat.id, run.id],
       });
-      await ctx.rpc.call({
-        plugin: "inf.conversation",
-        method: "setProvider",
-        params: {
-          chatId: chat.id,
-          providerId: agent.provider,
-          model: agent.model,
-          expectedRevision: 0,
-        },
-      });
+      // The automation's Freehand grant never applies to manual messages.
+      if (!isFreehand)
+        await ctx.rpc.call({
+          plugin: "inf.conversation",
+          method: "setProvider",
+          params: {
+            chatId: chat.id,
+            providerId: agent.provider,
+            model: agent.model,
+            expectedRevision: 0,
+          },
+        });
     } else chat = await ctx.chats.get({ chatId: run.chatId });
   }
   const chatId = chat.id;
@@ -292,7 +299,7 @@ async function submit(ctx: PluginContext, run: Attempt, previous?: Turn) {
     effort: agent.effort,
     serviceTier: agent.serviceTier,
     promptMode: agent.promptMode,
-    permission: "read-only",
+    permission: isFreehand ? "full" : "read-only",
     text: plan.steps[step],
     expectedLastTurnId: last?.id ?? null,
     expectedChatRevision: chat.revision,

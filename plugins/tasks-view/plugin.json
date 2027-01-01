@@ -1,6 +1,6 @@
 {
   "id": "inf.tasks-view",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "minAppVersion": "1.3.1",
   "name": "Automations",
   "description": "Schedule agent tasks, follow their runs and manage plugin jobs.",

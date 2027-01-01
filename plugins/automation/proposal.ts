@@ -147,6 +147,7 @@ export function registerProposals(ctx: PluginContext) {
       proof,
       requestId: `proposal:${turnId}`,
       plan: input.plan,
+      freehandFullAccess: input.freehandFullAccess,
     });
   });
 }

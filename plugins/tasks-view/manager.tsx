@@ -30,7 +30,7 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { Filters, ProjectMenu, Tabs } from "./board";
 import { Editor } from "./editor";
-import { dateTime, endedOnce, type Run, type Task } from "./model";
+import { dateTime, endedOnce, freehand, type Run, type Task } from "./model";
 import {
   asRow,
   type Source,
@@ -201,13 +201,18 @@ function Detail({
         </p>
         <p className="text-xs text-muted-foreground">
           {[
-            agent.provider,
+            agent.provider === freehand ? "Freehand" : agent.provider,
             agent.model,
             plan.target === "new" ? "New chat per run" : "Same chat",
           ]
             .filter(Boolean)
             .join(" · ")}
         </p>
+        {agent.provider === freehand && (
+          <p className="text-sm font-medium text-destructive">
+            {tr("Full access without approval on every run")}
+          </p>
+        )}
         <Button
           variant="link"
           size="sm"

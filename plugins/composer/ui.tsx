@@ -46,9 +46,10 @@ import {
   renumber,
   resized,
 } from "./files";
+import { useFreehand } from "./freehand";
 import { deleteInline, InlineFiles, insertInline } from "./inline-files";
 import { ModelButton } from "./model-button";
-import { type Choice, codex, notes, usesAcp } from "./models";
+import { type Choice, codex, freehand, notes, usesAcp } from "./models";
 import { Destination, Usage, useDevice } from "./options";
 import { FullAccess, PermissionMenu } from "./permission-menu";
 import {
@@ -187,12 +188,17 @@ function Editor({
   const [current, suggest] = useState<Trigger>();
   const [queueRevision, refreshQueue] = useState(0);
   const suggestion = provider?.suggestedProviderId;
-  const providerId =
-    turn?.providerId ??
+  const mode = useFreehand(draftKey, fresh, turn?.providerId);
+  const baseProvider =
     draft.selectedProvider ??
-    (!last || last.providerId === suggestion ? suggestion : undefined) ??
+    (!last || last.providerId === suggestion || last.providerId === freehand
+      ? suggestion
+      : undefined) ??
     provider?.providerId ??
     "";
+  const providerId =
+    turn?.providerId ?? (mode.active ? freehand : baseProvider);
+  const isFreehand = providerId === freehand;
   const device = useDevice();
   const savedModel =
     providerId === provider?.providerId ? provider.model : undefined;
@@ -202,7 +208,8 @@ function Editor({
     last,
     revision,
   );
-  const { providers, available } = catalog;
+  const { providers } = catalog;
+  const available = isFreehand ? mode.active : catalog.available;
   const [unconfirmedStop, setUnconfirmedStop] = useState<string>();
   const isCodex = available && providerId === codex && !waiting;
   const permissionScope = isCodex
@@ -234,7 +241,7 @@ function Editor({
     length <= 4096;
   const usage =
     last?.providerId === providerId &&
-    (!draft.model || last.model === draft.model)
+    (isFreehand || !draft.model || last.model === draft.model)
       ? last.usage
       : undefined;
 
@@ -339,6 +346,7 @@ function Editor({
       preparing.current ||
       (!answer && !enabled) ||
       live.busy ||
+      (isFreehand && !mode.current()) ||
       (isCodex && !access.current()) ||
       (steer && !steerEligible)
     )
@@ -388,7 +396,16 @@ function Editor({
         patch({ createdChatId: destination, inFlight: "send" });
         if (!mounted.current)
           throw Error("Chat created. Return to this draft to send.");
-        if (isCodex && !access.current())
+        // A new draft has no saved provider yet. Preserve its explicit choice
+        // for when the user turns Freehand off, without persisting the grant.
+        if (isFreehand && draft.selectedProvider) {
+          await plugin("inf.conversation", "setProvider", {
+            chatId: destination,
+            providerId: draft.selectedProvider,
+            expectedRevision: 0,
+          });
+        }
+        if ((isCodex && !access.current()) || (isFreehand && !mode.current()))
           throw Error("Permissions changed. Check this draft before sending.");
         phase = "send";
       }
@@ -429,6 +446,7 @@ function Editor({
                 }
               : {}),
             ...(isAcp ? { sessionOptions: draft.sessionOptions } : {}),
+            ...(isFreehand ? { permission: "full" } : {}),
             ...(isCodex ? { permission: access.value } : {}),
           },
         );
@@ -450,6 +468,7 @@ function Editor({
       };
       if (fresh) {
         const key = keyFor(state?.identity.nodeId, destination);
+        if (isFreehand) mode.transfer(key);
         const existing = store.get(key);
         if (
           !existing.text &&
@@ -776,6 +795,7 @@ function Editor({
   }
 
   const suggestions = useSuggestions({
+    modelPicker: !isFreehand,
     acpCommands: catalog.commands,
     workspaceId,
     current,
@@ -1307,13 +1327,30 @@ function Editor({
               />
               <Slot
                 name="composer.actions/v1"
-                context={{ chat: selection.chat, turn }}
+                context={{
+                  chat: selection.chat,
+                  turn,
+                  freehand: mode.control(
+                    device,
+                    locked ||
+                      reading ||
+                      !!turn ||
+                      pending ||
+                      !!error ||
+                      !!problem ||
+                      !provider,
+                    () => {
+                      close();
+                      edit({});
+                    },
+                  ),
+                }}
               />
               <div
                 data-prompt-controls=""
                 className="ml-auto flex min-w-0 shrink items-center gap-1 @max-[23rem]/editor:gap-0"
               >
-                {!waiting && (
+                {!waiting && !mode.active && (
                   <ModelButton
                     selector={{
                       ...catalog,

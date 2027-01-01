@@ -1,4 +1,5 @@
 import { Button } from "@inf.codes/ui/components/button";
+import { Checkbox } from "@inf.codes/ui/components/checkbox";
 import {
   Dialog,
   DialogContent,
@@ -23,6 +24,7 @@ import { type FormEvent, useEffect, useId, useRef, useState } from "react";
 import {
   dateTime,
   endedOnce,
+  freehand,
   localZone,
   maxSteps,
   type Plan,
@@ -249,15 +251,23 @@ export function Editor({
     .slice()
     .reverse()
     .find((t) => t.chatId === source && t.status === "completed");
+  const provider =
+    proposal?.agent.provider ?? task?.agent.provider ?? turn?.providerId;
+  const turnId = proposal?.turnId ?? turn?.id;
+  const [approved, approve] = useState<string>();
+  const accessHint = useId();
+  const needsAccess = provider === freehand && !task;
+  const allowed = !needsAccess || (!!turnId && turnId === approved);
   const title =
     data.title.trim() || data.steps[0].trim().split("\n")[0].slice(0, 80);
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving.current || !source || !title) return;
+    if (saving.current || !source || !title || !allowed) return;
     saving.current = true;
     save(true);
     fail("");
     const verified = proposal && "proof" in proposal ? proposal : undefined;
+    const access = needsAccess ? { freehandFullAccess: true } : {};
     const plan = {
       ...data,
       title,
@@ -274,12 +284,19 @@ export function Editor({
               : "edit"
             : "create",
         verified
-          ? { source, turnId: verified.turnId, proof: verified.proof, plan }
+          ? {
+              source,
+              turnId: verified.turnId,
+              proof: verified.proof,
+              plan,
+              ...access,
+            }
           : task
             ? { id: task.id, version: task.version, plan }
             : {
                 source,
-                turnId: proposal?.turnId ?? turn?.id,
+                turnId,
+                ...access,
                 // Reopening the same saved reply after a lost response must
                 // reuse its creation receipt, even on another paired device.
                 requestId: proposal ? `message:${proposal.turnId}` : requestId,
@@ -328,7 +345,10 @@ export function Editor({
               value={source}
               disabled={!!task || !!proposal}
               required
-              onChange={(e) => choose(e.target.value)}
+              onChange={(e) => {
+                approve(undefined);
+                choose(e.target.value);
+              }}
             >
               {!chats.some((c) => c.id === source) && (
                 <NativeSelectOption value={source}>
@@ -346,9 +366,7 @@ export function Editor({
             {!source
               ? tr("Complete a turn with an agent in a chat first.")
               : [
-                  proposal?.agent.provider ??
-                    task?.agent.provider ??
-                    turn?.providerId,
+                  provider === freehand ? "Freehand" : provider,
                   proposal?.agent.model ?? task?.agent.model ?? turn?.model,
                 ]
                   .filter(Boolean)
@@ -411,6 +429,37 @@ export function Editor({
             </Label>
           </div>
           <Preview timezone={data.timezone} schedule={data.schedule} />
+          {provider === freehand && (
+            <div className="space-y-2 rounded-lg border border-destructive/30 bg-destructive/5 p-3">
+              {needsAccess && (
+                <Label className="leading-snug">
+                  <Checkbox
+                    checked={allowed}
+                    disabled={busy}
+                    aria-label={tr(
+                      "Allow Freehand full access for every run of this task",
+                    )}
+                    aria-describedby={accessHint}
+                    onCheckedChange={(checked) =>
+                      approve(checked ? turnId : undefined)
+                    }
+                  />
+                  {tr("Allow Freehand full access for every run of this task")}
+                </Label>
+              )}
+              <p id={accessHint} className="text-sm text-destructive">
+                {tr(
+                  "Freehand can run commands, access the network and edit files outside the project on {device} without asking.",
+                  {
+                    device:
+                      selected && selected !== "This computer"
+                        ? selected
+                        : tr("this computer"),
+                  },
+                )}
+              </p>
+            </div>
+          )}
           <p className="text-xs text-muted-foreground">
             {tr(
               "Each step starts an agent turn and may incur provider charges.",
@@ -433,7 +482,11 @@ export function Editor({
             <Button
               type="submit"
               disabled={
-                busy || !source || !title || data.steps.some((s) => !s.trim())
+                busy ||
+                !source ||
+                !title ||
+                !allowed ||
+                data.steps.some((s) => !s.trim())
               }
             >
               {busy

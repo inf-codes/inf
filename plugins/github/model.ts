@@ -1,4 +1,5 @@
 export const pluginId = "inf.github";
+export const freehand = "inf.provider-freehand";
 export type Kind = "issue" | "pr";
 export type State = "OPEN" | "CLOSED" | "MERGED";
 export type Field = "labels" | "assignees";

@@ -162,6 +162,13 @@ export function Review({
           </>
         )}
       </dl>
+      {draft.fullAccess && (
+        <p className="font-medium text-destructive">
+          {tr(
+            "Freehand will have full access for this message. It can run commands, change files outside the project and access the network without asking.",
+          )}
+        </p>
+      )}
       {draft.message && (
         <>
           <p
@@ -183,11 +190,12 @@ export function Review({
         <div className="flex flex-wrap gap-2">
           <Button
             size="sm"
+            variant={draft.fullAccess ? "destructive" : "default"}
             className="min-h-10"
             disabled={session.busy}
             onClick={() => decide(true)}
           >
-            {tr("Confirm")}
+            {draft.fullAccess ? tr("Allow full access once") : tr("Confirm")}
           </Button>
           <Button
             variant="outline"

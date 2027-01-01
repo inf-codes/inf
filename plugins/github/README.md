@@ -1,6 +1,6 @@
 # GitHub for Inf
 
-Open **GitHub** in the workbench on desktop or a paired phone. The selected computer runs the plugin and sends GitHub requests. This optional plugin is `inf.github` version `1.2.1`.
+Open **GitHub** in the workbench on desktop or a paired phone. The selected computer runs the plugin and sends GitHub requests. This optional plugin is `inf.github` version `1.2.3`.
 
 ## Connect
 
@@ -29,9 +29,11 @@ Switching to Chats or another tool preserves the open item, tab, unsent comment 
 
 ## Start a chat
 
-Use **Start** on a row or choose the agent action on an item. Select a matching checkout and a configured provider on this computer. Verify the full path and press **Confirm and start**. Inf checks the current origin and workspace again before launching. It requests workspace write access for issue work and read-only access for reviews. The plugin does not clone, switch branches or fetch commits. Make sure both revisions are present locally for a review.
+Use **Start** on a row or choose the agent action on an item. Select a matching checkout and a configured provider on this computer. Verify the full path and press **Confirm and start**. Inf checks the current origin and workspace again before launching. By default, it requests workspace write access for issue work and read-only access for reviews. The plugin does not clone, switch branches or fetch commits. Make sure both revisions are present locally for a review.
 
-The provider receives a new chat with the item link, title, state, up to 12,000 description characters and, for reviews, the base and head commit IDs. Provider usage may incur charges. The prompt treats GitHub text as untrusted and asks the agent to verify the checkout and avoid publishing changes. Inf keeps the conversation in chat history. The plugin stores only repository, item, workspace, provider and chat identifiers in its own SQLite table. The latest successful choice for a repository is suggested next time. Recent linked chats are available from the item.
+**Freehand** requires a fresh selection and **Allow full access and start** for each launch. Freehand runs commands with your account’s permissions without asking first. Even on a pull request, read-only review is a prompt instruction. Freehand can still change files outside the workspace.
+
+The provider receives a new chat with the item link, title, state, up to 12,000 description characters and, for reviews, the base and head commit IDs. Provider usage may incur charges. The prompt treats GitHub text as untrusted and asks the agent to verify the checkout and avoid publishing changes. Inf keeps the conversation in chat history. The plugin stores only repository, item, workspace, provider and chat identifiers in its own SQLite table. Inf suggests the previous provider for a repository unless it was Freehand. Recent linked chats are available from the item.
 
 ## Local checks
 

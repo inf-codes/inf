@@ -2,6 +2,7 @@ import type { ReactNode } from "react";
 import type { Options } from "./drafts";
 
 export const codex = "inf.provider-codex";
+export const freehand = "inf.provider-freehand";
 export const notes = "inf.provider-notes";
 export function usesAcp(provider: string) {
   return (

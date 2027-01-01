@@ -90,7 +90,12 @@ function catalog(session: Input) {
 }
 
 type Rpc = (method: string, params: Input) => Promise<Input>;
-type Agent = { binary: string; clientInfo: { name: string; version: string } };
+type Agent = {
+  binary: string;
+  clientInfo: { name: string; version: string };
+  /** Only include tools bound to skills explicitly selected for this turn. */
+  pluginTools?: "selected";
+};
 async function initialize(request: Rpc, clientInfo: Agent["clientInfo"]) {
   const init = await request("initialize", {
     protocolVersion: 1,
@@ -164,8 +169,10 @@ function connection(
   let seq = 0;
   return async (method: string, params: Input) => {
     const id = ++seq;
+    const calls = new Map<string, { kind: string; title: string }>();
     let configOptions: unknown;
     let textOnly = true;
+    let usedTool = false;
     await stream.write({ jsonrpc: "2.0", id, method, params });
     while (true) {
       const frame = await stream.read();
@@ -231,12 +238,30 @@ function connection(
             update.sessionUpdate === "tool_call" ||
             update.sessionUpdate === "tool_call_update"
           )
-            textOnly = false;
+            usedTool = true;
           if (
             (update.sessionUpdate === "tool_call" ||
               update.sessionUpdate === "tool_call_update") &&
             typeof update.toolCallId === "string"
           ) {
+            // ACP updates are partial. Freehand sends the command title and
+            // kind only once, before streaming its output and final status.
+            const previous = calls.get(update.toolCallId);
+            const label = {
+              kind:
+                update.kind === "execute"
+                  ? "Command"
+                  : update.kind === "edit"
+                    ? "Changes"
+                    : (previous?.kind ?? "Tool"),
+              title:
+                typeof update.title === "string"
+                  ? update.title
+                  : (previous?.title ?? "Agent tool"),
+            };
+            if (update.status === "completed" || update.status === "failed")
+              calls.delete(update.toolCallId);
+            else calls.set(update.toolCallId, label);
             const details = rows(update.content).flatMap((part) => {
               if (
                 part.type === "content" &&
@@ -261,22 +286,13 @@ function connection(
             await ctx.turn.report({
               activity: {
                 id: update.toolCallId,
-                kind:
-                  update.kind === "execute"
-                    ? "Command"
-                    : update.kind === "edit"
-                      ? "Changes"
-                      : "Tool",
+                ...label,
                 detail: details.join("\n").slice(0, 8000) || undefined,
                 paths: rows(update.locations)
                   .flatMap((l) =>
                     typeof l.path === "string" ? [l.path.slice(0, 512)] : [],
                   )
                   .slice(0, 32),
-                title:
-                  typeof update.title === "string"
-                    ? update.title
-                    : "Agent tool",
                 status:
                   typeof update.status === "string" ? update.status : undefined,
               },
@@ -306,7 +322,7 @@ function connection(
       }
       const response = object(frame.result ?? {});
       if (method === "session/prompt" && response.stopReason === "end_turn")
-        await reply?.finish(textOnly);
+        await reply?.finish(textOnly, undefined, usedTool);
       if (!response.configOptions && configOptions)
         response.configOptions = configOptions;
       return response;
@@ -316,7 +332,7 @@ function connection(
 
 async function prompt(
   ctx: PluginContext,
-  { binary, clientInfo }: Agent,
+  { binary, clientInfo, pluginTools }: Agent,
   input: ProviderRequest,
 ): Promise<ProviderResult> {
   const agent = await ctx.process.spawn({
@@ -325,7 +341,13 @@ async function prompt(
   });
   try {
     let session: Input;
-    const tools = await providerTools(ctx, input, () => catalog(session), true);
+    const tools = await providerTools(
+      ctx,
+      input,
+      () => catalog(session),
+      true,
+      pluginTools,
+    );
     const request = connection(agent, ctx, [], tools);
     const capabilities = await initialize(request, clientInfo);
     const canLoad = capabilities.loadSession === true;

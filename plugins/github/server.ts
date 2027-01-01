@@ -328,7 +328,7 @@ export default definePlugin((ctx) => {
   });
   register(
     "launch",
-    `${write} workspaceId path providerId updatedAt operationId confirmed`,
+    `${write} workspaceId path providerId updatedAt operationId confirmed allowFullAccess`,
     (ctx, input) => launch(ctx, input, ref(input)),
   );
 });

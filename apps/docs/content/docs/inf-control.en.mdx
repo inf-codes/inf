@@ -9,6 +9,8 @@ Enable **Inf Control** in **Plugins**. Type `$` and select `$inf.inf-control:del
 
 A new worker in the same workspace appears as a subchat. For parallel edits choose a [separate Git worktree](/en/worktrees). Review the proposed path, branch and action before confirming.
 
+For [Freehand](/en/agents), specify `provider: "freehand"` and omit the model. Review the message and computer before approving full access for each delivery. Freehand can run commands and modify files outside the project.
+
 ## Check the result
 
 Open **Chat tasks** above the draft. Expand **Details** for deliveries and replies. Jump to the other chat or stop the chain. A completed delivery means a turn ran. The worker sends a final report with `reply` and `final: true`. Enable **Agent Graph** separately for a diagram of connections.

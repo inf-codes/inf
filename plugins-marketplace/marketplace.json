@@ -121,6 +121,10 @@
       "repository": "https://github.com/inf-codes/inf"
     },
     {
+      "id": "inf.provider-freehand",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
       "id": "inf.providers",
       "repository": "https://github.com/inf-codes/inf"
     },

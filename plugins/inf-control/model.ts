@@ -28,6 +28,7 @@ export interface Proposal {
   proof: string;
   expiresAt?: number;
   provider?: string;
+  fullAccess?: boolean;
   model?: string;
 }
 export interface Overview {

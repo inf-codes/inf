@@ -29,6 +29,7 @@ import {
   type Choice,
   type Detail,
   type Field,
+  freehand,
   link,
   type Note,
   type Page,
@@ -71,13 +72,13 @@ function Agent({
         workspaces.find((w) => w.id === previous?.workspaceId) ??
         (workspaces.length === 1 ? workspaces[0] : undefined))
       : workspaces.find((w) => w.id === picked);
-  const provider = providers.find(
-    (p) =>
-      p.id ===
-      (chosen ??
-        previous?.providerId ??
-        (providers.length === 1 ? providers[0].id : undefined)),
-  );
+  // Full access always requires a fresh selection, even for a single agent.
+  const suggested =
+    previous?.providerId ??
+    (providers.length === 1 ? providers[0].id : undefined);
+  const selection = chosen ?? (suggested === freehand ? undefined : suggested);
+  const provider = providers.find((p) => p.id === selection);
+  const isFreehand = provider?.id === freehand;
   const confirm = () => {
     if (!workspace || !provider) return;
     const key = JSON.stringify([
@@ -104,6 +105,7 @@ function Agent({
         path: workspace.path,
         providerId: provider.id,
         confirmed: true,
+        ...(isFreehand && { allowFullAccess: true }),
         operationId: attempt.current.id,
       },
       ({ chatId }) => openChat(chatId),
@@ -161,9 +163,11 @@ function Agent({
         <p>{tr("Enable and configure an agent in Settings first.")}</p>
       ) : (
         <p className="text-muted-foreground">
-          {data.pull
-            ? tr("Start a read-only review")
-            : tr("Allow local changes")}
+          {isFreehand
+            ? tr("Start with full access")
+            : data.pull
+              ? tr("Start a read-only review")
+              : tr("Allow local changes")}
           {workspace && (
             <>
               {" "}
@@ -178,13 +182,24 @@ function Agent({
           {tr(". Usage may incur charges.")}
         </p>
       )}
+      {isFreehand && (
+        <p className="text-sm font-medium">
+          {tr(
+            "Freehand can change files outside the workspace and run commands without asking, even during reviews.",
+          )}
+        </p>
+      )}
       {notice}
       <div className="flex flex-wrap justify-end gap-2">
         <Button variant="ghost" disabled={busy} onClick={close}>
           {tr("Cancel")}
         </Button>
         <Button onClick={confirm} disabled={!workspace || !provider || busy}>
-          {busy ? tr("Starting…") : tr("Confirm and start")}
+          {busy
+            ? tr("Starting…")
+            : isFreehand
+              ? tr("Allow full access and start")
+              : tr("Confirm and start")}
         </Button>
       </div>
     </section>
