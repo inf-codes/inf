@@ -13,7 +13,8 @@ use std::sync::{
 };
 use std::time::{Duration, Instant};
 
-const URL: &str = "https://raw.githubusercontent.com/inf-codes/inf/plugins-v1";
+const URL: &str =
+    "https://raw.githubusercontent.com/inf-codes/inf/main/plugins-marketplace/official";
 const LIMIT: usize = 16 * 1024 * 1024;
 const INTERVAL: Duration = Duration::from_secs(6 * 3600);
 

@@ -12,7 +12,7 @@ These trusted views share the desktop WebView and access the whole local snapsho
 
 ## Publish official plugins
 
-Release builds of desktop and headless Core check the public `plugins-v1` branch of `inf-codes/inf` at startup and every six hours while clients poll. **Plugins → Check for updates** also asks the selected computer to check. Only the computer fetches the complete distribution. It verifies the P-256 index, the size and SHA-256 of the referenced file, each signed UI and its matching server digest, and the plugin manifests before staging. The community directory and community publishing keys cannot authorize this channel.
+Release builds of desktop and headless Core check [`plugins-marketplace/official/index.json`](../../plugins-marketplace/official/index.json) on the `main` branch of `inf-codes/inf` at startup and every six hours while clients poll. **Plugins → Check for updates** also asks the selected computer to check. Only the computer fetches the complete distribution. It verifies the P-256 index, the size and SHA-256 of the referenced file, each signed UI and its matching server digest, and the plugin manifests before staging. The community directory and community publishing keys cannot authorize this channel.
 
 Core checks new server modules before activation. Compatible plugins activate without restarting Inf. A running call, job, transfer or pending turn can delay one plugin while others update. Its previous server and paired interface stay selected together until it is idle. Core retries from the signed cache even when offline. In `market.list` and `state.snapshot`, `official.active` identifies the accepted distribution, `waiting` lists deferred plugin IDs and `blocked` lists releases that need a newer Core.
 
@@ -28,11 +28,11 @@ An incompatible release stays visible in Plugins with the current and required v
 4. With the production signing key in the local publisher directory, choose a strictly increasing positive revision and a dedicated output directory. Only the publisher needs the private key.
 
 ```sh
-bun run plugins:pack 1 .inf.codes.local/official
+bun run plugins:pack 3 .inf.codes.local/official
 bun run plugins:publish .inf.codes.local/official --check
 ```
 
-The check uses GitHub CLI to compare the signed index with the current branch. After reviewing the distribution, run `bun run plugins:publish .inf.codes.local/official --publish` to publish the two JSON files together. This creates the branch on first use and fast-forwards it thereafter. App builds never publish plugin updates.
+The check uses GitHub CLI to compare the signed index with the published index on `main`. After reviewing the distribution, run `bun run plugins:publish .inf.codes.local/official --publish` to publish the two JSON files together. The publisher adds one commit to `main` under `plugins-marketplace/official/`. It requires permission to push there and stops if the branch advances during publication. Pull the commit before making further changes. For a pull request, commit the two signed files in that directory instead. App builds never publish plugin updates.
 
 ## Isolated pages and slots
 

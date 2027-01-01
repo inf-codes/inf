@@ -1,10 +1,10 @@
 import { createPublicKey, verify } from "node:crypto";
 import { join, resolve } from "node:path";
 
-// Use the Git data API so neither the checkout nor signing material can be
-// included in the public branch. The ref moves only after both blobs exist.
-const branch = "plugins-v1";
-const ref = `refs/heads/${branch}`;
+// Change only the two signed distribution files on top of the exact main
+// commit we verified. Never upload local checkout contents or signing keys.
+const ref = "refs/heads/main";
+const folder = "plugins-marketplace/official";
 function api(path: string, method = "GET", data?: object) {
   const result = Bun.spawnSync(
     [
@@ -68,38 +68,31 @@ if (
   new Bun.CryptoHasher("sha256").update(body).digest("hex") !== sha256
 )
   throw Error("Distribution does not match the signed index");
-const refs: { ref: string; object: { sha: string } }[] = api(
-  `git/matching-refs/heads/${branch}`,
-);
-const parent = refs.find((entry) => entry.ref === ref)?.object.sha;
-if (parent) {
-  const previous = api(`contents/index.json?ref=${parent}`);
-  const current = readIndex(Buffer.from(previous.content, "base64").toString());
-  if (current.revision >= revision)
-    throw Error("Increase the catalog revision");
-}
+const parent = api("git/ref/heads/main").object.sha;
+const previous = api(`contents/${folder}/index.json?ref=${parent}`);
+const current = readIndex(Buffer.from(previous.content, "base64").toString());
+if (current.revision >= revision) throw Error("Increase the catalog revision");
 if (mode === "--check") {
   console.log(
-    `Verified revision ${revision} for ${branch}. No files uploaded.`,
+    `Verified revision ${revision} for main/${folder}. No files uploaded.`,
   );
 } else {
   const tree = [
     ["index.json", index],
     [name, body],
   ].map(([path, content]) => ({
-    path,
+    path: `${folder}/${path}`,
     mode: "100644",
     type: "blob",
     sha: api("git/blobs", "POST", { content, encoding: "utf-8" }).sha,
   }));
-  const base = parent && api(`git/commits/${parent}`).tree.sha;
+  const base = api(`git/commits/${parent}`).tree.sha;
   const snapshot = api("git/trees", "POST", { tree, base_tree: base });
   const commit = api("git/commits", "POST", {
     message: `Official plugins ${revision}`,
     tree: snapshot.sha,
-    parents: parent ? [parent] : [],
+    parents: [parent],
   });
-  if (parent) api(`git/${ref}`, "PATCH", { sha: commit.sha, force: false });
-  else api("git/refs", "POST", { ref, sha: commit.sha });
+  api(`git/${ref}`, "PATCH", { sha: commit.sha, force: false });
   console.log(`Published official plugins ${revision} at ${commit.sha}`);
 }

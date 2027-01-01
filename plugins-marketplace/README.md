@@ -4,6 +4,12 @@
 The app bundles the directory. Each plugin owns its listing in `plugin.json`.
 Adding a repository grants no permissions and runs no plugin code.
 
+The [official distribution](official/index.json) on `main` is separate from
+community listings. The index and its content-addressed package are signed
+release files. Preserve their exact bytes and use the
+[publishing guide](../packages/ui-runtime/README.md#publish-official-plugins)
+for updates.
+
 A plugin with a server and UI has one directory entry, one ID and one version.
 See the [combined release guide](../packages/plugin-sdk/README.md#release-a-server-and-ui-together)
 and [Inf Control](../plugins/inf-control/plugin.json) for the manifest and signing workflow.
