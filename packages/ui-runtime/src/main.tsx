@@ -94,7 +94,9 @@ document.addEventListener("DOMContentLoaded", async () => {
         },
     mobile,
   );
-  await client.refresh();
+  // Mount the phone's connection status while the first remote snapshot
+  // is in flight. start() already performs an immediate refresh.
+  if (!mobile) await client.refresh();
   const unsubscribe = views.connect(client);
   const stop = client.start();
   window.addEventListener(

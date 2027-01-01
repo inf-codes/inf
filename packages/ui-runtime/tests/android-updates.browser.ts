@@ -175,7 +175,8 @@ test("phone update commands stay on the device, with Android permission and iOS 
     online = false;
     state = { ...android, status: "idle" };
     await page.reload();
-    await button("Close devices").tap();
+    await page.getByText("Connecting to your computer…").waitFor();
+    expect(await button("Close devices").count()).toBe(0);
     await button("Settings").tap();
     await page.getByLabel("Settings section").tap();
     await page.getByRole("option", { name: "General", exact: true }).tap();

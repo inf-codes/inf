@@ -16,6 +16,7 @@ import {
   QrCode,
 } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
+import { Mascot } from "@inf.codes/ui/components/mascot";
 import {
   defineView,
   errorMessage,
@@ -129,6 +130,37 @@ function Approval({
 const settingsPage = "inf.settings/settings";
 const settingsArea = "settings.pages/v1";
 
+function PhoneConnection() {
+  const { state } = useCore();
+  const connecting = !state && "ReactNativeWebView" in window;
+  const [slow, setSlow] = useState(false);
+  useEffect(() => {
+    if (!connecting) return;
+    const timer = setTimeout(() => setSlow(true), 4000);
+    return () => clearTimeout(timer);
+  }, [connecting]);
+  if (!connecting) return null;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-4 overflow-auto px-6 text-center">
+      <div className="w-14 shrink-0 text-foreground">
+        <Mascot />
+      </div>
+      <p role="status" className="text-sm text-muted-foreground">
+        Connecting to your computer…
+      </p>
+      {slow && (
+        <Button
+          variant="outline"
+          className="min-h-11"
+          onClick={() => window.dispatchEvent(new Event("inf:devices"))}
+        >
+          Open Devices
+        </Button>
+      )}
+    </div>
+  );
+}
+
 function Devices({
   page,
   closeDrawer,
@@ -221,17 +253,28 @@ function Devices({
   }
   useEffect(() => {
     if (inline) return;
-    if (network?.mobile && !selected && !prompted.current) {
+    // A paired phone can have no selected node until the first snapshot
+    // arrives. Only a genuinely unpaired phone needs the setup dialog.
+    if (
+      network?.mobile &&
+      network.configured === false &&
+      !selected &&
+      !prompted.current
+    ) {
       prompted.current = true;
       // A second modal sheet would make the pairing dialog inert.
       closeDrawer();
       setOpen(true);
-    } else if (network?.mobile && selected && prompted.current) {
+    } else if (
+      network?.mobile &&
+      (network.configured || selected) &&
+      prompted.current
+    ) {
       prompted.current = false;
       setOpen(false);
       closeDrawer();
     }
-  }, [network?.mobile, selected, closeDrawer, inline]);
+  }, [network?.mobile, network?.configured, selected, closeDrawer, inline]);
   useEffect(() => {
     if (!open) {
       setNotice("");
@@ -706,6 +749,7 @@ function Devices({
 }
 
 export default defineView((ui) => {
+  ui.slots.add("workbench.bottom/v1", PhoneConnection);
   const page = ui.pages.register({
     area: settingsArea,
     id: "devices",

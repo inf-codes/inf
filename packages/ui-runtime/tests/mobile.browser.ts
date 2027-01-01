@@ -6,7 +6,73 @@ import { root, start } from "../../../apps/core/tests/harness";
 import { createClient, invitation } from "../../../apps/mobile/bridge";
 import { pairingEmoji } from "../../transport/pairing";
 import { desktopHarness, startRelay } from "./browser";
-import { nativeClient } from "./mobile-harness";
+import { mobileHarness, nativeClient } from "./mobile-harness";
+
+test.each([false, true])(
+  "paired phone waits for the first snapshot without flashing setup (initially online: %s)",
+  async (initiallyOnline) => {
+    const { home, browser, page, errors, connect } = await mobileHarness();
+    const core = start();
+    let online = initiallyOnline;
+    const ready = Promise.withResolvers<void>();
+    const requested = Promise.withResolvers<void>();
+    try {
+      await core.open("Restored chat");
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.addInitScript(() => {
+        new MutationObserver(() => {
+          if (document.querySelector('[aria-label="Close devices"]'))
+            document.documentElement.dataset.setupShown = "true";
+        }).observe(document, { childList: true, subtree: true });
+      });
+      await connect(async (method, params) => {
+        if (method === "network.list")
+          return {
+            mobile: true,
+            configured: true,
+            canReconnect: true,
+            deviceId: "phone",
+            peers: [{ deviceId: "desktop", role: "node", online }],
+          };
+        if (method === "updates.info") return null;
+        if (method !== "network.call") throw Error(method);
+        const call = params as { method: string; params: object };
+        if (call.method === "state.snapshot") {
+          requested.resolve();
+          await ready.promise;
+        }
+        return core.call(call.method, call.params);
+      });
+      const connecting = page.getByText("Connecting to your computer…");
+      await connecting.waitFor();
+      const mark = page.locator("main [data-mascot]").first();
+      expect((await mark.boundingBox())?.width).toBeLessThan(80);
+      expect(
+        await page.getByRole("button", { name: "Open Devices" }).count(),
+      ).toBe(0);
+      if (process.env.INF_UI_EVIDENCE) {
+        await page.screenshot({
+          path: join(home, "phone-connecting.png"),
+          animations: "disabled",
+        });
+        console.log("Phone connection screenshot", home);
+      }
+      online = true;
+      await requested.promise;
+      expect(await connecting.isVisible()).toBe(true);
+      ready.resolve();
+      await page.getByRole("heading", { name: "Restored chat" }).waitFor();
+      expect(await connecting.count()).toBe(0);
+      expect(await page.locator("html[data-setup-shown]").count()).toBe(0);
+      expect(errors).toEqual([]);
+    } finally {
+      ready.resolve();
+      await browser.close();
+      await core.stop();
+    }
+  },
+  20_000,
+);
 
 // Decode the displayed SVG independently of the QR encoder, without ever
 // writing an invitation to a screenshot, the test output or a remote service.
@@ -228,7 +294,12 @@ test("Scan the desktop QR, approve a native Expo client, and send a turn through
       })
       .toBe(false);
     await phone.reload();
-    const devices = phone.getByRole("dialog", { name: "Devices" });
+    await phone.getByRole("button", { name: "Open Devices" }).waitFor();
+    expect(await phone.getByRole("dialog", { name: "Devices" }).count()).toBe(
+      0,
+    );
+    await phone.getByRole("button", { name: "Open Devices" }).click();
+    const devices = phone.getByRole("main", { name: "Settings" });
     await devices.getByText("Offline", { exact: true }).waitFor();
     const reconnect = devices.getByRole("button", { name: "Connect computer" });
     await reconnect.waitFor();

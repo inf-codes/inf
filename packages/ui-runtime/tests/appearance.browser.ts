@@ -209,7 +209,8 @@ test("the embedded phone can edit its palette without a connected computer", asy
       if (method === "updates.info") return null;
       throw Error("offline");
     });
-    await button("Close devices").tap();
+    await page.getByText("Connecting to your computer…").waitFor();
+    expect(await button("Close devices").count()).toBe(0);
     await button("Settings").tap();
     await page
       .getByLabel("Settings section", { exact: true })
