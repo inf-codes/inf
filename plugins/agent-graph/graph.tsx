@@ -1,3 +1,11 @@
+import {
+  active,
+  type ControlActions,
+  Notice,
+  namedChats,
+  useOverview,
+  useTarget,
+} from "@inf.codes/plugin-inf-control/overview";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   ArrowLeft,
@@ -20,8 +28,7 @@ import {
   useState,
 } from "react";
 import { GraphDiagram } from "./graph-diagram";
-import { active, chains, graphChats } from "./model";
-import { Notice, useOverview, useTarget } from "./session";
+import { chains } from "./model";
 
 export const pages = "workbench.pages/v1";
 export type OpenChat = (id: string) => void;
@@ -30,11 +37,7 @@ export function GraphLink({
   page,
   taskId,
   close,
-}: {
-  page: string;
-  taskId?: string;
-  close?: () => void;
-}) {
+}: ControlActions & { page: string }) {
   const screens = useArea(pages);
   return (
     <Button
@@ -58,7 +61,7 @@ function Canvas({ entry, openChat }: { entry?: string; openChat: OpenChat }) {
   const screens = useArea(pages);
   const session = useOverview(true);
   const { data } = session;
-  const chats = useMemo(() => graphChats(state?.chats ?? []), [state?.chats]);
+  const chats = useMemo(() => namedChats(state?.chats ?? []), [state?.chats]);
   const all = useMemo(() => chains(data?.deliveries ?? []), [data]);
   const [picked, choose] = useState<string>();
   const [workerPage, go] = useState<number>();

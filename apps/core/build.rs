@@ -9,7 +9,7 @@ fn main() {
         serde_json::from_slice(&fs::read(file).expect(file)).expect(file)
     };
     let policy = read("../../packages/ui-runtime/distribution.json");
-    let required = policy["required"].as_array().unwrap();
+    let required_views = policy["required"].as_array().unwrap();
     let mut bundled = json!({});
     for (id, folder) in policy["views"].as_object().unwrap() {
         let manifest = read(&format!(
@@ -18,9 +18,19 @@ fn main() {
         ));
         assert_eq!(manifest["id"], id.as_str());
         let unified = manifest["entries"]["server"].is_string();
+        let required = policy["root"] == *id
+            || required_views.iter().any(|entry| entry == id)
+            || (unified
+                && manifest["optional"] != true
+                && manifest["provider"]["optional"] != true);
+        let default_enabled = manifest["defaultEnabled"] != false;
+        assert!(
+            default_enabled || (!required && !unified),
+            "Only optional UI-only plugins can default to disabled: {id}"
+        );
         bundled[id] = json!({
-            "required": policy["root"] == *id || required.iter().any(|entry| entry == id)
-                || (unified && manifest["optional"] != true && manifest["provider"]["optional"] != true),
+            "required": required,
+            "default_enabled": default_enabled,
             "version": manifest["version"],
             "permissions": if unified { &manifest["viewPermissions"] } else { &manifest["permissions"] },
             "unified": unified,

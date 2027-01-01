@@ -59,14 +59,21 @@ Core enforces `permissions` on server calls. The client displays `viewPermission
 
 ### Install from a local folder
 
-On the desktop where you want the plugin to run, select **This computer → Plugins → Install from folder**. Choose the folder in the system dialog. Inf supports two layouts for community plugins with a view, including those with a server entry.
+On the desktop where the plugin should run, select **This computer → Plugins → Install from folder**. Choose [Quick notes](../../examples/notes/) or your own folder containing `plugin.json` and a UI entry. Review the ID, version, slots and permissions in the system dialog. **Install isolated** installs this version on the selected computer. Paired clients with a compatible runtime can display its interface. Server methods and private data stay on that computer.
 
-- A folder with one signed release JSON file and no `plugin.json` works without Bun or a private key. The app verifies the pinned publisher before prompting for installation.
-- A source folder with `plugin.json` uses the same packer as `plugin:pack`. Select **Build and sign** only if you trust the source and its dependencies. The signature will be trusted by clients using this publisher. The app passes the package directly to Core without writing to the catalog.
+Source folders require Bun. The app includes the compiler and SDK sources. You can install from any directory without a checkout, package installation, publisher key or change to `distribution.json`. The app imports a snapshot of the folder. To update it, increase the stable `major.minor.patch` version and select the folder again. Use the plugin card to disable, enable or roll back. The ID owns its private data across updates and reinstalls. Only approve replacements from an author you trust.
 
-Check the plugin ID, version and permissions, then select **Install**. The plugin opens in Plugins. Paired clients receive the signed view from this computer. The picker is local to the desktop. Use the separate marketplace flow for server-only packages.
+To share a folder with someone who has no Bun installation, run this from the repository root and send the resulting directory containing `isolated.json`.
 
-Source builds need Bun, installed dependencies, the SDK checkout and the private key matching the publisher pinned in the app. A development build uses its checkout. For a packaged build, place the SDK checkout in `~/.config/inf/sdk` or set `INF_PLUGIN_SDK_ROOT` to its absolute path in the desktop environment. Keep the key outside the plugin folder. Never ship a private key with an app or plugin. If you do not have a matching key, choose a release signed by your publisher.
+```sh
+bun run plugin:folder examples/notes /path/to/quick-notes
+```
+
+Use a unique lowercase dotted ID outside `inf.*`. For a UI-only plugin, omit `entries.server`, `methods` and `viewPermissions`. List the UI grants in `permissions`, even when empty. For a combined plugin, declare `methods`, give the server its own `permissions` and list the UI grants in `viewPermissions`. Each `rpc:<id>/<method>` grant must name this plugin and one of its methods. The isolated server accepts `db.own`, `values.own`, `chats.read`, `messages.read` and `turns.read`. It can write its own data only. Put literal migrations in `migrations.ts` or `migrations.js` as in [the example](../../examples/notes/migrations.ts).
+
+Use static imports of relative TypeScript or JavaScript files inside the folder. The server may also import `@inf.codes/plugin-sdk/server`. See [isolated pages and slots](../ui-runtime/README.md#isolated-pages-and-slots) for supported UI imports, state and events. The compiler ignores package scripts and dependency folders. It rejects linked source files. Keep the compiled UI including CSS and metadata within 1 MiB and the server module within 1 MiB.
+
+The same picker accepts a directory containing a single publisher-signed release without Bun. Inf verifies the pinned publisher before offering **Install**. This option grants trusted code access to the app window. Signature failures never fall back to isolated installation. Catalog updates still require the publisher signature. Server-only packages use the separate marketplace flow.
 
 ### Package and distribute
 

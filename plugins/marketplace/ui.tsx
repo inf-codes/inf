@@ -101,6 +101,8 @@ function NodePackages({ active }: PageProps) {
   const downloads = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
+  const [updating, setUpdating] = useState(false);
+  const [unavailable, setUnavailable] = useState("");
   const [installing, setInstalling] = useState(false);
   const [installed, setInstalled] = useState<InstalledPlugin>();
   const [error, setError] = useState("");
@@ -139,6 +141,32 @@ function NodePackages({ active }: PageProps) {
     metadata,
   );
   const current = all.find((item) => item.id === selectedId);
+  // Installed clients report missing signed bundles as a text notice. Keep
+  // the affected versions and replace their restart advice in Marketplace.
+  const viewNotice = views?.notice ?? "";
+  const missing = viewNotice.includes("Plugin versions don't match:");
+  const canUpdate =
+    missing ||
+    (viewNotice &&
+      all.some(
+        ({ view }) =>
+          view?.unified &&
+          view.enabled &&
+          state?.plugins.some(
+            (plugin) =>
+              plugin.id === view.id &&
+              plugin.enabled !== false &&
+              plugin.version !== view.version,
+          ),
+      ));
+  const warning = missing
+    ? viewNotice.replace(
+        / Update and restart Inf on (?:both devices|this computer)\./,
+        unavailable === viewNotice
+          ? " Matching signed versions aren’t available on this computer yet."
+          : "",
+      )
+    : viewNotice;
   const categories = [...new Set(all.map((item) => item.category))].sort();
   const groups = search(all, filters);
   function open(entry: Pick<Entry, "id">) {
@@ -207,6 +235,7 @@ function NodePackages({ active }: PageProps) {
     if (busy) return;
     setInstalled(undefined);
     setError("");
+    setUnavailable("");
     setNotice("");
     setBusy(true);
     try {
@@ -219,6 +248,23 @@ function NodePackages({ active }: PageProps) {
     } finally {
       setBusy(false);
     }
+  }
+  function updateInterfaces() {
+    if (!views) return;
+    void run(async () => {
+      setUpdating(true);
+      try {
+        // scan applies the selected computer's signed, active versions in
+        // place. Newer offers still need permission review on their cards.
+        await views.scan();
+        setNotice("Plugin interfaces updated.");
+      } catch (reason) {
+        setUnavailable(views.notice);
+        throw reason;
+      } finally {
+        setUpdating(false);
+      }
+    });
   }
   function installFolder() {
     if (!active || !localDesktop) return;
@@ -412,13 +458,26 @@ function NodePackages({ active }: PageProps) {
             <strong className="text-foreground">{selected}</strong>
           </div>
         )}
-        {(error || syncError || views?.notice) && (
-          <p
-            role="alert"
-            className="border-b border-border bg-muted px-5 py-3 text-danger wrap-anywhere"
-          >
-            {error || syncError || views?.notice}
-          </p>
+        {(error || syncError || warning || updating) && (
+          <div className="flex max-h-[35%] shrink-0 flex-col gap-3 overflow-y-auto border-b border-border bg-muted px-5 py-3 md:flex-row md:items-center">
+            <p
+              role="alert"
+              className="min-w-0 flex-1 text-danger wrap-anywhere"
+            >
+              {[error || syncError, warning].filter(Boolean).join(" · ")}
+            </p>
+            {(canUpdate || updating) && (
+              <Button
+                type="button"
+                className="h-11 shrink-0 md:h-9"
+                disabled={busy}
+                aria-busy={updating}
+                onClick={updateInterfaces}
+              >
+                {updating ? "Updating…" : "Update"}
+              </Button>
+            )}
+          </div>
         )}
         {installed && installed.id === selectedId && (
           <p

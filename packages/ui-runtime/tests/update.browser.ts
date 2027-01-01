@@ -68,6 +68,7 @@ test("signed, independently built chat list preserves the draft and active turn"
     }
     export default defineView(ui=>{
       ui.slots.add("workbench.sidebar/v1",List);
+      ui.slots.add("workbench.header.actions/v1",()=>null);
       ui.slots.add("workbench.blank/v1",({chat,openChat})=><button onClick={()=>openChat(chat.id)}>Return</button>);
     });
   `,

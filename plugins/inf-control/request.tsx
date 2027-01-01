@@ -17,8 +17,9 @@ import { Label } from "@inf.codes/ui/components/label";
 import { Textarea } from "@inf.codes/ui/components/textarea";
 import { type Chat, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
-import { actions, type Delivery, graphChats, type Proposal } from "./model";
-import { Notice, type Session, useTarget } from "./session";
+import { actions, type Delivery, namedChats, type Proposal } from "./model";
+import { Notice, useTarget } from "./overview";
+import type { Session } from "./session";
 
 type ReviewProps = {
   draft: Proposal;
@@ -215,7 +216,7 @@ export function ReplyForm({
   const { online } = useTarget();
   const [message, setMessage] = useState("");
   const submitted = useRef<{ key: string; operationId: string } | null>(null);
-  const chats = graphChats(state?.chats ?? []);
+  const chats = namedChats(state?.chats ?? []);
   const valid = !!message.trim();
   const to = reply.from === source.id ? reply.to : reply.from;
   return (

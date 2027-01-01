@@ -182,6 +182,31 @@ test("a repository listing renders the declared details but cannot become an ins
   expect(html).not.toMatch(/Install|role="switch"/);
 });
 
+test("an isolated folder does not inherit repository metadata by ID", () => {
+  const [entry] = entries(
+    [
+      {
+        id: link.id,
+        version: "1.0.0",
+        permissions: [],
+        enabled: true,
+        required: false,
+        isolated: true,
+        installed: true,
+        requires: { uiApi: "^1.0.0", slots: [] },
+      },
+    ],
+    [],
+    undefined,
+    [link],
+    new Map([[link.id, { name: "Different publisher", icon: "ph:plug" }]]),
+  );
+  expect(entry.repository).toBeUndefined();
+  expect(entry.title).toBe(link.id);
+  expect(entry.source).toBe("Local");
+  expect(entry.icon).toBeUndefined();
+});
+
 test("a repository entry has a source link and no invented package or actions", () => {
   const results = entries([], [], undefined, [link]);
   expect(results).toHaveLength(1);

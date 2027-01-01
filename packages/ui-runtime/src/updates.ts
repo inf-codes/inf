@@ -1,10 +1,13 @@
 import { errorMessage } from "./client";
 import type { Client, PluginMetadata, Registry, View } from "./index";
+import { type ActiveWorker, startIsolated } from "./isolated/host";
+import { isolatedManifest, readIsolated } from "./isolated/policy";
 
 export interface ViewManifest extends PluginMetadata {
   id: string;
   version: string;
   permissions: string[];
+  defaultEnabled?: boolean;
   unified?: boolean;
   serverPermissions?: string[];
   requires: { uiApi: string; slots: string[] };
@@ -23,6 +26,7 @@ interface Installation {
 }
 interface Row {
   id: string;
+  isolated?: ViewManifest;
   unified?: boolean;
   serverPermissions?: string[];
   bundled: boolean;
@@ -42,6 +46,7 @@ interface Row {
   } | null;
 }
 interface Listing extends ViewManifest {
+  isolated?: boolean;
   required: boolean;
   enabled: boolean;
   installed?: boolean;
@@ -71,6 +76,8 @@ function needsRelease(row: Row, bundled?: ViewManifest) {
   );
 }
 interface Profile {
+  lifetime: AbortController;
+  workers: Map<string, ActiveWorker>;
   prefix: string;
   peer: string | null;
   client: Client;
@@ -160,7 +167,8 @@ export async function verifyRelease(envelope: string, publisher: string) {
   return { manifest, js, css, envelope } as Release;
 }
 
-/** A server selects releases. Only the public key built into this client authorizes code. */
+/** Only publisher-signed code can enter the client window. Folder plugins
+ * have an independent, worker-only lifecycle and no script fallback. */
 export class LocalViews {
   readonly #active = new Map<string, Installation>();
   readonly #bundled = new Map<string, ViewManifest>();
@@ -180,6 +188,10 @@ export class LocalViews {
     private read: () => Promise<string[]>,
   ) {
     registry.onRenderError = (id) => {
+      if (this.#profile?.workers.has(id)) {
+        this.#stopFailed(this.#profile, id);
+        return;
+      }
       const current = this.#active.get(id);
       if (current?.undo) {
         this.notice = current.manifest.unified
@@ -196,10 +208,18 @@ export class LocalViews {
     };
   }
 
+  // Keep opt-in views out of the workbench until this computer's selection
+  // arrives, including when switching away from a computer that enabled one.
+  #initiallyEnabled(manifest: ViewManifest) {
+    return (
+      this.registry.isRequired(manifest.id) ||
+      (!manifest.unified && manifest.defaultEnabled !== false)
+    );
+  }
+
   register = (manifest: ViewManifest, setup: View) => {
     this.registry.register(manifest.id, setup);
-    if (manifest.unified && !this.registry.isRequired(manifest.id))
-      this.registry.setEnabled(manifest.id, false);
+    this.registry.setEnabled(manifest.id, this.#initiallyEnabled(manifest));
     this.#bundled.set(manifest.id, manifest);
     this.#active.set(manifest.id, { manifest });
   };
@@ -236,16 +256,23 @@ export class LocalViews {
     const refresh = (force = false) => {
       const { state, selected, error } = client.getSnapshot();
       if (!state || error) {
+        this.#profile?.lifetime.abort();
         reconnect = true;
         return;
       }
       const prefix = `inf.views.v1.${state.identity.nodeId}.`;
       const previous = this.#profile;
       const changed =
-        !previous || previous.prefix !== prefix || previous.peer !== selected;
+        !previous ||
+        previous.lifetime.signal.aborted ||
+        previous.prefix !== prefix ||
+        previous.peer !== selected;
       if (changed) {
+        previous?.lifetime.abort();
         retry = 1000;
         this.#profile = {
+          lifetime: new AbortController(),
+          workers: new Map(),
           client,
           prefix,
           peer: selected,
@@ -258,11 +285,9 @@ export class LocalViews {
         this.notice = "";
         for (const id of [...this.#active.keys()]) {
           this.#reset(id);
-          if (this.#active.has(id))
-            this.registry.setEnabled(
-              id,
-              !this.#bundled.get(id)?.unified || this.registry.isRequired(id),
-            );
+          const bundled = this.#bundled.get(id);
+          if (bundled)
+            this.registry.setEnabled(id, this.#initiallyEnabled(bundled));
         }
         this.#notify();
       } else {
@@ -309,6 +334,7 @@ export class LocalViews {
     }
     return () => {
       stopped = true;
+      if (this.#profile?.client === client) this.#profile.lifetime.abort();
       unsubscribe();
       if (typeof window !== "undefined") {
         window.clearTimeout(timer);
@@ -320,7 +346,8 @@ export class LocalViews {
   }
 
   #assert(profile: Profile) {
-    if (profile !== this.#profile) throw Error("Computer changed");
+    if (profile !== this.#profile || profile.lifetime.signal.aborted)
+      throw Error("Computer changed");
   }
 
   // Serialise state changes within one profile. A slow previous node never
@@ -348,6 +375,19 @@ export class LocalViews {
     const ids = new Set([...this.#active.keys(), ...this.#candidates.keys()]);
     const result: Listing[] = [];
     for (const row of profile?.rows.values() ?? []) {
+      if (row.isolated) {
+        ids.delete(row.id);
+        result.push({
+          ...row.isolated,
+          isolated: true,
+          installed: true,
+          bundled: false,
+          required: false,
+          enabled: row.enabled,
+          rollback: row.rollback,
+        });
+        continue;
+      }
       if (row.installed || row.bundled) ids.add(row.id);
     }
     for (const id of ids) {
@@ -524,8 +564,41 @@ export class LocalViews {
         revision: number;
       }>("views.list", {});
       this.#assert(profile);
-      profile.rows = new Map(views.map((row) => [row.id, row]));
+      profile.rows = new Map();
+      for (const row of views) {
+        if (row.isolated !== undefined) {
+          try {
+            if (
+              !Number.isSafeInteger(revision) ||
+              revision < 0 ||
+              row.bundled ||
+              row.required ||
+              row.version ||
+              row.installed ||
+              this.#bundled.has(row.id) ||
+              typeof row.enabled !== "boolean" ||
+              !row.digest ||
+              !/^[a-f0-9]{64}$/.test(row.digest)
+            )
+              throw Error("Conflicting isolated release");
+            row.isolated = isolatedManifest(row.isolated, row.id);
+            if (!!row.isolated.unified !== !!row.unified)
+              throw Error("Plugin type mismatch");
+          } catch (reason) {
+            errors.push(errorMessage(reason));
+            continue;
+          }
+        }
+        profile.rows.set(row.id, row);
+      }
       profile.revision = revision;
+    }
+    for (const [id, worker] of profile.workers) {
+      const row = profile.rows.get(id);
+      if (!row?.isolated || !row.enabled || worker.digest !== row.digest) {
+        worker.stop();
+        profile.workers.delete(id);
+      } else worker.confirm(profile.revision ?? 0);
     }
     if (scan) this.#candidates.clear();
     // Drop releases that no longer belong to the current catalog or selection.
@@ -546,6 +619,10 @@ export class LocalViews {
       try {
         const target = row && targetVersion(row);
         const bundled = this.#bundled.get(id);
+        if (row?.isolated) {
+          this.#reset(id);
+          continue;
+        }
         if (row && !!row.unified !== !!active.manifest.unified)
           throw Error("The client and host disagree on the plugin type");
         if (active.remote && (!row || !needsRelease(row, bundled)))
@@ -572,6 +649,20 @@ export class LocalViews {
     const mismatches: string[] = [];
     for (const row of profile.rows.values()) {
       const { id } = row;
+      if (row.isolated && row.digest) {
+        this.#candidates.delete(id);
+        const { isolated, digest } = row;
+        if (!row.enabled) profile.failed.delete(digest);
+        else if (!profile.workers.has(id)) {
+          try {
+            await this.#syncIsolated(profile, isolated, digest);
+          } catch (reason) {
+            this.#assert(profile);
+            errors.push(`${id}: ${errorMessage(reason)}`);
+          }
+        }
+        continue;
+      }
       const bundled = this.#bundled.get(id);
       const target = targetVersion(row);
       // A bundled version alone doesn't mean the host has a signed copy for
@@ -612,6 +703,49 @@ export class LocalViews {
     this.#assert(profile);
     this.notice = errors.join(" · ");
     if (scan && errors.length) throw Error(this.notice);
+  }
+
+  #stopFailed(profile: Profile, id: string) {
+    const worker = profile.workers.get(id);
+    if (!worker) return;
+    worker.stop();
+    profile.workers.delete(id);
+    profile.failed.add(worker.digest);
+    this.notice = `Stopped isolated plugin ${id}. Disable and enable it to retry.`;
+    this.#notify();
+  }
+
+  async #syncIsolated(
+    profile: Profile,
+    manifest: ViewManifest,
+    digest: string,
+  ) {
+    const { id, version, unified } = manifest;
+    if (profile.failed.has(digest))
+      throw Error("Isolated plugin stopped. Disable and enable it to retry.");
+    const reply = await profile.client.query<{ isolated: unknown }>(
+      "views.get",
+      { id, version, isolated: digest, ...flags(unified) },
+    );
+    const source = await readIsolated(reply.isolated, manifest, digest);
+    this.#assert(profile);
+    try {
+      const worker = await startIsolated({
+        source,
+        manifest,
+        digest,
+        revision: profile.revision ?? 0,
+        registry: this.registry,
+        client: profile.client,
+        signal: profile.lifetime.signal,
+        onFailure: () => this.#stopFailed(profile, id),
+      });
+      this.#assert(profile);
+      profile.workers.set(id, worker);
+    } catch (reason) {
+      profile.failed.add(digest);
+      throw reason;
+    }
   }
 
   async #syncRelease(profile: Profile, row: Row, scan: boolean) {
@@ -657,12 +791,11 @@ export class LocalViews {
     this.#assert(profile);
     const { id } = bundled;
     // Preserve legacy desktop installs only where the node has no selection.
-    if (
-      !profile.rows.has(id) &&
-      !this.registry.isRequired(id) &&
-      localStorage.getItem(`${profile.prefix}${id}.enabled`) === "false"
-    )
-      this.registry.setEnabled(id, false);
+    if (!profile.rows.has(id) && !this.registry.isRequired(id)) {
+      const saved = localStorage.getItem(`${profile.prefix}${id}.enabled`);
+      if (saved === "true" || saved === "false")
+        this.registry.setEnabled(id, saved === "true");
+    }
     if (!this.publisher) return;
     const saved = localStorage.getItem(profile.prefix + id);
     if (!saved) return;

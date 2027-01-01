@@ -306,6 +306,10 @@ async function execute(s: Call, approved?: string) {
     if (!destination) fail("No workspace");
     const next = await ctx.chats.create({
       workspaceId: destination.id,
+      parentChatId:
+        action === "start" && source.workspaceId === destination.id
+          ? source.id
+          : undefined,
       title: text(args, "title").trim(),
       operationId: origin.key,
     });

@@ -1,0 +1,24 @@
+{
+  "id": "inf.agent-graph",
+  "version": "1.0.0",
+  "name": "Agent Graph",
+  "description": "Explore assignments and replies between chats managed by Inf Control.",
+  "author": "inf.codes",
+  "category": "Agents",
+  "icon": "ph:graph",
+  "readme": "README.md",
+  "usage": "Enable Inf Control on this computer, then open Agent Graph in the sidebar or from Chat tasks. Select a chat or arrow to inspect its messages.",
+  "keywords": ["agents graph", "delegation", "workers"],
+  "optional": true,
+  "defaultEnabled": false,
+  "entries": { "view": "ui.tsx", "style": "style.css" },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": [
+      "workbench.tools/v1",
+      "workbench.pages/v1",
+      "inf-control.actions/v1"
+    ]
+  },
+  "permissions": ["identity.read", "chats.read", "rpc:inf.inf-control/overview"]
+}

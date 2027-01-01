@@ -498,7 +498,7 @@ function Workbench() {
                 <SheetContent
                   side="left"
                   showCloseButton={false}
-                  className="gap-0 border-border bg-sidebar pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] data-[side=left]:w-[min(90%,22rem)]"
+                  className="gap-0 border-border bg-sidebar pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] in-data-[mobile-app]:pb-0 data-[side=left]:w-[min(90%,22rem)]"
                 >
                   <div className="flex items-center justify-between border-b border-border px-3 py-1">
                     <SheetTitle>

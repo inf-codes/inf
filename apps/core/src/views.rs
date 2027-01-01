@@ -16,8 +16,8 @@ use std::{
 };
 
 const MAX_RELEASE: usize = 1024 * 1024;
-// Includes two separately JSON-escaped strings. Only the signed UI envelope
-// (still limited to 1 MiB) can ever leave the host.
+// Includes two separately JSON-escaped strings. Only the UI payload
+// (still limited to 1 MiB) can leave the host.
 const MAX_ARCHIVE: usize = 5 * MAX_RELEASE;
 const MAX_FILES: usize = 32;
 const POLICY: &str = include_str!(concat!(env!("OUT_DIR"), "/bundled-views.json"));
@@ -26,6 +26,7 @@ const PUBLISHER: &str = include_str!(concat!(env!("OUT_DIR"), "/publisher.pub"))
 #[derive(Deserialize, serde::Serialize)]
 struct Bundled {
     required: bool,
+    default_enabled: bool,
     unified: bool,
     version: String,
     permissions: Vec<String>,
@@ -43,6 +44,7 @@ pub(crate) struct Views {
 }
 
 struct Release {
+    isolated: bool,
     version: Version,
     manifest: Value,
     envelope: String,
@@ -235,6 +237,7 @@ impl Views {
             None
         };
         Some(Release {
+            isolated: false,
             envelope,
             manifest,
             version,
@@ -322,10 +325,10 @@ impl Views {
                 },
             )
             .optional()?
-            .unwrap_or((true, None, None));
+            .unwrap_or((bundled.is_some_and(|base| base.default_enabled), None, None));
         // Revalidate disk contents on every read, including the id binding.
         let restore = |data: String| {
-            self.verify(data).filter(|r| {
+            self.restore(data).filter(|r| {
                 r.manifest["id"] == id
                     && bundled.is_none_or(|base| {
                         Version::parse(&base.version).is_ok_and(|version| r.version > version)
@@ -342,7 +345,9 @@ impl Views {
         }
         let previous = previous.and_then(restore).filter(|r| {
             active.as_ref().is_some_and(|current| {
-                r.version < current.version && r.server.is_some() == current.server.is_some()
+                r.version < current.version
+                    && r.server.is_some() == current.server.is_some()
+                    && r.isolated == current.isolated
             })
         });
         Ok(Selection {
@@ -393,10 +398,9 @@ impl Views {
             let latest = catalog
                 .get(&id)
                 .filter(|candidate| {
-                    state
-                        .active
-                        .as_ref()
-                        .is_none_or(|a| a.server.is_some() == candidate.server.is_some())
+                    state.active.as_ref().is_none_or(|a| {
+                        !a.isolated && a.server.is_some() == candidate.server.is_some()
+                    })
                 })
                 .into_iter()
                 .chain(state.active.as_ref())
@@ -417,7 +421,7 @@ impl Views {
                 item["bundledServerPermissions"] = base["manifest"]["permissions"].clone();
                 item["serverPermissions"] = base["manifest"]["permissions"].clone();
             }
-            if let Some(release) = latest {
+            if let Some(release) = latest.filter(|r| !r.isolated) {
                 if release.server.is_some() {
                     item["unified"] = json!(true);
                     item["serverPermissions"] = release.manifest["serverPermissions"].clone();
@@ -443,7 +447,14 @@ impl Views {
                 item["digest"] = json!(release.digest());
             }
             if let Some(active) = &state.active {
-                item["installed"] = active.manifest["version"].clone();
+                if active.isolated {
+                    // Legacy clients must not attempt a signed script install.
+                    item["isolated"] = active.manifest.clone();
+                    item["digest"] = json!(active.digest());
+                    item["unified"] = json!(active.server.is_some());
+                } else {
+                    item["installed"] = active.manifest["version"].clone();
+                }
                 if self.rollback_allowed(&id, &state) {
                     item["rollback"] = match &state.previous {
                         Some(old) => {
@@ -507,10 +518,10 @@ impl Views {
                 if release.manifest["version"] != *version
                     || release.manifest["id"] != id
                     || release.server.is_some() && params.get("digest").is_none()
-                    || state
-                        .active
-                        .as_ref()
-                        .is_some_and(|r| r.server.is_some() != release.server.is_some())
+                    || state.active.as_ref().is_some_and(|r| {
+                        r.server.is_some() != release.server.is_some()
+                            || r.isolated != release.isolated
+                    })
                     || params
                         .get("digest")
                         .is_some_and(|digest| *digest != release.digest())
@@ -581,6 +592,15 @@ impl Core {
                 "The plugin is incompatible or its signature does not match this app.",
             )
         })?;
+        self.confirm_release(release, confirm)
+    }
+
+    fn confirm_release(
+        &self,
+        release: Release,
+        confirm: impl FnOnce(&Value) -> bool,
+    ) -> Result<Value> {
+        let views = &self.0.views;
         let id = field(&release.manifest, "id")?;
         if id.starts_with("inf.") || views.bundled.contains_key(id) || views.reserved.contains(id) {
             return Err(Error::new(
@@ -590,6 +610,19 @@ impl Core {
         }
         let params = json!({"id":id, "version":release.version.to_string(),
             "digest":release.digest(), "unified":release.server.is_some()});
+        if views
+            .selection(&*self.0.db.read()?, id)?
+            .active
+            .is_some_and(|old| {
+                old.isolated != release.isolated || old.server.is_some() != release.server.is_some()
+            })
+            || (release.isolated && views.catalog(None).contains_key(id))
+        {
+            return Err(Error::new(
+                "view_reserved",
+                "Choose a different ID. This ID belongs to another kind of plugin.",
+            ));
+        }
         if !confirm(&release.manifest) {
             return Ok(Value::Null);
         }
@@ -629,6 +662,9 @@ impl Core {
         if views.retired.contains(id) {
             return Err(invalid());
         }
+        if method == "views.call" {
+            return self.call_isolated(id, &params);
+        }
         if method == "views.get" {
             let version = field(&params, "version")?;
             let active = {
@@ -636,7 +672,21 @@ impl Core {
                 if market_owns(&db, id)? || pending(&db, id)? {
                     return Err(invalid());
                 }
-                views.selection(&db, id)?.active
+                let selection = views.selection(&db, id)?;
+                if let Some(active) = selection.active.as_ref().filter(|r| r.isolated) {
+                    active.check_client(&params)?;
+                    if !selection.enabled
+                        || active.manifest["version"] != version
+                        || params["isolated"] != active.digest()
+                    {
+                        return Err(invalid());
+                    }
+                    return Ok(json!({"isolated":active.envelope}));
+                }
+                if params.get("isolated").is_some() {
+                    return Err(invalid());
+                }
+                selection.active
             };
             let exact = views
                 .bundled
@@ -695,6 +745,7 @@ fn recovery_required() -> Error {
 }
 
 mod distribution;
+mod isolated;
 mod unified;
 
 #[cfg(test)]
@@ -779,6 +830,48 @@ mod tests {
         assert!(current.enabled && current.previous.is_none());
         assert_eq!(current.active.unwrap().envelope, archive);
         assert_eq!(revision(&*core.0.db.read()?)?, installed);
+        Ok(())
+    }
+
+    #[test]
+    fn signed_and_isolated_ownership_cannot_be_swapped_by_an_update() -> Result<()> {
+        let profile = std::env::temp_dir().join(id());
+        private_directory(&profile)?;
+        let catalog = profile.join("plugins.json");
+        fs::write(&catalog, "[]")?;
+        let mut core = Core::open(&profile, std::env::current_exe()?, &catalog)?;
+        let key = signer();
+        let views = &mut std::sync::Arc::get_mut(&mut core.0).unwrap().views;
+        views.publisher = key.public_key().as_ref().to_vec();
+        views.folders.clear();
+
+        let isolated = |id, version| {
+            json!({"format":"inf.isolated.v1", "js":"example()", "css":"",
+                "manifest":{"id":id,"version":version,"permissions":[],"entries":{"view":"ui.tsx"},
+                    "requires":{"uiApi":"^1.0.0","slots":[]}}})
+            .to_string()
+        };
+        let signed_id = "demo.signed";
+        let folder_id = "demo.folder";
+        core.install_local_release(envelope(&key, signed_id, "1.0.0"), |_| true)?;
+        core.install_isolated_release(isolated(folder_id, "1.0.0"), |_| true)?;
+        let before = revision(&*core.0.db.read()?)?;
+        for error in [
+            core.install_local_release(envelope(&key, folder_id, "2.0.0"), |_| panic!()),
+            core.install_isolated_release(isolated(signed_id, "2.0.0"), |_| panic!()),
+        ] {
+            assert_eq!(error.unwrap_err().code, "view_reserved");
+        }
+        let db = core.0.db.read()?;
+        assert_eq!(revision(&db)?, before);
+        let active = core.0.views.selection(&db, folder_id)?.active.unwrap();
+        assert!(active.isolated);
+        assert!(
+            core.0
+                .views
+                .restore(active.stored().replace("example()", "changed()"))
+                .is_none()
+        );
         Ok(())
     }
 

@@ -1,4 +1,9 @@
-import { defineView, type Selection, useCore } from "@inf.codes/ui-runtime";
+import {
+  chatSelectionSlot,
+  defineView,
+  type Selection,
+  useCore,
+} from "@inf.codes/ui-runtime";
 import { useDeviceNames } from "../../packages/ui-runtime/src/device-names";
 import { AddProject } from "./add-project";
 import { ChatList } from "./list";
@@ -41,6 +46,8 @@ function OpenRepository(context: Selection) {
 
 export default defineView((ui) => {
   ui.slots.add("workbench.sidebar/v1", ChatList);
-  ui.slots.add("workbench.header.actions/v1", Subchats);
+  // Clients before text selection bundled the two-slot Chat List. They
+  // reject the entire update if it adds a third slot during replacement.
+  if (chatSelectionSlot) ui.slots.add("workbench.header.actions/v1", Subchats);
   ui.slots.add("workbench.blank/v1", OpenRepository);
 });

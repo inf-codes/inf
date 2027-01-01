@@ -17,6 +17,7 @@
     "inf.composer": "composer",
     "inf.marketplace": "marketplace",
     "inf.inf-control": "inf-control",
+    "inf.agent-graph": "agent-graph",
     "inf.settings": "settings",
     "inf.providers": "providers",
     "inf.chat-assist": "chat-assist",

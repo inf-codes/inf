@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { start } from "../../../apps/core/tests/harness";
 import { desktopHarness } from "./browser";
 
-test("Inf Control delegates between real chats, displays the graph and stops a chain on mobile", async () => {
+test("Inf Control delegates independently and the optional Agent Graph follows its tasks", async () => {
   const { home, browser, errors, connect } = await desktopHarness();
   const core = start();
   try {
@@ -34,6 +34,8 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
 
     await button("Settings").click();
     await button("Inf Control").click();
+    await page.getByRole("combobox", { name: "Message limit" }).waitFor();
+    expect(await button("Agent Graph").count()).toBe(0);
     await page.getByRole("combobox", { name: "Message limit" }).click();
     await page.getByRole("option", { name: "Up to 4 messages" }).click();
     await button("Change limit").click();
@@ -123,8 +125,35 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
       text: task,
       assignment: true,
     });
+    expect(
+      await inbox.getByRole("button", { name: "Agent Graph" }).count(),
+    ).toBe(0);
+    await button("Close chat tasks").click();
+    await button("Plugins").click();
+    await page.getByLabel("Search plugins").fill("Agent Graph");
+    await button("Details for Agent Graph").click();
+    const graphDetails = page.getByRole("main", {
+      name: "Agent Graph",
+      exact: true,
+    });
+    await graphDetails.getByText("Interface", { exact: true }).waitFor();
+    await graphDetails.getByText(/rpc:inf.inf-control\/overview/).waitFor();
+    const graphToggle = (action: string) =>
+      graphDetails.getByRole("switch", { name: `${action} inf.agent-graph` });
+    await graphToggle("Enable").waitFor();
+    await shot("agent-graph-disabled");
+    await graphToggle("Enable").click();
+    await graphToggle("Disable").waitFor();
+    await button("Close plugins").click();
+    await button("Agent Graph").waitFor();
+    await chatTasks.click();
     await inbox.getByRole("button", { name: "Agent Graph" }).click();
     await graph.getByRole("region", { name: "Assignment graph" }).waitFor();
+    expect(await graph.getAttribute("data-inf-view")).toBe("inf.agent-graph");
+    await graph
+      .locator('[aria-current="true"]')
+      .filter({ hasText: "Worker" })
+      .waitFor();
     await shot("inf-control-graph");
     await button("From Coordinator to Worker").click();
     await page
@@ -342,6 +371,29 @@ test("Inf Control delegates between real chats, displays the graph and stops a c
     await skill.waitFor();
     await composer.press("Tab");
     expect(await composer.inputValue()).toBe("$inf.inf-control:delegate ");
+    expect((await overview()).deliveries).toHaveLength(3);
+
+    // Disabling an open graph from another client drops its page and links,
+    // leaving the chat widget and previous deliveries in place.
+    await button("Settings").click();
+    await page.getByRole("combobox", { name: "Settings section" }).click();
+    await page
+      .getByRole("option", { name: "Inf Control", exact: true })
+      .click();
+    const settings = page.getByRole("main", { name: "Settings" });
+    await settings.getByRole("button", { name: "Agent Graph" }).click();
+    await graph.getByRole("region", { name: "Assignment graph" }).waitFor();
+    await core.call("views.enable", { id: "inf.agent-graph", enabled: false });
+    await graph.waitFor({ state: "detached" });
+    await settings.waitFor();
+    expect(await button("Agent Graph").count()).toBe(0);
+    await button("Close settings").click();
+    await chatTasks.click();
+    await inbox.getByText("Check spelling", { exact: true }).waitFor();
+    expect(
+      await inbox.getByRole("button", { name: "Agent Graph" }).count(),
+    ).toBe(0);
+    expect(await serverEnabled()).toBe(true);
     expect((await overview()).deliveries).toHaveLength(3);
     expect(errors).toEqual([]);
     if (process.env.INF_UI_EVIDENCE)

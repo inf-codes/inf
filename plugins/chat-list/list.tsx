@@ -34,6 +34,7 @@ import {
 import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
 import {
   type Chat,
+  chatSelectionSlot,
   errorMessage,
   Icon,
   type Selection,
@@ -53,7 +54,7 @@ import {
   EditChat,
 } from "./row";
 import { SubagentRows } from "./subagents";
-import { useCreateSubchat } from "./subchats";
+import { Subchats, useCreateSubchat } from "./subchats";
 
 const layouts = [
   ["active", "All active chats"],
@@ -569,6 +570,7 @@ export function ChatList(context: Selection) {
               {searching ? "Close search" : searchLabel}
             </TooltipContent>
           </Tooltip>
+          {!chatSelectionSlot && <Subchats {...context} />}
           <Tooltip>
             <TooltipTrigger
               render={

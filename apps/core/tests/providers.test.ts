@@ -454,6 +454,7 @@ test("desktop ships real adapters, excludes the fixture and enforces disabled st
     ).not.toContain("inf.provider-test");
     expect(ids(bundled.filter((p) => !p.required)).sort()).toEqual([
       "inf.ask-user-question",
+      "inf.computer-use",
       "inf.concurrency-limit",
       "inf.dots",
       "inf.git",

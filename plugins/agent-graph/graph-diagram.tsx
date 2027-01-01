@@ -1,3 +1,9 @@
+import {
+  active,
+  deliveryLabel,
+  type NamedChat,
+  type Status,
+} from "@inf.codes/plugin-inf-control/overview";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   Archive,
@@ -10,14 +16,7 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { useState } from "react";
 import { GraphHistory } from "./graph-history";
-import {
-  active,
-  type Chain,
-  deliveryLabel,
-  type Edge,
-  type GraphChat,
-  type Status,
-} from "./model";
+import type { Chain, Edge } from "./model";
 
 export type Part =
   { kind: "owner" } | { kind: "worker" | "edge"; worker: string };
@@ -25,7 +24,7 @@ export type GraphProps = {
   chain: Chain;
   edges: Edge[];
   focus?: string;
-  chats: Map<string, GraphChat>;
+  chats: Map<string, NamedChat>;
   openChat(id: string): void;
 };
 
@@ -36,7 +35,7 @@ function Node({
   choose,
   highlight,
 }: {
-  chat?: GraphChat;
+  chat?: NamedChat;
   status: Status | null;
   coordinator?: boolean;
   choose: () => void;

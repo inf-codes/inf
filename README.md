@@ -300,6 +300,8 @@ To pair again after revocation, open **Devices → Connect computer** on the pho
   By default, chats on the same computer can exchange unlimited messages
   for one hour per request. Each delivery runs a model and may cost money.
   Set a cap or turn messaging off in **Settings → Inf Control**.
+  To see assignments and replies as a graph, enable [Agent Graph](plugins/agent-graph/README.md)
+  in **Plugins**. It is off by default.
 - [Schedule a follow-up](https://docs.inf.codes/en/plugins#schedule-an-agent-task). Ask the
   agent to check a build in an hour, then confirm the proposed time and chat.
   Or open **Automations → Scheduled → Create task**. Choose a chat with a
@@ -424,9 +426,11 @@ and reads community listings from the repository's root `plugin.json`.
 Adding a link does not install code.
 
 On the local desktop, open **Plugins → Install from folder** and choose a
-community plugin folder. Review the permissions and confirm installation.
-A folder containing one signed release works directly. Building from
-`plugin.json` requires Bun, the [Inf SDK and a matching publisher key](packages/plugin-sdk/README.md#install-from-a-local-folder).
+community plugin folder. Try [Quick notes](examples/notes/) with Bun installed.
+Review its permissions and choose **Install isolated**. Your own pages and
+slots work without a publisher key or an edit to the bundled distribution.
+For a computer without Bun, share a [prebuilt folder](packages/plugin-sdk/README.md#install-from-a-local-folder).
+Publisher-signed releases still use the separate trusted installation path.
 
 With Core running, point the CLI at the local profile. Replace `laptop`
 with a paired computer's device ID.

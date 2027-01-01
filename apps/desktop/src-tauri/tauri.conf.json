@@ -35,7 +35,7 @@
       }
     ],
     "security": {
-      "csp": "default-src 'self'; script-src 'self' blob:; connect-src 'self' ipc: http://ipc.localhost https://raw.githubusercontent.com; img-src 'self' data: https://raw.githubusercontent.com; font-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; object-src 'none'; base-uri 'none'"
+      "csp": "default-src 'self'; script-src 'self' blob: 'sha256-+bTt1cNv/EH3bTIoKr6x/xaWtZwqFD9O4xOGvOpNY5E=' 'sha256-oaBE1j0mw+f0NBQWBJfSLryifOGUMmX3oizRmm5a5Lo='; connect-src 'self' ipc: http://ipc.localhost https://raw.githubusercontent.com; img-src 'self' data: https://raw.githubusercontent.com; font-src 'self' data:; style-src 'self' 'unsafe-inline'; frame-src 'self'; object-src 'none'; base-uri 'none'"
     }
   },
   "bundle": {

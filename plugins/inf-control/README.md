@@ -5,8 +5,9 @@ Inf Control is an optional [combined plugin](../../packages/plugin-sdk/README.md
 ## Use it
 
 - Ask the agent to delegate work to an existing chat or start a new worker. For example, ask it to have a separate chat inspect a failing test and report its findings. Each delivery starts a model turn and may cost money.
-- Open **Chat tasks** above the composer to see assignments and replies grouped by task. Expand **Details** for delivery information. You can jump to the other chat, reply, open the graph or stop the chain from the side panel.
-- Open **Agent Graph** for the most recent 64 deliveries, related chats, progress and stop controls. A completed delivery means a turn ran. A worker reports completion by calling `reply` with `final: true` during its assigned turn.
+- A new worker started in the same workspace appears as a subchat of the assigning chat. Workers in another worktree appear under that workspace. Sending work to an existing chat keeps its position in the sidebar.
+- Open **Chat tasks** above the composer to see assignments and replies grouped by task. Expand **Details** for delivery information. You can jump to the other chat, reply or stop the chain from the side panel. A completed delivery means a turn ran. A worker reports completion by calling `reply` with `final: true` during its assigned turn.
+- To see how chats are connected, enable [Agent Graph](../agent-graph/README.md) in **Plugins**. This separate plugin is off by default. When enabled, it adds shortcuts to the sidebar, **Chat tasks** and **Settings → Inf Control**.
 - In **Settings → Inf Control**, set the per-request message limit to off, 4, 8, 16 or unlimited (default). The original assignment, follow-ups and replies share a one-hour deadline. Up to 64 deliveries can be active per profile and 12 per recipient. Changing the limit invalidates the previous chains.
 - Auto-archive applies only to worker chats created with this option on. It waits for the final report, a quiet chain and completed turns. Pinning or changing the chat can prevent archiving.
 

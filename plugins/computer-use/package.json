@@ -1,0 +1,19 @@
+{
+  "name": "@inf.codes/plugin-computer-use",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "bun --no-macros ../../packages/plugin-sdk/build.ts .",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test ./tests"
+  },
+  "dependencies": {
+    "@inf.codes/plugin-sdk": "workspace:*"
+  },
+  "devDependencies": {
+    "@inf.codes/tsconfig": "workspace:*",
+    "@types/bun": "catalog:",
+    "typescript": "catalog:"
+  }
+}

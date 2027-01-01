@@ -6,7 +6,19 @@ Run `bun packages/ui-runtime/build.ts` from the repository root to generate the 
 
 `distribution.json` selects the bundled package directories and names the required owner of `app.root/v1`. Every selected package supplies a `plugin.json` with a matching ID, a view entry and a stylesheet. Importing React or `@inf.codes/ui-runtime` in a view uses the host's shared modules. A trusted publisher can deliver a signed view or a [combined server and UI package](../plugin-sdk/README.md#release-a-server-and-ui-together) through the connected node.
 
+Optional bundled UI-only plugins can set `"defaultEnabled": false` in `plugin.json` to start disabled. Core uses this default only until the user chooses a setting for that computer. The client also respects it while waiting for the computer's catalog. See [Agent Graph](../../plugins/agent-graph/plugin.json).
+
 These trusted views share the desktop WebView and access the whole local snapshot. Their permission lists document intended API usage. They do not sandbox JavaScript. Keep third-party code and remote URLs out of this distribution.
+
+## Isolated pages and slots
+
+Start from [Quick notes](../../examples/notes/ui.tsx). Install the folder through the [desktop picker](../plugin-sdk/README.md#install-from-a-local-folder). Each enabled plugin runs in a dedicated opaque-origin worker. The client checks the selected package digest and registers its contributions in the same page history and slot registry as the bundled views. A digest identifies the installed bytes. It provides no publisher identity.
+
+- Use `defineView`, `ui.pages.register`, `ui.navigation.add` and `ui.slots.add`. Declare every host area and slot in `requires.slots` and set `requires.uiApi` to `^1.0.0`. Use the full ID returned by `register` with `useArea`. Only your own pages, items and routes are visible. Opening a host area from outside your pages requires recent user interaction. Page parameters are flat string or finite number records. `localOnly`, `keepMounted`, `validate` and the `active` page prop work across the bridge.
+- Use `workbench.tools/v1` for a launcher, `workbench.pages/v1` for a full page, `workbench.sidebar.pages/v1` for sidebar navigation and `settings.pages/v1` for preferences. A single tool button uses the host's rail style and the bundled `ph:` glyph named by `plugin.json`. A header action in `workbench.header.trailing/v1` can call `rightPanel.show(yourId)` to display your `workbench.right/v1` contribution. Inf provides the compact sheet.
+- For nested navigation, define an area under your ID, such as `example.notes.inside/v1`, with `ui.navigation.defineArea`. Use `PageOutlet` or `Slot` to render your own contributions. The root and internal navigation slots are reserved.
+- Import React and hooks from `react`, the APIs above and `useCore` from `@inf.codes/ui-runtime`, and optionally `Button` from `@inf.codes/ui/components/button`. Use ordinary JSX with text, layout elements, buttons, inputs, selects, textareas and tables. Write plain CSS in `entries.style`. The client supplies theme variables and renders a validated tree in an opaque-origin document whose only script is the built-in renderer. Arbitrary HTML, URL attributes, portals into the host and DOM refs are unavailable. Events arrive asynchronously with key modifiers and the control's value and checked state. They cannot synchronously cancel browser defaults.
+- `useCore().state` and slot props expose only projected fields for approved `identity.read`, `projects.read`, `workspaces.read`, `chats.read`, `turns.read` and `messages.read` grants. Collections without grants are empty. Attachments, provider activities and drafts stay private. `composer.insertText` allows a user action to request insertion in a supporting slot. A queued request can still be rejected if the selection changes. The worker has no direct client, storage, network or native bridge. `useCore().plugin` calls only the matching server and approved methods.
 
 ## Try a local update
 
@@ -16,7 +28,7 @@ These trusted views share the desktop WebView and access the whole local snapsho
 4. In a second shell with the same environment, run `bun run views:pack inf.chat-list`. An optional second argument selects a separate source directory. The packer only builds that view. It signs the manifest, JavaScript and CSS together.
 5. In **Plugins**, check the declared permissions and click **Update**. The client verifies the signature, version, API, view identity and slot set. **Roll back** restores the previous compatible implementation. A reload revalidates the saved release on that node.
 
-The local publisher uses P-256 through Node crypto in Bun and Web Crypto in the client. A build without a pinned public key only runs bundled views. This mechanism assumes a trusted author. Replacing the list preserves the mounted conversation, which owns the draft. Replacing the composer or the whole workbench can still discard local component state.
+The local publisher uses P-256 through Node crypto in Bun and Web Crypto in the client. A build without a pinned public key cannot load publisher updates. This mechanism assumes a trusted author. Replacing the list preserves the mounted conversation, which owns the draft. Replacing the composer or the whole workbench can still discard local component state.
 
 Run `bun run test:views` with Chrome installed to exercise a signed replacement and a tampered package against the headless Core. The test supplies its own publisher, profile and local Git repository.
 

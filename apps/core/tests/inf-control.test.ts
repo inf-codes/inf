@@ -17,6 +17,40 @@ function api(core: ReturnType<typeof start>) {
   };
 }
 
+test("Agent Graph is opt-in per computer and its switch preserves Inf Control", async () => {
+  const graph = "inf.agent-graph";
+  const profile = newProfile();
+  let core = start(profile);
+  const view = async (id: string) =>
+    (await core.call("views.list")).views.find(
+      (row: { id: string }) => row.id === id,
+    );
+  try {
+    expect(await view(graph)).toMatchObject({
+      enabled: false,
+      required: false,
+      bundled: true,
+      bundledPermissions: [
+        "identity.read",
+        "chats.read",
+        "rpc:inf.inf-control/overview",
+      ],
+    });
+    expect(await view(id)).toMatchObject({ enabled: true, unified: true });
+    await api(core).call("configure", { limit: 8, expectedRevision: 0 });
+    await core.call("views.enable", { id: graph, enabled: true });
+    await core.stop();
+    core = start(profile);
+    expect((await view(graph)).enabled).toBe(true);
+    await core.call("views.enable", { id: graph, enabled: false });
+    expect((await view(graph)).enabled).toBe(false);
+    expect((await view(id)).enabled).toBe(true);
+    expect((await api(core).read()).limit).toBe(8);
+  } finally {
+    await core.stop();
+  }
+});
+
 test("Inf Control returns scoped headers, checks aliases, attributes, duplicates and review decisions", async () => {
   const core = start();
   try {
@@ -43,6 +77,11 @@ test("Inf Control returns scoped headers, checks aliases, attributes, duplicates
       act({ action: "create", title: "Other" }, "same"),
     ).rejects.toMatchObject({ code: "operation_conflict" });
     await act({ action: "create", title: "Notes" });
+    expect(
+      (await core.conversation("list")).every(
+        (item: { parentChatId?: string }) => !item.parentChatId,
+      ),
+    ).toBe(true);
     await expect(act({ action: "open", chat: "Notes" })).rejects.toMatchObject({
       code: "ambiguous_target",
     });
@@ -307,6 +346,11 @@ for await (const line of console) {
         (ws: { path: string }) => ws.path === destination,
       );
       expect(selected.projectId).toBe(project.id);
+      expect(
+        state.chats.every(
+          (item: { parentChatId?: string }) => !item.parentChatId,
+        ),
+      ).toBe(true);
       for (const id of [first, second])
         expect(state.chats).toContainEqual(
           expect.objectContaining({ id, workspaceId: selected.id }),
@@ -419,6 +463,11 @@ test("a live tool can delegate, receive a bound final report, archive only its o
     }
     const state = await core.call("state.snapshot");
     expect(state.turns[1].initiator).toBe(`${provider}/${id}`);
+    expect(state.chats[1]).toMatchObject({
+      id: state.turns[1].chatId,
+      parentChatId: chat.id,
+      workspaceId: chat.workspaceId,
+    });
     expect(state.turns.map((t: { status: string }) => t.status)).toEqual([
       "completed",
       "completed",

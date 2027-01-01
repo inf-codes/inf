@@ -3,15 +3,16 @@ import { Monitor } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { Switch } from "@inf.codes/ui/components/switch";
+import { Slot } from "@inf.codes/ui-runtime";
 import { useEffect, useId, useState } from "react";
-import { GraphLink } from "./graph";
 import { type Limit, limits } from "./model";
+import { type ControlActions, Notice, useTarget } from "./overview";
 import { Review } from "./request";
-import { Notice, useOverview, useTarget } from "./session";
+import { useSession } from "./session";
 
-export function Settings({ page }: { page: string }) {
+export function Settings() {
   const { device, deviceId, online } = useTarget();
-  const session = useOverview(true);
+  const session = useSession(true);
   const { data, busy, submit } = session;
   const [draft, change] = useState<{ value: Limit; base: Limit }>();
   const next = draft?.value;
@@ -23,7 +24,9 @@ export function Settings({ page }: { page: string }) {
   const archiveId = useId();
   return (
     <div className="grid min-w-0 gap-5">
-      {online && <GraphLink page={page} />}
+      {online && (
+        <Slot<ControlActions> name="inf-control.actions/v1" context={{}} />
+      )}
       {data?.proposals.map((draft) => (
         <Review key={draft.id} draft={draft} session={session} />
       ))}

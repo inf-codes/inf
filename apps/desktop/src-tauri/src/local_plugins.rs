@@ -1,10 +1,10 @@
 //! Only the local app can open the OS picker. The renderer cannot provide a
 //! path, command, package, signing key or approval. Keep package bytes native.
 use inf_core::{Core, Error, Result};
-use serde_json::Value;
+use serde_json::{Value, json};
 use std::{
     env, fs,
-    io::Read,
+    io::{Read, Write},
     path::{Path, PathBuf},
     process::{Command, Stdio},
     sync::Mutex,
@@ -20,7 +20,7 @@ static PICKING: Mutex<()> = Mutex::new(());
 fn invalid() -> Error {
     Error::new(
         "plugin_folder",
-        "Choose a folder containing plugin.json or a signed plugin package.",
+        "Choose a folder containing plugin.json or a single plugin package.",
     )
 }
 
@@ -37,19 +37,22 @@ fn confirm(window: &WebviewWindow, text: String, accept: &str) -> bool {
         .blocking_show()
 }
 
-fn package(folder: &Path) -> Result<Option<String>> {
+enum Folder {
+    Source,
+    Signed(String),
+    Isolated(String),
+}
+
+fn package(folder: &Path) -> Result<Folder> {
     if !folder.is_absolute() || !folder.symlink_metadata()?.is_dir() {
         return Err(invalid());
     }
-    if folder
-        .join("plugin.json")
-        .symlink_metadata()
-        .is_ok_and(|m| m.is_file() && m.len() <= 32768)
-    {
-        return Ok(None);
+    match folder.join("plugin.json").symlink_metadata() {
+        Ok(meta) if meta.is_file() && meta.len() <= 32768 => return Ok(Folder::Source),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        _ => return Err(invalid()),
     }
-    // A packaged desktop does not need Bun or a signing key to import a
-    // prepared release. Never guess between multiple signed packages.
+    // Never auto-downgrade a broken publisher signature to an isolated install.
     let mut found = None;
     for file in fs::read_dir(folder)?.take(256) {
         let file = file?;
@@ -69,41 +72,33 @@ fn package(folder: &Path) -> Result<Option<String>> {
         let Ok(value) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
-        if (value["signature"].is_string() && value["payload"].is_string())
-            || (value["view"].is_string() && value["server"].is_string())
-        {
+        let signed = (value["signature"].is_string() && value["payload"].is_string())
+            || (value["view"].is_string() && value["server"].is_string());
+        if signed || value["format"] == "inf.isolated.v1" {
             if found.is_some() {
                 return Err(Error::new(
                     "plugin_folder",
-                    "Select a folder with only one signed plugin package.",
+                    "Select a folder with only one plugin package.",
                 ));
             }
-            found = Some(text)
+            found = Some(if signed {
+                Folder::Signed(text)
+            } else {
+                Folder::Isolated(text)
+            });
         }
     }
-    found.map(Some).ok_or_else(invalid)
+    found.ok_or_else(invalid)
 }
 
-fn sdk() -> Option<PathBuf> {
-    // Resolve only the operator's SDK, never a build script in the plugin.
-    let mut root = env::var_os("INF_PLUGIN_SDK_ROOT").map(PathBuf::from);
-    #[cfg(debug_assertions)]
-    if root.is_none() {
-        root = Some(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.."));
-    }
-    if root.is_none() {
-        root = env::var_os("HOME").map(|h| PathBuf::from(h).join(".config/inf/sdk"));
-    }
-    let root = root
-        .filter(|root| root.is_absolute())?
-        .canonicalize()
-        .ok()?;
-    root.join("packages/ui-runtime/build.ts")
-        .is_file()
-        .then_some(root)
-}
+// The compiler and SDK are app resources. Neither a checkout nor a private
+// key is needed. The child sees only a path argument and trusted SDK text.
+const COMPILER: &str = concat!(
+    include_str!("../../../../packages/ui-runtime/isolated-pack.ts"),
+    "\nawait Bun.write(Bun.stdout, await packIsolated(Bun.argv[1], await Bun.stdin.json()));"
+);
 
-fn pack(folder: &Path, root: &Path) -> Result<String> {
+fn pack(folder: &Path) -> Result<String> {
     let bun = env::var_os("HOME")
         .map(|home| PathBuf::from(home).join(".bun/bin/bun"))
         .filter(|bun| bun.is_absolute() && bun.is_file())
@@ -111,7 +106,7 @@ fn pack(folder: &Path, root: &Path) -> Result<String> {
     let failure = || {
         Error::new(
             "plugin_pack",
-            "Could not package this plugin. Check its entry points, dependencies, version and local signing key.",
+            "Could not package this plugin. Check plugin.json, the source files and imports. Use relative modules inside the folder.",
         )
     };
     let mut command = Command::new(bun);
@@ -125,28 +120,36 @@ fn pack(folder: &Path, root: &Path) -> Result<String> {
         "USERPROFILE",
         "SystemRoot",
         "LOCALAPPDATA",
-        "INF_VIEW_KEY_DIR",
     ] {
         if let Some(value) = env::var_os(name) {
             command.env(name, value);
         }
     }
     let mut child = command
-        .current_dir(root)
+        .current_dir(env::current_exe()?.parent().ok_or_else(failure)?)
         .args(["--no-env-file", "--no-install", "--no-macros"])
-        .arg(root.join("packages/ui-runtime/build.ts"))
-        .arg("--desktop-plugin")
+        .arg("--eval")
+        .arg(COMPILER)
         .arg(folder)
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
         .map_err(|_| {
             Error::new(
                 "plugin_pack",
-                "Install Bun on this computer to build plugins from source.",
+                "Install Bun on this computer to build from source or choose a folder with a prebuilt package.",
             )
         })?;
+    let mut stdin = child.stdin.take().ok_or_else(failure)?;
+    let writer = thread::spawn(move || {
+        let sdk = json!({
+            "server":include_str!("../../../../packages/plugin-sdk/src/server.ts"),
+            "files":include_str!("../../../../packages/plugin-sdk/src/files.ts"),
+            "resources":include_str!("../../../../packages/plugin-sdk/src/resources.ts")
+        });
+        stdin.write_all(sdk.to_string().as_bytes())
+    });
     let out = child.stdout.take().ok_or_else(failure)?;
     let reader = thread::spawn(move || {
         let mut bytes = String::new();
@@ -168,6 +171,7 @@ fn pack(folder: &Path, root: &Path) -> Result<String> {
             }
         }
     }
+    writer.join().map_err(|_| failure())??;
     reader.join().ok().flatten().ok_or_else(failure)
 }
 
@@ -203,43 +207,90 @@ fn pick(window: WebviewWindow, core: Core) -> Result<Value> {
         return Ok(Value::Null);
     };
     let folder = selection.into_path().map_err(|_| invalid())?;
-    let archive = match package(&folder)? {
-        Some(text) => text,
-        None => {
-            let root = sdk().ok_or_else(|| {
-                Error::new(
-                    "plugin_sdk",
-                    "To build source, install the Inf SDK in ~/.config/inf/sdk or set INF_PLUGIN_SDK_ROOT. \
-                     A matching publisher key is required. You can also choose a signed package folder.",
-                )
-            })?;
-            let warning = format!(
-                "Build and sign this plugin with your Inf publisher key?\n\n\
-                 Only sign code you trust. Other clients using this publisher trust this signature.\n\n{}",
-                folder.display()
-            );
-            if !confirm(&window, warning, "Build and sign") {
-                return Ok(Value::Null);
-            }
-            pack(&folder, &root)?
-        }
+    let (archive, isolated) = match package(&folder)? {
+        Folder::Signed(text) => (text, false),
+        Folder::Isolated(text) => (text, true),
+        Folder::Source => (pack(&folder)?, true),
     };
-    core.install_local_release(archive, |manifest| {
-        let permissions = |name: &str| {
-            manifest[name].as_array()
+    let approve = |manifest: &Value| {
+        let list = |value: &Value| {
+            value
+                .as_array()
                 .filter(|p| !p.is_empty())
-                .map(|p| p.iter().filter_map(Value::as_str).collect::<Vec<_>>().join(", "))
+                .map(|p| {
+                    p.iter()
+                        .filter_map(Value::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                })
                 .unwrap_or_else(|| "None".into())
         };
+        let warning = if isolated {
+            "Unsigned folder plugin. Its interface runs in isolation on this computer and paired clients. Approve only the access you trust."
+        } else {
+            "Publisher-signed interface. It runs alongside Inf and can access your local data. Only install code you trust."
+        };
         let details = format!(
-            "Install {} {} on this computer?\n\n\
-             Plugin UI runs alongside Inf and can access your local data. Only install code you trust.\n\n\
-             View permissions\n{}\n\nServer permissions\n{}",
+            "Install {} {} on this computer?\n\n{}\n\nInterface permissions\n{}\n\nServer permissions\n{}\n\nInterface slots\n{}",
             manifest["id"].as_str().unwrap_or_default(),
             manifest["version"].as_str().unwrap_or_default(),
-            permissions("permissions"),
-            permissions("serverPermissions")
+            warning,
+            list(&manifest["permissions"]),
+            list(&manifest["serverPermissions"]),
+            list(&manifest["requires"]["slots"])
         );
-        confirm(&window, details, "Install")
-    })
+        confirm(
+            &window,
+            details,
+            if isolated {
+                "Install isolated"
+            } else {
+                "Install"
+            },
+        )
+    };
+    if isolated {
+        core.install_isolated_release(archive, approve)
+    } else {
+        core.install_local_release(archive, approve)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    #[test]
+    fn embedded_compiler_handles_sources_without_an_sdk_or_publisher() -> Result<()> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../examples/notes");
+        assert!(matches!(package(&root)?, Folder::Source));
+        let archive = pack(&root)?;
+        let value: Value = serde_json::from_str(&archive)?;
+        assert_eq!(value["format"], "inf.isolated.v1");
+        assert!(value["js"].as_str().unwrap().contains("__infSetup"));
+        assert!(
+            value["server"]
+                .as_str()
+                .unwrap()
+                .contains("INSERT INTO notes")
+        );
+        assert_eq!(value["manifest"]["migrations"][0]["version"], 1);
+        assert!(value.get("signature").is_none());
+
+        let stamp = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let folder = env::temp_dir().join(format!("inf-pack-{stamp}"));
+        fs::create_dir(&folder)?;
+        fs::write(folder.join("isolated.json"), &archive)?;
+        assert!(matches!(package(&folder)?, Folder::Isolated(text) if text == archive));
+        fs::write(
+            folder.join("signed.json"),
+            r#"{"payload":"bad","signature":""}"#,
+        )?;
+        assert!(package(&folder).is_err());
+        Ok(())
+    }
 }

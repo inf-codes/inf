@@ -1,6 +1,10 @@
 {
   "plugins": [
     {
+      "id": "inf.agent-graph",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
       "id": "inf.ask-user-question",
       "repository": "https://github.com/inf-codes/inf"
     },
@@ -22,6 +26,10 @@
     },
     {
       "id": "inf.composer",
+      "repository": "https://github.com/inf-codes/inf"
+    },
+    {
+      "id": "inf.computer-use",
       "repository": "https://github.com/inf-codes/inf"
     },
     {

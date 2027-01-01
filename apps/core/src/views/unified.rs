@@ -13,9 +13,13 @@ impl Views {
         let Some(data) = release.and_then(|r| r.server.as_ref()).or(base) else {
             return Ok(None);
         };
-        let root = self
-            .profile
-            .join(if base.is_some() { "plugins" } else { "unified" });
+        let root = self.profile.join(if base.is_some() {
+            "plugins"
+        } else if release.is_some_and(|r| r.isolated) {
+            "isolated"
+        } else {
+            "unified"
+        });
         private_directory(&root)?;
         let required = self.bundled.get(id).is_some_and(|b| b.required);
         plugins::open_unified(&root, data, required).map(Some)
@@ -139,7 +143,7 @@ impl Core {
         for (id, intent) in pending {
             ids.insert(id.clone());
             let Some(data) = intent else { continue };
-            if let Some(release) = views.verify(data) {
+            if let Some(release) = views.restore(data) {
                 let args = json!({"id":id,"version":release.manifest["version"],"digest":release.digest(),"unified":true});
                 match self.switch_unified("views.install", &args, Some(&release), true) {
                     Ok(_) => {

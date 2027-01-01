@@ -471,6 +471,15 @@ function Capabilities({ entry }: { entry: Entry }) {
   });
   const rows = [
     { icon: app, label: "Runs in", value: entry.kind },
+    ...(entry.view?.isolated
+      ? [
+          {
+            icon: shield,
+            label: "Isolation",
+            value: "Unsigned folder plugin · Isolated interface",
+          },
+        ]
+      : []),
     ...(entry.view?.requires.slots?.length
       ? [
           {

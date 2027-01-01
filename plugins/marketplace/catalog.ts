@@ -120,7 +120,8 @@ export function entries(
     const serverPermissions = combined
       ? (view?.serverPermissions ?? backend?.permissions ?? [])
       : undefined;
-    const url = links.get(id);
+    // A folder has no verified relationship to a repository with the same ID.
+    const url = view?.isolated ? undefined : links.get(id);
     const builtin = url && id.startsWith("inf.");
     const repository = builtin
       ? bundledSource(id, url)

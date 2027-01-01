@@ -1,0 +1,18 @@
+{
+  "id": "example.notes",
+  "name": "Quick notes",
+  "description": "Keep short notes on this computer and read them from paired devices.",
+  "version": "1.0.0",
+  "author": "Example",
+  "category": "Tools",
+  "icon": "ph:pencil-line",
+  "usage": "Select Quick notes in the tool rail, or open Settings → Quick notes.",
+  "entries": { "view": "ui.tsx", "style": "style.css", "server": "server.ts" },
+  "methods": ["list", "add"],
+  "permissions": ["db.own"],
+  "viewPermissions": ["rpc:example.notes/list", "rpc:example.notes/add"],
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.tools/v1", "workbench.pages/v1", "settings.pages/v1"]
+  }
+}

@@ -1,0 +1,20 @@
+{
+  "extends": "../../packages/tsconfig/react.json",
+  "compilerOptions": {
+    "typeRoots": ["../../packages/ui-runtime/node_modules/@types"],
+    "types": ["react", "react-dom"],
+    "paths": {
+      "@inf.codes/plugin-sdk/server": [
+        "../../packages/plugin-sdk/src/server.ts"
+      ],
+      "@inf.codes/ui-runtime": ["../../packages/ui-runtime/src/index.tsx"],
+      "react": [
+        "../../packages/ui-runtime/node_modules/@types/react/index.d.ts"
+      ],
+      "react/jsx-runtime": [
+        "../../packages/ui-runtime/node_modules/@types/react/jsx-runtime.d.ts"
+      ]
+    }
+  },
+  "include": ["*.ts", "*.tsx"]
+}

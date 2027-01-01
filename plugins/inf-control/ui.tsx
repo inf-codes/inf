@@ -1,15 +1,7 @@
 import fork from "@iconify-icons/ph/git-fork";
-import { Button } from "@inf.codes/ui/components/button";
-import {
-  type Chat,
-  defineView,
-  Icon,
-  type Selection,
-  useArea,
-} from "@inf.codes/ui-runtime";
+import { type Chat, defineView, type Selection } from "@inf.codes/ui-runtime";
 import { useLayoutEffect } from "react";
-import { GraphPage, type OpenChat, pages } from "./graph";
-import { useTarget } from "./session";
+import { useTarget } from "./overview";
 import { Settings } from "./settings";
 import { ChatTasks } from "./tasks";
 
@@ -17,23 +9,13 @@ const settings = "settings.pages/v1";
 
 export default defineView((ui) => {
   // Only workbench slots receive the client's current chat selection.
-  let navigate: OpenChat | undefined;
-  const openChat: OpenChat = (id) => navigate?.(id);
-  const page = ui.pages.register({
-    area: pages,
-    id: "graph",
-    validate: (params) =>
-      Object.keys(params).every(
-        (key) => key === "taskId" && typeof params.taskId === "string",
-      ),
-    render: (props) => <GraphPage {...props} openChat={openChat} />,
-  });
+  let navigate: Selection["openChat"] | undefined;
   const preferences = ui.pages.register({
     area: settings,
     id: "settings",
     render: function Preferences({ active }) {
       const { node } = useTarget();
-      return active ? <Settings key={node} page={page} /> : null;
+      return active ? <Settings key={node} /> : null;
     },
   });
   ui.navigation.add(settings, {
@@ -43,41 +25,29 @@ export default defineView((ui) => {
     icon: fork,
     order: 6,
   });
-  ui.slots.add<Selection>("workbench.tools/v1", function Launcher(selection) {
-    const screens = useArea(pages);
-    const { enabled } = useTarget();
-    useLayoutEffect(() => {
-      navigate = (id) => {
-        screens.clear();
-        selection.openChat(id);
-      };
-      return () => {
-        navigate = undefined;
-      };
-    }, [selection, screens]);
-    if (!enabled) return null;
-    return (
-      <span className="graph-launcher contents">
-        <Button
-          variant="ghost"
-          size="icon-lg"
-          aria-pressed={screens.activeId === page}
-          className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
-          title="Agent Graph"
-          aria-label="Agent Graph"
-          type="button"
-          onClick={() => screens.open(page)}
-        >
-          <Icon glyph={fork} size={20} />
-        </Button>
-      </span>
-    );
+  ui.slots.add<Selection>(
+    "workbench.tools/v1",
+    function Navigation({ openChat }) {
+      useLayoutEffect(() => {
+        navigate = openChat;
+        return () => {
+          navigate = undefined;
+        };
+      }, [openChat]);
+      return null;
+    },
+  );
+  // Signed replacements must keep the original slot keys. Leave the old
+  // page outside the workbench so even a previously open route is dropped.
+  ui.pages.register({
+    area: "inf-control.retired/v1",
+    id: "graph",
+    render: () => null,
   });
-  // Older clients accept signed updates only when the slot set is unchanged.
   ui.slots.add("workbench.header.actions/v1", () => null);
   ui.slots.add<{ chat?: Chat }>("chat.widgets/v1", ({ chat }) =>
     chat ? (
-      <ChatTasks key={chat.id} chat={chat} openChat={openChat} page={page} />
+      <ChatTasks key={chat.id} chat={chat} openChat={(id) => navigate?.(id)} />
     ) : null,
   );
 });

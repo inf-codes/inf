@@ -99,7 +99,9 @@ impl Core {
             "views.list" | "market.list" | "binaries.discover" => Some(&[]),
             "market.enable" | "plugins.enable" | "views.enable" => Some(&["id", "enabled"]),
             "market.rollback" => Some(&["id", "version"]),
-            "views.get" | "views.rollback" => Some(&["id", "version", "unified"]),
+            "views.rollback" => Some(&["id", "version", "unified"]),
+            "views.get" => Some(&["id", "version", "unified", "isolated"]),
+            "views.call" => Some(&["id", "digest", "method", "params"]),
             "views.install" => Some(&["id", "version", "digest", "unified"]),
             "market.install" => Some(&["id", "version", "revision"]),
             _ => None,
@@ -128,9 +130,8 @@ impl Core {
             "market.list" | "market.install" | "market.enable" | "market.rollback" => {
                 self.marketplace(method, params)
             }
-            "views.list" | "views.get" | "views.install" | "views.enable" | "views.rollback" => {
-                self.views(method, params)
-            }
+            "views.list" | "views.get" | "views.install" | "views.enable" | "views.rollback"
+            | "views.call" => self.views(method, params),
             "jobs.transfer" => self.transfer(params),
             "jobs.list" | "jobs.next" | "jobs.pause" | "jobs.run" | "jobs.enqueue"
             | "jobs.cancel" => self.jobs(method, params, None),

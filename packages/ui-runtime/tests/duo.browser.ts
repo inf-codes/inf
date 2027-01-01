@@ -126,7 +126,6 @@ test("Duo uses one rail, protects the fold and preserves chat across displays", 
       type: "touchEnd",
       touchPoints: [],
     });
-    await touch.detach();
     await expect
       .poll(() => changes.evaluate((el) => el.clientWidth))
       .toBe(initial + 40);
@@ -163,9 +162,34 @@ test("Duo uses one rail, protects the fold and preserves chat across displays", 
     await expect
       .poll(() => drawer.boundingBox())
       .toMatchObject({ x: left.inset + 8, y: 8, height: 678 - 16 });
+    const limits = button("Limits");
+    const bottomGap = () =>
+      limits.evaluate((el) => {
+        const sheet = el.closest('[data-slot="sheet-content"]');
+        if (!sheet) throw Error("Limits outside the chat drawer");
+        return (
+          sheet.getBoundingClientRect().bottom -
+          el.getBoundingClientRect().bottom
+        );
+      });
+    const gap = await bottomGap();
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThan(12);
+    // The WebView can report a bottom inset even with the native bar on
+    // the side. It must not lift the footer or its open popover.
+    await touch.send("Emulation.setSafeAreaInsetsOverride", {
+      insets: { bottom: 34, bottomMax: 34 },
+    });
+    await layout(right);
+    expect(await bottomGap()).toBe(gap);
+    await limits.tap();
+    const popup = page.getByLabel("Provider limits", { exact: true });
+    await popup.waitFor();
+    expect(await bottomGap()).toBe(gap);
+    await page.keyboard.press("Escape");
+    await popup.waitFor({ state: "hidden" });
     await button("Close sidebar").tap();
     await drawer.waitFor({ state: "hidden" });
-    await layout(right);
     await button("Rename chat").tap();
     const dialog = page.getByRole("dialog");
     await dialog.waitFor();
@@ -183,6 +207,10 @@ test("Duo uses one rail, protects the fold and preserves chat across displays", 
         document.documentElement.style.getPropertyValue("--bar-inset"),
       ),
     ).toBe("");
+    await button("Chats").tap();
+    expect(await bottomGap()).toBe(gap);
+    await button("Close sidebar").tap();
+    await touch.detach();
     expect(await input.inputValue()).toBe("Keep my draft");
     expect(errors).toEqual([]);
   } finally {

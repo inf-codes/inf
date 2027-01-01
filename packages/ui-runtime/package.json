@@ -11,6 +11,7 @@
   "dependencies": {
     "react": "catalog:",
     "react-dom": "catalog:",
+    "react-reconciler": "0.34.0",
     "@inf.codes/ui": "workspace:*"
   },
   "devDependencies": {
@@ -23,6 +24,7 @@
     "@types/bun": "catalog:",
     "@types/react": "catalog:",
     "@types/react-dom": "catalog:",
+    "@types/react-reconciler": "0.34.1",
     "typescript": "catalog:"
   }
 }

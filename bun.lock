@@ -116,6 +116,7 @@
         "@inf.codes/ui": "workspace:*",
         "react": "catalog:",
         "react-dom": "catalog:",
+        "react-reconciler": "0.34.0",
       },
       "devDependencies": {
         "@inf.codes/tsconfig": "workspace:*",
@@ -123,10 +124,27 @@
         "@types/bun": "catalog:",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
+        "@types/react-reconciler": "0.34.1",
         "jsqr": "1.4.0",
         "playwright-core": "1.66.1",
         "postcss": "8.5.35",
         "tailwindcss": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "plugins/agent-graph": {
+      "name": "@inf.codes/plugin-agent-graph",
+      "version": "1.0.0",
+      "dependencies": {
+        "@iconify-icons/ph": "2.0.0",
+        "@inf.codes/plugin-inf-control": "workspace:*",
+        "@inf.codes/ui": "workspace:*",
+        "@inf.codes/ui-runtime": "workspace:*",
+        "react": "catalog:",
+      },
+      "devDependencies": {
+        "@inf.codes/tsconfig": "workspace:*",
+        "@types/react": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -222,6 +240,18 @@
         "@types/bun": "catalog:",
         "@types/react": "catalog:",
         "@types/react-dom": "catalog:",
+        "typescript": "catalog:",
+      },
+    },
+    "plugins/computer-use": {
+      "name": "@inf.codes/plugin-computer-use",
+      "version": "1.0.0",
+      "dependencies": {
+        "@inf.codes/plugin-sdk": "workspace:*",
+      },
+      "devDependencies": {
+        "@inf.codes/tsconfig": "workspace:*",
+        "@types/bun": "catalog:",
         "typescript": "catalog:",
       },
     },
@@ -346,7 +376,7 @@
     },
     "plugins/inf-control": {
       "name": "@inf.codes/plugin-inf-control",
-      "version": "1.3.0",
+      "version": "1.4.0",
       "dependencies": {
         "@iconify-icons/ph": "2.0.0",
         "@inf.codes/plugin-sdk": "workspace:*",
@@ -1009,9 +1039,13 @@
 
     "@inf.codes/operations": ["@inf.codes/operations@workspace:plugins/operations"],
 
+    "@inf.codes/plugin-agent-graph": ["@inf.codes/plugin-agent-graph@workspace:plugins/agent-graph"],
+
     "@inf.codes/plugin-ask-user-question": ["@inf.codes/plugin-ask-user-question@workspace:plugins/ask-user-question"],
 
     "@inf.codes/plugin-automation": ["@inf.codes/plugin-automation@workspace:plugins/automation"],
+
+    "@inf.codes/plugin-computer-use": ["@inf.codes/plugin-computer-use@workspace:plugins/computer-use"],
 
     "@inf.codes/plugin-concurrency-limit": ["@inf.codes/plugin-concurrency-limit@workspace:plugins/concurrency-limit"],
 
@@ -1324,6 +1358,8 @@
     "@types/react": ["@types/react@19.3.4", "", { "dependencies": { "csstype": "^3.2.2" } }, "sha512-T+yZThgNTZ3fbdj82vUZZMO8JtHd6YiHXHhd65LkIyi8wrWmc3rMXgQsFM0M7AqNqkr+A0Yvvg9+Do6MlK5GbA=="],
 
     "@types/react-dom": ["@types/react-dom@19.3.0", "", { "peerDependencies": { "@types/react": "^19.3.0" } }, "sha512-ZI7bU42mZXXKHn/qNLEw2IrbiINU7X5+vfgdixBHkCNpYWXjKgfQ/P+uyGb5CjOLB9UcnTeg3rylQtV2hym44Q=="],
+
+    "@types/react-reconciler": ["@types/react-reconciler@0.34.1", "", { "peerDependencies": { "@types/react": "*" } }, "sha512-XAzeH3rARrfApMETpkcFmfJQRS3rPpXsSR/XA8H3sV8WgA0bp6UE7sLNM92l1ZbCclUKmrH28Ik2fSejh9UxRg=="],
 
     "@types/source-map": ["@types/source-map@0.5.2", "", {}, "sha512-++w4WmMbk3dS3UeHGzAG+xJOSz5Xqtjys/TBkqG3qp3SeWE7Wwezqe5eB7B51cxUyh4PW7bwVotpsLdBK0D8cw=="],
 
@@ -2124,6 +2160,8 @@
     "react-native-safe-area-context": ["react-native-safe-area-context@5.11.1", "", { "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-yCltXXwhwp42vMqfhAsH5BWgAysbLNgwfn3PDwNpOn/CgwfM+eMWgScZIbHbMzJYNLi5bKJEOIUEG4RwKNiECA=="],
 
     "react-native-webview": ["react-native-webview@14.0.1", "", { "dependencies": { "escape-string-regexp": "^4.0.0", "invariant": "2.2.4" }, "peerDependencies": { "react": "*", "react-native": "*" } }, "sha512-lBUuvFk459Mo+5vUNqwzGvn+I8rDJE6zvOulG2hWWudeEOJfWTsQwOfuYnRu+27djUIXrESFfC+EQE3PGu+FWA=="],
+
+    "react-reconciler": ["react-reconciler@0.34.0", "", { "dependencies": { "scheduler": "^0.28.0" }, "peerDependencies": { "react": "^19.3.0" } }, "sha512-eVibvB1fc9j5Qf1KRkiM3GzRPBdjg2P6G6QV2f3P6Eb3OGMxRBhdg2rrUwjbV5JrQaJj8nOa8uajmmJA5tJWjQ=="],
 
     "react-refresh": ["react-refresh@0.14.2", "", {}, "sha512-jCvmsr+1IUSMUyzOkRcvnVbX3ZYC6g9TDrDbFuFmRDq7PD4yaGbLKNQL6k2jnArV8hjYxh7hVhAZB6s9HDGpZA=="],
 

@@ -29,6 +29,7 @@
     "build:core": "bun run build:plugins && cargo build --locked -p inf-core -p inf-relay -p inf-transport",
     "build:frontend": "bun packages/ui-runtime/build.ts",
     "plugin:pack": "bun --no-macros packages/ui-runtime/build.ts --plugin",
+    "plugin:folder": "bun --no-env-file --no-install --no-macros packages/ui-runtime/package-folder.ts",
     "views:keygen": "bun packages/ui-runtime/publisher.ts",
     "views:pack": "bun --no-macros packages/ui-runtime/build.ts --pack",
     "views:publish": "bun --no-macros packages/ui-runtime/publish.ts",

@@ -1,3 +1,4 @@
+import { active, deliveryLabel } from "@inf.codes/plugin-inf-control/overview";
 import { Button } from "@inf.codes/ui/components/button";
 import {
   Dialog,
@@ -14,7 +15,6 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { GraphProps, Part } from "./graph-diagram";
-import { active, deliveryLabel } from "./model";
 
 export function GraphHistory({
   part,

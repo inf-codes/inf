@@ -131,6 +131,7 @@ fn public(method: &str) -> bool {
             | "market.rollback"
             | "views.list"
             | "views.get"
+            | "views.call"
             | "views.install"
             | "views.enable"
             | "views.rollback"

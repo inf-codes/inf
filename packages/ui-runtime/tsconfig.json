@@ -3,5 +3,11 @@
   "compilerOptions": {
     "types": ["bun", "react-dom"]
   },
-  "include": ["src", "tests", "build.ts"]
+  "include": [
+    "src",
+    "tests",
+    "build.ts",
+    "isolated-pack.ts",
+    "package-folder.ts"
+  ]
 }

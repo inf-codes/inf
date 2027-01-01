@@ -44,24 +44,21 @@ if (requested && !sourceDir && !Object.hasOwn(policy.views, requested))
 const out = process.env.INF_VIEW_DIST ?? join(base, "dist");
 const scripts: string[] = [];
 const styles: string[] = [];
-const media = JSON.stringify(await pluginMedia());
+const assets = await pluginMedia();
+const media = JSON.stringify(assets);
 
 // Expo embeds a single HTML document and signed views share host controls.
 // Bundle the worker only in the host, without a separate network asset.
-async function editorWorker() {
+async function workerSource(entry: string) {
   const { outputs } = await Bun.build({
-    entrypoints: [
-      Bun.resolveSync(
-        "monaco-editor/editor/editor.worker",
-        join(base, "../ui"),
-      ),
-    ],
+    entrypoints: [entry],
     target: "browser",
     format: "iife",
     minify: true,
+    define: { "process.env.NODE_ENV": JSON.stringify("production") },
   });
   if (outputs.length !== 1 || !outputs[0].path.endsWith(".js"))
-    throw Error("The editor worker must be self-contained");
+    throw Error("Workers must be self-contained");
   return JSON.stringify(await outputs[0].text());
 }
 
@@ -124,10 +121,24 @@ async function bundle(
       "process.env.NODE_ENV": JSON.stringify("production"),
       "globalThis.__INF_PLUGIN_MEDIA__": media,
       ...(!source && {
+        __INF_ISOLATED_ICONS__: JSON.stringify(assets.glyphs),
+        __INF_DOCUMENT_SOURCE__: JSON.stringify(
+          (
+            await Bun.file(join(base, "src/isolated/document.js")).text()
+          ).replaceAll("\r\n", "\n"),
+        ),
         // The IIFE must parse even though the default ESM worker URL
         // is never used by our offline MonacoEnvironment.
         "import.meta.url": "document.baseURI",
-        __INF_EDITOR_WORKER__: await editorWorker(),
+        __INF_EDITOR_WORKER__: await workerSource(
+          Bun.resolveSync(
+            "monaco-editor/editor/editor.worker",
+            join(base, "../ui"),
+          ),
+        ),
+        __INF_ISOLATED_WORKER__: await workerSource(
+          join(base, "src/isolated/worker.tsx"),
+        ),
       }),
     },
     plugins: source

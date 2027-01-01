@@ -66,25 +66,11 @@ export interface Delivery {
   provider?: string;
   model?: string;
 }
-export type GraphChat = {
+export type NamedChat = {
   id: string;
   title: string;
   label: string;
   archived: boolean;
-};
-export type Edge = {
-  worker: string;
-  tasks: number;
-  sent: Status | null;
-  reply: Status | null;
-};
-export type Chain = {
-  id: string;
-  owner: string;
-  closed: boolean;
-  edges: Edge[];
-  messages: Delivery[];
-  received: Status | null;
 };
 
 export function active(status: Status | null) {
@@ -106,9 +92,9 @@ export function deliveryLabel(status: Status | null, coordinator = false) {
 }
 
 // Titles are presentation only. Two chats can have exactly the same title.
-export function graphChats(data: Chat[]) {
-  const chats = new Map<string, GraphChat>();
-  const names = new Map<string, GraphChat[]>();
+export function namedChats(data: Chat[]) {
+  const chats = new Map<string, NamedChat>();
+  const names = new Map<string, NamedChat[]>();
   for (const { id, title, archived } of data) {
     const row = { id, title, label: title, archived: !!archived };
     chats.set(id, row);
@@ -124,48 +110,4 @@ export function graphChats(data: Chat[]) {
     });
   }
   return chats;
-}
-
-// Each coordinator has a diagram. A worker can delegate further in the
-// same chain. Replies carry the roles even if the assignment left history.
-export function chains(rows: Delivery[]) {
-  const groups = new Map<string, Delivery[]>();
-  for (const row of rows) {
-    const key = `${row.chainId}/${row.coordinator}`;
-    const messages = groups.get(key) ?? [];
-    messages.push(row);
-    groups.set(key, messages);
-  }
-  const result: Chain[] = [];
-  for (const [id, messages] of groups) {
-    messages.sort((a, b) => a.seq - b.seq);
-    const owner = messages[0].coordinator;
-    const workers = new Map<string, Edge>();
-    const tasks = new Set<string>();
-    let received: Status | null = null;
-    for (const row of messages) {
-      const edge = workers.get(row.worker) ?? {
-        worker: row.worker,
-        tasks: 0,
-        sent: null,
-        reply: null,
-      };
-      if (!tasks.has(row.taskId)) {
-        edge.tasks++;
-        tasks.add(row.taskId);
-      }
-      if (row.from === owner) edge.sent = row.status;
-      else edge.reply = received = row.status;
-      workers.set(row.worker, edge);
-    }
-    result.push({
-      id,
-      owner,
-      edges: [...workers.values()],
-      received,
-      messages,
-      closed: messages.some((row) => row.stopped || row.status === "stopped"),
-    });
-  }
-  return result.sort((a, b) => b.messages[0].seq - a.messages[0].seq);
 }

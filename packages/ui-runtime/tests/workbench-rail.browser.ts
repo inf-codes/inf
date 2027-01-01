@@ -41,6 +41,7 @@ test("saved tool order, keyboard movement, recovery and plugin reload", async ()
   try {
     await core.useEchoFixture();
     await core.open("Check sidebar");
+    await core.call("views.enable", { id: "inf.agent-graph", enabled: true });
     const page = browser.pages()[0];
     const { rail, button, prefs, customize, order, shot } = sidebar(page, home);
     await connect(page, core.call);
@@ -77,11 +78,11 @@ test("saved tool order, keyboard movement, recovery and plugin reload", async ()
     await page.reload();
     await expect.poll(order).toEqual(visible);
     await button("Plugins").click();
-    await page.getByLabel("Search plugins").fill("Inf Control");
-    await button("Details for Inf Control").click();
+    await page.getByLabel("Search plugins").fill("Agent Graph");
+    await button("Details for Agent Graph").click();
     const toggle = (action: string) =>
       page.getByRole("switch", {
-        name: `${action} inf.inf-control`,
+        name: `${action} inf.agent-graph`,
         exact: true,
       });
     await toggle("Disable").click();
@@ -144,6 +145,9 @@ test("phone can reorder and restore shortcuts from the bottom bar", async () => 
       return core.call(call.method, call.params);
     });
     const { rail, button, prefs, customize, order, shot } = sidebar(page, home);
+    await button("Settings").waitFor();
+    expect(await button("Agent Graph").count()).toBe(0);
+    await core.call("views.enable", { id: "inf.agent-graph", enabled: true });
     await button("Agent Graph").waitFor();
     expect(await rail.evaluate((el) => el.clientWidth === el.scrollWidth)).toBe(
       true,

@@ -25,18 +25,24 @@ import {
   SheetHeader,
   SheetTitle,
 } from "@inf.codes/ui/components/sheet";
-import { type Chat, useArea, useCore } from "@inf.codes/ui-runtime";
+import {
+  type Chat,
+  type Selection,
+  Slot,
+  useArea,
+  useCore,
+} from "@inf.codes/ui-runtime";
 import { useLayoutEffect, useRef, useState } from "react";
-import { GraphLink, type OpenChat, pages } from "./graph";
 import {
   active,
   type Delivery,
   deliveryLabel,
-  type GraphChat,
-  graphChats,
+  type NamedChat,
+  namedChats,
 } from "./model";
+import { type ControlActions, Notice, useTarget } from "./overview";
 import { ReplyForm, ReviewPrompt } from "./request";
-import { Notice, useOverview, useTarget } from "./session";
+import { useSession } from "./session";
 
 // The overview is newest first. Page whole tasks so a reply and its assignment
 // never land on different pages, then read each exchange in speaking order.
@@ -158,7 +164,6 @@ function TaskThread({
   rows,
   chatId,
   other,
-  page,
   initial,
   busy,
   onOpen,
@@ -168,11 +173,10 @@ function TaskThread({
 }: {
   rows: Delivery[];
   chatId: string;
-  other?: GraphChat;
-  page: string;
+  other?: NamedChat;
   initial: boolean;
   busy: boolean;
-  onOpen: OpenChat;
+  onOpen: Selection["openChat"];
   close: () => void;
   onReply: (row: Delivery) => void;
   onStop: (row: Delivery) => void;
@@ -252,7 +256,7 @@ function TaskThread({
               target={last.to === chatId ? last.from : last.to}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-1 border-t px-2 py-1.5 text-muted-foreground">
+          <div className="flex flex-wrap items-center gap-1 border-t px-2 py-1.5 text-muted-foreground empty:hidden">
             {!closed && (
               <Button
                 variant="secondary"
@@ -271,7 +275,10 @@ function TaskThread({
                 Reply
               </Button>
             )}
-            <GraphLink page={page} taskId={last.taskId} close={close} />
+            <Slot<ControlActions>
+              name="inf-control.actions/v1"
+              context={{ taskId: last.taskId, close }}
+            />
             {!closed && (
               <Button
                 variant="ghost"
@@ -306,17 +313,15 @@ function TaskThread({
 
 export function ChatTasks({
   chat,
-  page,
   openChat,
 }: {
   chat: Chat;
-  page: string;
-  openChat: OpenChat;
+  openChat: Selection["openChat"];
 }) {
   const { state } = useCore();
   const { device, enabled, online } = useTarget();
-  const visible = !useArea(pages).activeId;
-  const session = useOverview(visible);
+  const visible = !useArea("workbench.pages/v1").activeId;
+  const session = useSession(visible);
   const { busy, data, submit } = session;
   const [open, setOpen] = useState(false);
   const [stopping, stop] = useState<Delivery>();
@@ -345,7 +350,7 @@ export function ChatTasks({
       ? data.open
       : undefined;
   if (!tasks.length && !proposals.length && !link && !open) return null;
-  const chats = graphChats(state?.chats ?? []);
+  const chats = namedChats(state?.chats ?? []);
   const target = (row: Delivery) => (row.to === chat.id ? row.from : row.to);
   const activeTasks = tasks.filter((rows) =>
     rows.some((row) => !row.stopped && active(row.status)),
@@ -484,7 +489,6 @@ export function ChatTasks({
                       rows={rows}
                       chatId={chat.id}
                       other={chats.get(target(rows[0]))}
-                      page={page}
                       initial={
                         index === 0 || rows.some((row) => active(row.status))
                       }
