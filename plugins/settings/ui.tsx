@@ -6,7 +6,16 @@ import {
   Palette,
   SlidersHorizontal,
 } from "@inf.codes/ui/components/icons";
-import { SelectField } from "@inf.codes/ui/components/select";
+import {
+  Select,
+  SelectContent,
+  SelectField,
+  SelectGroup,
+  SelectItem,
+  SelectLabel,
+  SelectTrigger,
+  SelectValue,
+} from "@inf.codes/ui/components/select";
 import { Selection } from "@inf.codes/ui/components/selection";
 import { Switch } from "@inf.codes/ui/components/switch";
 import {
@@ -16,14 +25,17 @@ import {
 } from "@inf.codes/ui/components/tooltip";
 import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
 import {
+  type Area,
   defineView,
   Icon,
+  type LocalViews,
   PageOutlet,
   type PageProps,
   useArea,
   useCore,
   useI18n,
   useLanguage,
+  useViews,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
 import { Appearance, useAppearance } from "./appearance";
@@ -37,6 +49,41 @@ import {
 const pages = "workbench.pages/v1";
 const settings = "settings.pages/v1";
 const confirmDelete = "inf.codes.chat-list.confirm-delete";
+
+type SettingsItem = Area["items"][number];
+
+function settingsSections(items: SettingsItem[], views?: LocalViews) {
+  // Settings and provider setup belong with the required views even when
+  // the user can disable their plugins.
+  const primaryOwners = new Set(["inf.settings", "inf.providers"]);
+  for (const view of views?.list() ?? []) {
+    if (view.required) primaryOwners.add(view.id);
+  }
+  const primary: SettingsItem[] = [];
+  const extensions: SettingsItem[] = [];
+  for (const item of items) {
+    const [owner] = item.page.split("/", 1);
+    if (primaryOwners.has(owner)) primary.push(item);
+    else extensions.push(item);
+  }
+  return { primary, extensions };
+}
+
+function PageIcon({ item }: { item: SettingsItem }) {
+  if (item.icon) return <Icon glyph={item.icon} size={16} />;
+  if (item.page.endsWith("/appearance")) return <Palette />;
+  if (item.page.endsWith("/general")) return <SlidersHorizontal />;
+  return <Blocks />;
+}
+
+function option(item: SettingsItem) {
+  return (
+    <SelectItem key={item.id} value={item.page} label={item.label}>
+      <PageIcon item={item} />
+      <span className="min-w-0">{item.label}</span>
+    </SelectItem>
+  );
+}
 
 function languageName(tag: string) {
   try {
@@ -163,6 +210,7 @@ function SettingsButton({ page, general }: { page: string; general: string }) {
   const { notice, pending, update, act } = useUpdates();
   const screens = useArea(pages);
   const area = useArea(settings);
+  const views = useViews();
   // Sections with their own rail shortcut highlight that button instead.
   const shortcut = area.items.some(
     (item) => item.page === area.activeId && item.group === "Shortcuts",
@@ -176,7 +224,8 @@ function SettingsButton({ page, general }: { page: string; general: string }) {
     if (notice && window.matchMedia("(width < 380px)").matches)
       return updates();
     if (shortcut || !area.activeId) {
-      const first = area.items.find((item) => item.group !== "Shortcuts");
+      const { primary } = settingsSections(area.items, views);
+      const first = primary.find((item) => item.group !== "Shortcuts");
       if (first) area.open(first.page);
     }
     screens.open(page);
@@ -249,8 +298,11 @@ function Settings({ active }: PageProps) {
   const { t } = useI18n();
   const area = useArea(settings);
   const screens = useArea(pages);
+  const { primary, extensions } = settingsSections(area.items, useViews());
   const current =
-    area.items.find((item) => item.page === area.activeId) ?? area.items[0];
+    area.items.find((item) => item.page === area.activeId) ??
+    primary[0] ??
+    extensions[0];
   useEffect(() => {
     if (!area.activeId && current) area.open(current.page);
   }, [area, current]);
@@ -272,19 +324,19 @@ function Settings({ active }: PageProps) {
     window.addEventListener("keydown", close);
     return () => window.removeEventListener("keydown", close);
   }, [active, screens]);
-  const items = area.items.map((item) => ({
-    value: item.page,
-    label: item.label,
-    icon: item.icon ? (
-      <Icon glyph={item.icon} size={16} />
-    ) : item.page.endsWith("/appearance") ? (
-      <Palette />
-    ) : item.page.endsWith("/general") ? (
-      <SlidersHorizontal />
-    ) : (
-      <Blocks />
-    ),
-  }));
+  const button = (item: SettingsItem) => (
+    <Button
+      key={item.id}
+      className="relative isolate h-10 w-full justify-start gap-3 px-3 text-sm font-normal text-muted-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
+      aria-current={current?.page === item.page ? "page" : undefined}
+      onClick={() => area.open(item.page)}
+      variant="ghost"
+    >
+      {current?.page === item.page && <Selection group="settings-page" />}
+      <PageIcon item={item} />
+      <span className="truncate">{item.label}</span>
+    </Button>
+  );
   return (
     <>
       <header className="workspace-titlebar" data-tauri-drag-region="">
@@ -311,32 +363,48 @@ function Settings({ active }: PageProps) {
           aria-label={t("pages")}
           className="workspace-sidebar gap-1 overflow-y-auto p-3 max-md:hidden"
         >
-          {items.map((item) => (
-            <Button
-              key={item.value}
-              className="relative isolate h-10 w-full justify-start gap-3 px-3 text-sm font-normal text-muted-foreground aria-[current=page]:font-medium aria-[current=page]:text-foreground"
-              aria-current={current?.page === item.value ? "page" : undefined}
-              onClick={() => area.open(item.value)}
-              variant="ghost"
-            >
-              {current?.page === item.value && (
-                <Selection group="settings-page" />
-              )}
-              {item.icon}
-              <span className="truncate">{item.label}</span>
-            </Button>
-          ))}
+          {primary.map(button)}
+          {extensions.length > 0 && (
+            <>
+              <h2 className="mt-4 px-3 py-1 text-xs font-medium text-muted-foreground">
+                {t("extensions")}
+              </h2>
+              {extensions.map(button)}
+            </>
+          )}
         </nav>
         <div className="flex min-h-0 min-w-0 flex-1 flex-col bg-canvas">
           {current && (
             <div className="border-b border-border p-3 md:hidden">
-              <SelectField
-                aria-label={t("section")}
+              <Select
                 value={current.page}
-                className="h-10 w-full"
-                onValueChange={(value) => area.open(value)}
-                items={items}
-              />
+                onValueChange={(value) => {
+                  if (value) area.open(value);
+                }}
+              >
+                <SelectTrigger
+                  aria-label={t("section")}
+                  className="h-10 w-full"
+                >
+                  <SelectValue>
+                    <PageIcon item={current} />
+                    <span data-slot="select-label" className="truncate">
+                      {current.label}
+                    </span>
+                  </SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {primary.map(option)}
+                  {extensions.length > 0 && (
+                    <SelectGroup>
+                      <SelectLabel className="pt-3 font-medium">
+                        {t("extensions")}
+                      </SelectLabel>
+                      {extensions.map(option)}
+                    </SelectGroup>
+                  )}
+                </SelectContent>
+              </Select>
             </div>
           )}
           <div
