@@ -1,0 +1,20 @@
+---
+title: "Delegate with Inf Control"
+description: "Send work to another chat on the same computer and check the final response."
+---
+
+## Create an assignment
+
+Enable **Inf Control** in **Plugins**. Type `$` and select `$inf.inf-control:delegate`. Describe the expected result and relevant material. For example, “Ask a separate chat to identify why the search test fails and report back without editing files.” The original chat's history stays in that chat.
+
+A new worker in the same workspace appears as a subchat. For parallel edits choose a [separate Git worktree](/en/worktrees). Review the proposed path, branch and action before confirming.
+
+## Check the result
+
+Open **Chat tasks** above the draft. Expand **Details** for deliveries and replies. Jump to the other chat or stop the chain. A completed delivery means a turn ran. The worker sends a final report with `reply` and `final: true`. Enable **Agent Graph** separately for a diagram of connections.
+
+## Limit messaging
+
+Each delivery starts a model turn and may incur charges. In **Settings → Inf Control**, select 4, 8, 16, unlimited or off. One assignment has a shared one-hour deadline. Changing the limit invalidates earlier chains.
+
+The [Inf Control sources](https://github.com/inf-codes/inf/tree/main/plugins/inf-control) combine a [skill](/en/ai/skills), the `inf_control` tool, a [job](/en/server/jobs), a private database and React widgets in one release.

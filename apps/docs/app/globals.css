@@ -1,0 +1,196 @@
+@import "tailwindcss";
+@import "fumadocs-ui/css/neutral.css";
+@import "fumadocs-ui/css/preset.css";
+@import "@fontsource-variable/geist";
+
+@theme {
+  --font-sans: "Geist Variable", system-ui, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+:root {
+  --color-fd-background: #fff;
+  --color-fd-foreground: #14171c;
+  --color-fd-muted-foreground: #575e6b;
+  --color-fd-primary: #164daa;
+  --color-fd-primary-foreground: #fff;
+  --color-fd-ring: var(--color-fd-primary);
+  --color-fd-card: #fafbfc;
+  --color-fd-muted: #f3f5f8;
+  --color-fd-secondary: #f3f5f8;
+  --color-fd-accent: #e4e9f1;
+  --color-fd-border: #dde1e8;
+  --sidebar: #f8f9fb;
+  --diagram: #eaf1ff;
+}
+
+.dark {
+  --color-fd-background: #0c0e12;
+  --color-fd-foreground: #f5f6f7;
+  --color-fd-muted-foreground: #abb2bf;
+  --color-fd-primary: #97bfff;
+  --color-fd-primary-foreground: #091a38;
+  --color-fd-card: #14171d;
+  --color-fd-muted: #1c2028;
+  --color-fd-secondary: #1c2028;
+  --color-fd-accent: #242c3a;
+  --color-fd-border: #2b303b;
+  --sidebar: #111419;
+  --diagram: #19273e;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  scroll-padding-block-start: 5rem;
+}
+
+:is(a, button, summary, select, input):focus-visible {
+  outline: 2px solid var(--color-fd-ring);
+  outline-offset: 2px;
+}
+
+#nd-sidebar {
+  background: var(--sidebar);
+}
+
+.brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.55rem;
+  font-size: 1.0625rem;
+  font-weight: 650;
+  letter-spacing: -0.035em;
+}
+
+.inf-mark {
+  width: 1.875rem;
+  aspect-ratio: 272 / 144;
+  background: currentColor;
+  mask:
+    url("../../../packages/ui/brand/inf-pixel-mark.svg") center / contain
+    no-repeat;
+}
+
+.version {
+  font: 0.8125rem var(--font-mono);
+  color: var(--color-fd-muted-foreground);
+  letter-spacing: normal;
+}
+
+#nd-page {
+  max-width: 52rem;
+  overflow-wrap: anywhere;
+}
+
+#nd-page h1,
+#nd-page h2 {
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
+}
+
+#nd-page h1 {
+  font-size: clamp(1.875rem, 3vw, 2.25rem);
+}
+
+#nd-page[data-overview] h1 {
+  font-size: clamp(2.125rem, 4vw, 3rem);
+  letter-spacing: -0.04em;
+}
+
+#nd-page p {
+  text-wrap: pretty;
+}
+
+#nd-page .prose > p {
+  max-width: 74ch;
+}
+
+#nd-page :not(pre) > code {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+#nd-page td,
+#nd-page th {
+  vertical-align: top;
+  text-align: start;
+  line-height: 1.55;
+}
+
+#nd-page [data-card] h3 {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+#nd-page [data-card] p {
+  line-height: 1.55;
+}
+
+.column-name {
+  display: none;
+}
+
+@media (width < 36rem) {
+  #nd-page .prose table,
+  #nd-page .prose tbody {
+    display: block;
+    width: 100%;
+  }
+
+  #nd-page .prose thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+
+  #nd-page .prose tbody tr {
+    display: grid;
+    border-bottom: 1px solid var(--color-fd-border);
+    gap: 0.5rem;
+    padding: 1rem 0.75rem;
+  }
+
+  #nd-page .prose tbody tr:last-child {
+    border-bottom: 0;
+  }
+
+  #nd-page .prose td {
+    min-width: 0;
+    border: 0;
+    padding: 0;
+    font-size: 0.9375rem;
+  }
+
+  #nd-page .prose td:first-child {
+    font-weight: 600;
+    color: var(--color-fd-primary);
+  }
+
+  .column-name {
+    display: block;
+    color: var(--color-fd-muted-foreground);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    margin-bottom: 0.125rem;
+  }
+}
+
+@media (width < 48rem) {
+  input,
+  select {
+    font-size: 1rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0s;
+    transition-duration: 0s;
+    scroll-behavior: auto;
+  }
+}

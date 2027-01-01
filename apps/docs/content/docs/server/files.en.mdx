@@ -1,0 +1,25 @@
+---
+title: "Files and Git"
+description: "Review changes and save text only when the file still matches the revision you read."
+---
+
+## Read and update
+
+These trusted server calls operate inside the selected workspace. Request `files.read` to read, `files.write` to edit and `git.read` for comparisons.
+
+<include meta="[files.ts]">../../../examples/recipes/files.ts</include>
+
+`ctx.files.list({ workspaceId })` returns up to 512 `FileEntry` records. Add a relative `path` for a subdirectory. Pass a listed file's path to `ctx.files.read`. A `WorkspacePath` holds `workspaceId` and `path`. The returned `FileContents` includes text `content` and an opaque `revision` string.
+
+For `ctx.files.write`, pass a `FileEdit` with the entire new content and the `expectedRevision` shown during review. It updates an existing file and returns fresh `FileContents`. On `revision_conflict`, keep the draft, reload the file and offer to merge changes.
+
+Core accepts ordinary text files up to 128 KiB without null characters. Hidden paths, links, `node_modules`, key files, databases and some reserved names are unavailable. Use listed paths to navigate.
+
+## Compare with Git
+
+- `ctx.git.branch({ workspaceId })` returns `{ branch }`. A detached HEAD can have a `null` branch.
+- `ctx.git.origin({ workspaceId })` reads the local fetch URL and returns `{ host, path }` without credentials, port or the `.git` suffix. Local, unsupported and missing origins yield `null`. This operation never contacts the remote.
+- `ctx.git.history({ workspaceId })` returns up to 100 recent commits with `id` and `subject` and up to 256 local branches.
+- `ctx.git.status({ workspaceId, stats: true })` returns `GitChange[]`. Missing `additions` or `deletions` means counts were unavailable. `ctx.git.diff({ workspaceId, path })` returns one `GitDiff` with patch text.
+
+Use the same comparison for the last two calls. Omit comparison fields for working changes. Pass a full commit ID as `commit` or a local branch as `base` to compare its merge base with HEAD against HEAD. Pick one mode. For large changes, list files and request the selected patch separately.

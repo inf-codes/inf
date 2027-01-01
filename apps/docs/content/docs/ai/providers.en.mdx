@@ -1,0 +1,44 @@
+---
+title: "Agent providers"
+description: "Implement turn handling, response streaming, input requests and progress reporting."
+---
+
+## Local example without a model
+
+A provider is a trusted server with the `provider.run` grant. Both private methods are required. The `provider.id` must equal the plugin ID. This provider echoes a request and waits for input on `/ask`.
+
+```json title="plugin.json"
+{
+  "id": "example.echo",
+  "version": "1.0.0",
+  "name": "Local echo",
+  "entries": { "server": "server.ts" },
+  "permissions": ["provider.run"],
+  "provider": { "id": "example.echo", "name": "Local echo", "optional": true },
+  "methods": ["provider.run", "provider.respond"]
+}
+```
+
+<include meta="[server.ts]">../../../examples/recipes/provider.ts</include>
+
+`ctx.providers.register` accepts a `Provider`. Its `run` receives a `ProviderRequest` with `turnId`, `chatId`, `providerId`, text and model settings. After `waiting_for_input`, Core calls `respond` with an additional `answer`. This is a separate invocation. Use [storage](/en/server/storage) for state you need later. To keep a process alive, use [ask or askForm](/en/ai/tools) inside `run`.
+
+## Input and completion
+
+- A text `ProviderFile` contains decoded `content`. Images carry base64 `data` and `mime`. Check model capabilities before forwarding attachments.
+- With `forkFrom` and `history`, use `branchContext(input)` to quote branch history in a new session. Skip repeated history when restoring a native session. Treat `pluginContext` as reference data. Use the [adapter](/en/ai/adapter) to include skills.
+- Stream text in order with `await ctx.turn.delta({ text })`. Return a `ProviderResult` with `completed` after the last chunk, `waiting_for_input` and a question for a separate answer, or `running` for unfinished work. A regular synchronous handler needs an explicit end. Throw `PluginError` on failure.
+
+## Progress and steering
+
+`ctx.turn.report` accepts `model`, `usage` with `used` and `limit`, an `Activity` as `activity`, a `Subagent` as `subagent` or a `canSteer` flag. Keep the ID stable when updating an activity. Supply useful names, status and a short detail without secrets.
+
+For steering, call `readEvent()` on a [NativeStream](/en/server/process). Deliver `steer.text` to the agent and call `ctx.turn.steered({ id: steer.id, accepted })` according to the actual outcome. Disable steering when the session stops accepting input.
+
+## Images
+
+`ctx.turn.image` accepts `{ name, mime, data }` for PNG, JPEG or WebP. With `captureImages`, base64 strings of at least 512 KiB may arrive as `{ imageRef, mime }`. Pass `data: { imageRef }` once before stopping the same process. The host evicts oldest references above 32 MiB. A turn accepts up to 16 images and 24 MiB of base64 in total.
+
+## Discover agents
+
+A separate trusted server with `providers.read` can call `ctx.providers.list()`. Display `id`, `name`, `enabled` and `configured` separately. To provide a configuration check, set `provider.configuredKey` and grant `values.own`. Core expects `true` at that profile-scoped key. Native CLIs also need a binding. See [Codex](https://github.com/inf-codes/inf/tree/main/plugins/provider-codex) and [Claude Code](https://github.com/inf-codes/inf/tree/main/plugins/provider-claude).

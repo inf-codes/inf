@@ -1,0 +1,33 @@
+---
+title: "Chats and messages"
+description: "Find a conversation, load its history and choose between a child chat, a fork and a forwarded note."
+---
+
+## Read history
+
+`ctx.chats.list({ workspaceId })` with `chats.read` returns a `Chat` array. Omitting the filter covers every workspace. `ctx.chats.get({ chatId })` returns one chat with a title, `revision`, `archived`, `pinned` and an optional `parentChatId`. These fields are enough for title search.
+
+`ctx.messages.list({ chatId })` with `messages.read` returns `Message` records with `id`, `turnId`, `role` and `text`. For long chats use `ctx.messages.page` with `messages.read` and `turns.read`. It keeps a question and its reply on the same page.
+
+<include meta="[history.ts]">../../../examples/recipes/history.ts</include>
+
+The first request reads the latest turns. `limit` counts turns, from 1 to 100, default 20. Arrays run oldest to newest. When `hasMore` is true, use the first turn's ID as the exclusive `beforeTurnId` cursor. A size budget can shorten a page even when more records exist.
+
+## Start a separate conversation
+
+These operations require a community or trusted server.
+
+| Goal | Method and grants | Result |
+| --- | --- | --- |
+| Empty chat | `ctx.chats.create({ workspaceId, title, operationId })`, `chats.write` | A chat in the selected workspace |
+| Child chat | Same call plus `parentChatId` and `chats.read` | Empty conversation under an active parent in the same workspace. The link is immutable. Archiving the parent preserves its children |
+| Copy up to a reply | `ctx.chats.fork({ chatId, turnId, title, operationId })`, `chats.write`, `messages.read`, `turns.read` | Separate conversation with turns and messages copied through the chosen `completed` turn, with fresh IDs |
+| One note | `ctx.messages.forward({ messageId, chatId, operationId })`, `messages.read`, `chats.read`, `turns.write` | Completed turn with `origin` in a different idle chat. No provider starts |
+
+Before forwarding, wait for the source turn to finish and choose an idle, unarchived destination. To send a new task to an agent, use [turns.start](/en/server/turns). Keep `operationId` with the original input until confirmation. Repeat the same request with the same ID. On `operation_conflict`, check which action owns that ID.
+
+## Update a chat
+
+`ctx.chats.rename({ chatId, title, expectedRevision })` and `ctx.chats.update({ chatId, expectedRevision, pinned: true })` require `chats.write`. Read the revision from the latest `Chat`. Reload on conflict before deciding whether to retry. An update may also check `expectedLastTurnId`, where `null` expects empty history.
+
+`archived: true` hides a chat from the active list and `archived: false` restores it. `deleted: true` returns `{ id, deleted: true }` and hides history from new reads. Ask for user confirmation. Active or queued turns block archive and deletion with `chat_busy`.

@@ -1,0 +1,67 @@
+---
+title: "Tools and forms"
+description: "Declare a tool, handle model arguments and ask a question in the current chat."
+---
+
+## A minimal tool
+
+A trusted server declares one `tool` block and the private `tool.run` method. Use up to 64 ASCII letters, digits, `_` or `-` in the tool name. The prefix `inf_skill_` is reserved. Include a short description, a closed `inputSchema` and optional usage `instructions`. Register the tool owner and provider separately.
+
+```json title="plugin.json"
+{
+  "id": "example.counter",
+  "name": "Text counter",
+  "version": "1.0.0",
+  "entries": { "server": "server.ts" },
+  "permissions": [],
+  "methods": ["tool.run"],
+  "tool": {
+    "name": "count_characters",
+    "description": "Count Unicode code points in a nonblank string.",
+    "inputSchema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["value"],
+      "properties": { "value": { "type": "string", "maxLength": 4000 } }
+    }
+  }
+}
+```
+
+<include meta="[server.ts]">../../../examples/recipes/tool.ts</include>
+
+`ctx.tools.register` binds a handler to `tool.run`. Core supplies a `ToolRequest` with `turnId`, `chatId`, `providerId`, `callId`, `fallback` and sometimes `models`. Only `arguments` holds model arguments. Validate them as external input. For nested object arrays, explicitly describe `items` with closed `properties` and `required`. Test this example through a provider with `{ "value": "abc" }` and expect `{ "characters": 3 }`.
+
+## Provider steps
+
+1. `ctx.turn.tools()` returns the `ProviderTool` entries available to this turn with names, instructions, schemas and markers.
+2. Give the model the schema. Turn a request into a `ToolCall` with `name`, a unique `callId` and an `arguments` object.
+3. `await ctx.turn.callTool(call)` checks the binding and schema, dispatches to the owner and returns JSON. Send the result to the same session using the same ID. The [shared adapter](/en/ai/adapter) tracks activities and guards against duplicates.
+
+Client RPC cannot invoke `tool.run`. Tools become available during a live turn. Design external effects with cancellation and retries in mind.
+
+## Ask for a decision
+
+A provider with `provider.run` or a trusted `tool.run` handler with `turn.ask` can call `ctx.turn.ask({ question, choices })` for a string or `ctx.turn.askForm` for a form. Give every `Question` a unique ID.
+
+```ts
+const answers = await ctx.turn.askForm({
+  question: "Choose an output",
+  questions: [{
+    id: "format",
+    prompt: "Which format?",
+    allowFreeText: false,
+    multiSelect: false,
+    required: true,
+    options: [
+      { label: "Plain text", value: "txt" },
+      { label: "Markdown", value: "md" },
+    ],
+  }],
+});
+return { format: answers.format[0] };
+```
+
+The form returns an array of selected values per ID. Set `multiSelect`, `allowFreeText` and `required` for the behavior you want. Use `shortLabel` for a concise heading and `description` and `preview` for options. The waiting turn occupies a slot. A tool waits at most 240 seconds or until the earlier provider deadline. Closing or timing out supplies no answer.
+
+For a questionnaire fallback set `tool.fallbackFor: "questions"` and grant `turn.ask`. Providers declaring `nativeQuestions: true` cannot discover this fallback. Only enable that flag when questions work in every mode. See [Ask User Question](https://github.com/inf-codes/inf/tree/main/plugins/ask-user-question).

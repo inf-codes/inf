@@ -1,0 +1,40 @@
+---
+title: "Storage and SQLite migrations"
+description: "Save a setting with a revision check or give records their own tables."
+---
+
+## Small values
+
+With `values.own`, storage belongs to your ID in the computer's profile. A `ValueKey` has a nonblank `key` of up to 256 bytes and a `scope`. Use just those fields for `profile`. For `project`, `workspace` and `chat`, add the entity's `id`.
+
+```ts
+const key = { scope: "chat", id: chatId, key: "compact" } as const;
+const previous = await ctx.values.get(key);
+const saved = await ctx.values.set({
+  ...key,
+  value: true,
+  expectedRevision: previous?.revision ?? 0,
+});
+```
+
+`ctx.values.get` returns a `StoredValue` with `value` and `revision`, or `null` for a missing key. A stored `value: null` is distinct from a missing key. `ctx.values.set` accepts JSON and returns the new pair. Revision `0` allows creation only. Omitting `expectedRevision` permits overwrites. On `revision_conflict`, reload the record and present both versions while preserving the user's draft.
+
+## Own a schema
+
+For sorting and queries, request `db.own`. Core opens the plugin's private `data.sqlite`. Add `migrations.ts` or `migrations.js` at the root. Export a literal array of `Migration` records. The builder reads data without executing code, so skip function calls, imports and interpolation.
+
+<include meta="[migrations.ts]">../../../examples/recipes/migrations.ts</include>
+
+Number versions consecutively from 1. Each `sql` element holds one nonempty statement. Core checks applied version checksums and runs the upgrade in a transaction. To add a column, append a version and preserve existing ones byte for byte. After changing migrations, plan for a [forward fix](/en/release/updates).
+
+## Read and write rows
+
+List `add` and `recent` in `methods`. Bind note contents through `params` so quotes and newlines stay in the data.
+
+<include meta="[server.ts]">../../../examples/recipes/notes.ts</include>
+
+- `ctx.db.run` accepts one write `Statement` without `RETURNING`. Its `RunResult` contains `changes` and `lastInsertRowid`.
+- `ctx.db.get<T>` returns the first row or `null`. `ctx.db.all<T>` returns an array. Both require read-only statements.
+- `ctx.db.batch({ statements })` atomically applies 1 to 128 writes. It returns `RunResult[]` in input order. An error rolls back the batch. Independent `run` calls have no such guarantee.
+
+A `Row` holds `SqlValue` fields — strings, numbers or `null`. Encode flags as 0 and 1. Avoid BLOBs, `PRAGMA`, system tables `sqlite_*`, `_migrations` and `_values`. Queries have limits of 1000 rows, 1 MiB of results and roughly two seconds. Select the fields you need and paginate with an ordered key.

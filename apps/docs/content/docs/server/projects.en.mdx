@@ -1,0 +1,24 @@
+---
+title: "Projects and workspaces"
+description: "Register a repository, attach an existing checkout or create a separate Git worktree."
+---
+
+All methods here require a trusted server. A `Project` groups working copies of one repository. A `Workspace` identifies a particular `nodeId` and `path`. A chat always belongs to a workspace.
+
+## Connect a repository
+
+<include meta="[projects.ts]">../../../examples/recipes/projects.ts</include>
+
+1. Supply an absolute repository path on the execution computer. `ctx.projects.create({ path, name? })` with `projects.write` returns a project. Its name defaults to the directory name. A known Git common directory resolves to the existing project.
+2. `ctx.workspaces.attach({ projectId, path })` with `workspaces.write` associates an existing checkout with the project. Repeating the same path returns its workspace. An unrelated repository can yield `repository_mismatch` and a path owned elsewhere can yield `workspace_conflict`.
+3. Pass `workspace.id` when [creating a chat](/en/server/chats) or [accessing files](/en/server/files). A phone-local path cannot identify this workspace.
+
+## Find a checkout
+
+`ctx.projects.list()` with `projects.read` returns projects. `ctx.workspaces.list()` with `workspaces.read` returns workspaces. Pass `{ projectId }` to filter by project. Persist IDs for selection. Different repositories may share the same display name.
+
+## Prepare independent work
+
+`ctx.workspaces.create({ projectId, slug: "fix-header" })` with `workspaces.create` creates a sibling `<root>-fix-header` worktree on branch `inf/fix-header`. Use lowercase ASCII letters, digits and interior hyphens, up to 63 bytes. Check that the destination and branch are free. Use `attach` for an existing checkout.
+
+For work without a repository use `ctx.projects.scratch({ name })` with `projects.write`. Core initializes a private Git repository in the profile. Attach its path with `attach`. Scratch projects cannot create additional worktrees.

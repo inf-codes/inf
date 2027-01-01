@@ -1,0 +1,40 @@
+---
+title: "Background jobs"
+description: "Register a worker, calculate a time in the user's time zone and track an individual run."
+---
+
+## Jobs and runs
+
+A job is a named function in a trusted plugin. It can have a `Schedule` and many `JobRun` records. All operations need `jobs.run`. Merge these fields into the manifest and register the handler with `ctx.jobs.register`.
+
+```json
+{
+  "permissions": ["jobs.run"],
+  "jobs": { "report": {} },
+  "methods": ["worker.report", "schedule"]
+}
+```
+
+<include meta="[server.ts]">../../../examples/recipes/jobs.ts</include>
+
+Only the scheduler invokes `worker.report`. The public `schedule` method takes `when` in `YYYY-MM-DDTHH:mm` format and a unique `operationId`. To test, choose a time tomorrow in Berlin. After execution, find the returned `id` in `runs` and compare it with `result.runId`.
+
+## Choose a time
+
+- `"jobs": { "report": {} }` allows manual and one-off runs. A plugin can declare up to 64 jobs.
+- `{ "intervalSeconds": 30 }` specifies an interval from 1 to 31,536,000 seconds. `{ "cron": "0 9 * * 1-5" }` runs weekdays at 09:00 UTC. Choose one.
+- `ctx.jobs.next({ timezone, after, cron })` or the variant with `once` in place of `cron` only calculates a time strictly after `after`. Use Unix milliseconds. Cron in the selected time zone skips missing minutes during daylight saving transitions and uses the first occurrence of repeated minutes. A one-off time must be unambiguous and in the future.
+
+## Manage runs
+
+| Method | Effect |
+| --- | --- |
+| `ctx.jobs.run({ job, operationId, params })` | Manual run due now. ID and params are optional |
+| `ctx.jobs.enqueue({ job, dueAt, operationId, params })` | One run due at `dueAt`. Reuse an ID only with the original time and parameters |
+| `ctx.jobs.list()` | Returns a `JobList` of the current plugin's `schedules` and `runs`. Inspect `status`, `startedAt`, `finishedAt`, `result` and `error` |
+| `ctx.jobs.pause({ job, paused })` | Changes future schedule ticks. Existing runs remain |
+| `ctx.jobs.cancel({ id })` | Cancels a particular queued run by ID |
+
+`WorkerInput` includes `job`, `runId`, `operationId`, `scheduledAt` and `params`. Params and results each have an 8 KiB limit. Persist progress in [your database](/en/server/storage). Core runs one instance per plugin and job pair, up to four jobs per profile. Missed ticks coalesce. A restart marks unfinished claims `interrupted`. Plan your own deduplication for [external requests](/en/server/http).
+
+See [Automation](https://github.com/inf-codes/inf/blob/main/plugins/automation/server.ts) for persistent plans and run history.

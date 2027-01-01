@@ -1,0 +1,23 @@
+---
+title: "Terminal and command output"
+description: "Find a session on a computer, review a test result or invoke a plugin method from the command line."
+---
+
+## Run a check
+
+In builds with the **Terminal** panel, choose a computer below the message field. Open a project tab from the menu beside **+**. Check the working directory first. In the inf.codes checkout you can run the directory validation.
+
+```sh
+pwd
+bun run market:check
+```
+
+On a [paired phone](/en/mobile), select the same computer and tab in the terminal bar. If a command is still running, follow it in that session.
+
+## If the panel is missing
+
+Terminal availability varies by build. Open the system terminal on the computer with the checkout and run the check there. For commands run by an agent, open the turn in chat and inspect its activities. Visible details depend on the provider.
+
+## For plugin authors
+
+The [inf.codes CLI](/en/release/testing) calls public methods by ID and name over a local socket. `ctx.process.run` and `ctx.process.spawn` run only [predeclared operations](/en/server/process) in trusted servers. Use [Git methods](/en/server/files) to review project changes.

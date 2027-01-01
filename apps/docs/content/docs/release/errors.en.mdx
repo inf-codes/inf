@@ -1,0 +1,44 @@
+---
+title: "Troubleshooting"
+description: "Locate the failing layer and decide whether a retry is safe."
+---
+
+## Isolate the failure
+
+1. Check the computer, ID and version in **Plugins**. For a folder install, confirm you imported the folder after editing it.
+2. For a missing component, find its slot in **Settings → Slot Inspector**. Check `requires.slots`, the active area and the component's input.
+3. If the view renders but a call fails, check `viewPermissions`, then `methods`, `schemas` and server `permissions`. An isolated view sees a generic error. Call the public method with the same object through the [CLI](/en/release/testing) in a test profile.
+4. For a stalled turn, read `turns.get` and the queue first. For background work check `jobs.list` and the run ID. Confirm whether any side effect already occurred.
+
+## Core and SDK errors
+
+| Code | Checks and action |
+| --- | --- |
+| `invalid_manifest`, `unsupported_permission` | Check required fields, unique names and installation channel. Build one package first |
+| `plugin_not_found`, `plugin_disabled` | Verify the address and enablement on the intended node |
+| `method_not_found`, `duplicate_method` | Match `methods` to registrations in `definePlugin`. Use one handler per name |
+| `invalid_params` | Pass one object. Check required keys, field types and unexpected fields |
+| `permission_denied` | Check the exact grant and invocation context. Core owns private methods |
+| `rpc_cycle` | Avoid re-entering the same plugin. Shorten deep call chains |
+| `revision_conflict` | Reload the latest version. Preserve user edits before merging |
+| `operation_conflict` | Another request owns this ID. Reconcile the original input and result |
+| `chat_busy`, `not_queued` | Refresh turns and check whether the message already started |
+| `plugin_busy` | Let work finish before updating |
+| `skill_unavailable` | Select an available skill again for a new turn |
+| `market_invalid`, `market_offline` | Check catalog origin and availability. Keep the active trusted version |
+| `plugin_limit`, `plugin_timeout` | Reduce output or host calls. Check host state before retrying |
+
+## Invocation budget
+
+| Context | Wall time |
+| --- | --- |
+| Context, admission and queue hooks | 2 seconds |
+| Ordinary method | 5 seconds |
+| Package declaring `binaries`, `http` or `tool` outside special modes | 35 seconds |
+| Provider invocation or tool with `turn.ask` | 305 seconds |
+
+QuickJS has a separate five-second JS execution budget, 32 MiB heap and 512 KiB stack. Each JSON frame must fit in 4 MiB. The usual host callback limit is 256, rising to 16,384 for wall times above five seconds. [HTTP](/en/server/http), [files](/en/server/files) and [SQLite](/en/server/storage) have narrower limits.
+
+<Callout type="warn" title="Timeouts and side effects">
+A host callback can finish after the worker stops. Reconcile repeatable operations by `operationId`, writes by revision and external effects by the service's own receipt.
+</Callout>

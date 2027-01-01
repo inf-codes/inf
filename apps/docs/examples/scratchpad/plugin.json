@@ -1,0 +1,29 @@
+{
+  "id": "example.scratchpad",
+  "name": "Scratchpad",
+  "version": "1.0.0",
+  "description": "Keep one short note on this computer.",
+  "icon": "ph:pencil-line",
+  "entries": { "view": "ui.tsx", "style": "style.css", "server": "server.ts" },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["workbench.tools/v1", "workbench.pages/v1"]
+  },
+  "methods": ["load", "save"],
+  "permissions": ["values.own"],
+  "viewPermissions": [
+    "rpc:example.scratchpad/load",
+    "rpc:example.scratchpad/save"
+  ],
+  "schemas": {
+    "save": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["body", "revision"],
+      "properties": {
+        "body": { "type": "string", "maxLength": 2000 },
+        "revision": { "type": "integer", "minimum": 0 }
+      }
+    }
+  }
+}

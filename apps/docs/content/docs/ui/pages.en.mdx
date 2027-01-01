@@ -1,0 +1,38 @@
+---
+title: "Pages and navigation"
+description: "Add a settings page, open a page from a button or build a nested navigation history."
+---
+
+## Add a settings entry
+
+Declare `settings.pages/v1` in `requires.slots`. Register the page first, then add a menu item in the same area.
+
+<include meta="[ui.tsx]">../../../examples/recipes/page.tsx</include>
+
+`ui.pages.register` returns a fully qualified name, such as `example.reader/reading`. Local page and item IDs use ASCII letters, digits, `_`, `.` and `-`. Pass the return value as `page`. Each `ui.navigation.add` item has its own `id` and `label`, plus optional `group`, `icon` and `order`. Items sort by numeric order (default 0), then ID. In an isolated view keep labels within 80 characters. The icon comes from the manifest.
+
+## Choose an area
+
+- `workbench.pages/v1` displays a full page. Use the [first note example](/en/quickstart) for a launcher in `workbench.tools/v1`.
+- `workbench.sidebar.pages/v1` hosts sidebar pages. Group related entries together.
+- `settings.pages/v1` adds a settings section.
+- For a nested area, call `ui.navigation.defineArea("example.reader.inside/v1")` during setup. Start the name with your ID and a dot. In the parent, pass `const area = useArea("example.reader.inside/v1")` to `<PageOutlet area={area} />`.
+
+## Accept parameters
+
+```tsx
+const detail = ui.pages.register({
+  id: "detail",
+  area: "workbench.pages/v1",
+  validate: (p) => typeof p.note === "string" && Object.keys(p).length === 1,
+  render: ({ params, active }) => active ? <p>{params.note}</p> : null,
+});
+```
+
+In a component, get `const pages = useArea("workbench.pages/v1")`. After checking `pages.canOpen(detail)`, call `pages.open(detail, { note: "42" })` from a button handler. Without `validate`, only empty parameters are accepted. For isolated pages use up to 16 short keys with strings of up to 4096 characters or finite numbers. Reject unsuitable values before querying the server.
+
+## Retain page state
+
+An `Area` exposes `items`, a `routes` stack, `mounted` routes and `activeId`. Reopening brings a page to the top with new parameters. `back()` pops the latest route and `clear()` clears navigation. Histories are separate per computer. Disabling a plugin drops unavailable routes.
+
+`PageProps` carries `params` and `active`. With `keepMounted: true`, a visited page stays in memory even after going back. Pause polling and clear sensitive fields when `active` is false. Use `localOnly: true` to hide a page on remote connections. `PageOutlet` also checks `visible`. Isolated areas expose only their own pages and items.

@@ -1,0 +1,27 @@
+{
+  "title": "inf.codes",
+  "pages": [
+    "---Getting started---",
+    "index",
+    "quickstart",
+    "manifest",
+    "permissions",
+    "reference",
+    "---Development---",
+    "server",
+    "ui",
+    "ai",
+    "release",
+    "---Using inf.codes---",
+    "plugins",
+    "agents",
+    "chats",
+    "worktrees",
+    "mobile",
+    "settings",
+    "terminal",
+    "browser",
+    "computer-use",
+    "inf-control"
+  ]
+}

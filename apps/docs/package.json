@@ -1,0 +1,35 @@
+{
+  "name": "docs",
+  "version": "1.3.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "next build",
+    "start": "next start -p 3101",
+    "api:sync": "bun scripts/reference.ts",
+    "typecheck": "next typegen && tsc --noEmit && tsc -p tsconfig.examples.json",
+    "test": "tsc -p tsconfig.examples.json && bun test ./tests"
+  },
+  "dependencies": {
+    "@fontsource-variable/geist": "6.0.0",
+    "fflate": "0.8.4",
+    "fumadocs-core": "17.0.7",
+    "fumadocs-mdx": "16.1.7",
+    "fumadocs-ui": "17.0.7",
+    "next": "16.5.3",
+    "react": "catalog:",
+    "react-dom": "catalog:"
+  },
+  "devDependencies": {
+    "@inf.codes/tsconfig": "workspace:*",
+    "@tailwindcss/postcss": "4.3.5",
+    "@types/bun": "catalog:",
+    "@types/mdx": "2.0.14",
+    "@types/node": "catalog:",
+    "@types/react": "catalog:",
+    "@types/react-dom": "catalog:",
+    "postcss": "8.5.35",
+    "tailwindcss": "catalog:",
+    "typescript": "catalog:"
+  }
+}

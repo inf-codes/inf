@@ -1,0 +1,62 @@
+---
+title: "Native processes"
+description: "Declare CLI operations, get owner approval and choose between a single run and streaming JSON."
+---
+
+## Declare an operation
+
+Native operations require a trusted package. Add a binary declaration with fixed arguments, mode and working directory to the manifest. This example assumes a CLI that supports `--version`.
+
+```json
+{
+  "permissions": ["process.run:agent/version"],
+  "binaries": {
+    "agent": {
+      "source": "installed",
+      "operations": {
+        "version": {
+          "args": ["--version"],
+          "mode": "run",
+          "cwd": "private",
+          "timeoutMs": 5000
+        }
+      }
+    }
+  }
+}
+```
+
+An existing program uses `source: "installed"`. For a program shipped in the build, use `source: "bundled"` and a `targets` map such as `{ "aarch64-apple-darwin": "bin/agent" }`. The builder copies each target and records its SHA-256 digest. Combined UI and server updates cannot ship native executables.
+
+## Authorize on the computer
+
+The owner chooses a CLI on the execution computer. The host binds the path, digest, plugin version and operation policy. A changed binary or arguments can require fresh approval. Supported bundled CLIs can use `autoDiscover`. Set `INF_DISABLE_PROVIDER_DISCOVERY=1` to disable automatic binding. See the [host guide](https://github.com/inf-codes/inf/blob/main/packages/plugin-sdk/README.md#native-operations-and-secrets) for manual configuration.
+
+<Callout type="warn" title="Review the executable">
+A native program runs with the node user's OS access. Check the executable and its configuration before binding. Keep user text inside protocol messages.
+</Callout>
+
+## Get a result
+
+```ts
+const result = await ctx.process.run({ binary: "agent", operation: "version" });
+if (result.exitCode !== 0) throw new PluginError("check_failed", "Check the CLI");
+return result.stdout;
+```
+
+`ctx.process.run` accepts a `NativeOperation` naming the binary and operation. `NativeResult` contains nullable `exitCode` and `stdout` fields. Core discards stderr. A `run` operation may declare `secretEnv` binding an environment variable to `{ set, key }` with `secrets.use:<set>/<key>`. Then `stdout` is always `null`.
+
+## Keep a session open
+
+For an operation in `mode: "stdio"`, call `await ctx.process.spawn({ binary: "agent", operation: "session" })` with its own `process.run:agent/session` grant. This mode handles newline-delimited JSON and cannot use `secretEnv`. A `cwd` of `workspace` requires a live turn. Use `private` for a standalone check.
+
+| `NativeStream` member | Purpose |
+| --- | --- |
+| `cwd` | Effective working directory for protocol initialization |
+| `write(message)` | Send an object. Await the write before the next step |
+| `read()`, `readEvent()` | Read an object or an event containing `frame` or `steer`. [Acknowledge steering](/en/ai/providers) after delivery |
+| `cancelWith(message)` | Set a message for the host to send on cancellation |
+| `closeInput()` | End writes when the process waits for end of input |
+| `stop()` | Stop the process. Call from `finally` |
+
+For live providers, `captureImages: true` allows up to 32 MiB per line and 128 MiB in total. Core returns a single-use `imageRef` for large images. Submit it [before stopping the process](/en/ai/providers). See the [ACP adapter](/en/ai/acp) for a complete protocol.

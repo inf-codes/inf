@@ -65,6 +65,10 @@ export function checksFor(files: string[]) {
     workspaces.push("web");
     tests.push("./apps/web/tests");
   }
+  if (shared || changed("apps/docs/**")) {
+    workspaces.push("docs");
+    tests.push("./apps/docs/tests");
+  }
   if (shared) tests.push("./packages", "./plugins");
   else if (changed("packages/transport/**/*.ts"))
     tests.push("./packages/transport");

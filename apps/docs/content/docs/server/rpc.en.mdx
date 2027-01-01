@@ -1,0 +1,55 @@
+---
+title: "Handlers and RPC"
+description: "Accept one object, check the input and return a JSON result."
+---
+
+## Register a method
+
+Import `definePlugin` from `@inf.codes/plugin-sdk/server` or the package root. Declare `"methods": ["titles"]` and `"permissions": ["chats.read"]` for this example. The handler returns titles of active chats in a workspace.
+
+<include meta="[server.ts]">../../../examples/recipes/titles.ts</include>
+
+On every invocation, `definePlugin` creates a handler map and passes a `PluginContext` to setup. `ctx.rpc.handle` maps a name to a function. Register methods immediately and run queries inside handlers. Duplicate names cause `duplicate_method`. A missing implementation causes `method_not_found`.
+
+`Input` is a `Record<string, unknown>`. A handler can return `Json` or a promise. `text(input, "workspaceId")` checks for a nonblank string and returns the original whitespace intact. `integer(input, "limit")` accepts a safe nonnegative integer. Use `throw new PluginError("invalid_params", "Choose a workspace")` for a domain error. Explain the next action and leave secrets out of the message.
+
+## Describe input for Core and the CLI
+
+Merge this fragment into your manifest. Core validates requests before dispatch. The [CLI](/en/release/testing) uses it to describe arguments.
+
+```json
+{
+  "schemas": {
+    "titles": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "workspaceId": { "type": "string", "maxLength": 128 }
+      },
+      "required": ["workspaceId"]
+    }
+  }
+}
+```
+
+Each schema belongs to a declared method. The root is a closed object. Use `lowerCamelCase` keys and list mandatory fields in `required`. Unknown keys fail validation. Supported types are strings with `enum` and `maxLength` in characters, `integer` with `minimum`, `number`, `boolean`, `object` and `array`. Set array `items` to a string schema or a closed object. Nesting is limited to four levels. Validate semantics and the contents of arbitrary object fields in your handler.
+
+## Call another plugin
+
+In a community or trusted server, request `rpc:example.titles/titles`. The method must be public and the target installed and enabled on this computer.
+
+```ts
+const titles = await ctx.rpc.call<string[]>({
+  plugin: "example.titles",
+  method: "titles",
+  params: { workspaceId },
+});
+```
+
+The type argument tells your editor what to expect. Check responses from independently updated dependencies. Core rejects cycles and bounds the chain at eight members. [Caller restrictions](/en/permissions) continue to apply in nested calls.
+
+## Lifetime
+
+Each invocation gets a fresh QuickJS process. Module variables disappear. `await ctx.runtime.sessionId()` returns the ID of this activation. Use it for transient caches, and keep persistent data in [values or SQLite](/en/server/storage). Re-enabling a plugin or restarting changes this ID. It carries no authentication authority.
+
+QuickJS exposes no ambient Bun, Node, filesystem or networking. An ordinary RPC has a 32 MiB heap, 512 KiB stack, five seconds of JS time, five seconds of wall time and 256 host callbacks. JSON frames must fit in 4 MiB. Longer operations have [separate limits](/en/release/errors). Process separation alone provides no OS sandbox.

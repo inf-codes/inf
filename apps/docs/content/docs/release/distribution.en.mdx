@@ -1,0 +1,46 @@
+---
+title: "Build and distribute"
+description: "Choose a format for local tests, sharing a folder, listing a plugin or publishing a trusted release."
+---
+
+## Share a folder
+
+For an isolated plugin with a view, share the [source](/en/quickstart). The recipient needs Bun. To prepare an import that works without Bun, build the Quick notes example from the repository root.
+
+```sh
+bun run plugin:folder examples/notes ./dist/quick-notes-1
+```
+
+Send the directory containing `isolated.json`. Use a separate output directory without other JSON packages. In **This computer → Plugins → Install from folder**, select it, review ID, version, slots and permissions and choose **Install isolated**. Import stores a snapshot. Increase the version and install the folder again after changes.
+
+## Build a server
+
+```sh
+bun --no-macros packages/plugin-sdk/build.ts examples/chat-search
+```
+
+The builder writes `dist/server.js`, `dist/plugin.json` and declared binaries inside the plugin directory. Import only the public SDK and local files with extensions. For a bundled build, add the package under `plugins/` and run `bun run build:plugins`. Core loads the local catalog when opening a profile. For a view, add it to `packages/ui-runtime/distribution.json` and run `bun run build:frontend`. These builds do not sign updates.
+
+Servers without a view have a separate distribution path. The signed community feed uses `<profile>/marketplace/trust.json` with `publicKey` and an optional index `url`. A local feed reads sibling `marketplace.json` and `marketplace.json.sig` files. Core checks the index signature, publisher-prefixed ID, repository, pinned commit, both artifacts, sizes, digests and grants. See the [Core implementation](https://github.com/inf-codes/inf/blob/main/apps/core/src/marketplace.rs) for the format. Never replace a trusted key on the advice of a downloaded plugin.
+
+## Publish a listing
+
+Create a public GitHub repository. Put `plugin.json` at the default branch root. Prefix the ID with the lowercase GitHub owner. Include a name or description, `usage`, author, category and keywords. A listing may reference relative `readme` and `screenshots` paths, including `{ "en": ["art/en.webp"], "ru": ["art/ru.webp"] }`. Respect the separate [field list](/en/manifest) for an isolated source package.
+
+```json
+{
+  "id": "alice.notes",
+  "repository": "https://github.com/alice/example-notes"
+}
+```
+
+Submit the entry via a [plugin issue](https://github.com/inf-codes/inf/issues/new?template=plugin.yml) or a PR to `plugins-marketplace/marketplace.json`. Use a URL without a branch, path or `.git` suffix. Run `bun run market:check`. The client reads up to 128 KiB of metadata and caches listings for an hour. Listing a plugin grants no permissions and cannot enable installation.
+
+## Ship a signed view and server
+
+This path requires the publisher key trusted by the target Core and client builds. For an independent build set a separate absolute `INF_VIEW_KEY_DIR`, run `bun run views:keygen` once and keep that environment when building the host. Keep private keys outside distributed files.
+
+1. Give the server, view and style one directory and version. Set `INF_VIEW_CATALOG` to an absolute output directory.
+2. Run `bun run plugin:pack plugins/inf-control` or supply your package path. For a standalone view use `bun run views:pack inf.chat-list`. Review both entries before signing.
+3. Place `<id>.json` in `<profile>/catalog/`, the configured directory or select a separate folder containing one signed release. The client offers **Install** only after publisher verification. A signature error stops installation.
+4. Open **Plugins → Check for updates**. The computer verifies server and view together. Clients receive only the signed view. Check [compatibility and rollback](/en/release/updates).

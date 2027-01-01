@@ -49,6 +49,16 @@
       "env": ["INF_CODES_STANDALONE"],
       "outputs": [".next/**", "!.next/cache/**"]
     },
+    "docs#build": {
+      "dependsOn": ["^build"],
+      "env": ["INF_CODES_STANDALONE"],
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/package.json",
+        "$TURBO_ROOT$/packages/ui/brand/inf-pixel-mark.svg"
+      ],
+      "outputs": [".next/**", "!.next/cache/**"]
+    },
     "typecheck": {
       "dependsOn": ["^typecheck"]
     }

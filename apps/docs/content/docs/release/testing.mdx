@@ -1,0 +1,52 @@
+---
+title: "Проверка и CLI"
+description: "Проверьте плагин по слоям, от схемы аргументов до сохранения данных и обновления на втором устройстве."
+---
+
+## Подготовить исходники
+
+Для [первого плагина](/quickstart) достаточно архива. Для работы со сборщиком и CLI нужен репозиторий. Используйте версию Bun из `packageManager` в корневом `package.json`.
+
+```sh
+git clone https://github.com/inf-codes/inf.git
+cd inf
+bun install --frozen-lockfile
+bun run test:docs
+```
+
+Последняя команда сверяет примеры и [справочник](/reference) с SDK. При работе внутри существующего репозитория выполняйте команды из его корня.
+
+## Проверить установленный метод
+
+На macOS или Linux оставьте приложение или Core запущенным. Укажите в `INF_PROFILE` абсолютный путь к каталогу профиля, где запущен Core. CLI использует его локальный Unix-сокет. Он не запускает сервер.
+
+```sh
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin list
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin info example.scratchpad
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad save --help
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad load
+```
+
+В пустом тестовом профиле после установки Scratchpad метод `load` вернёт `{ "value": "", "revision": 0 }`. Следующий вызов создаст запись только при отсутствии заметки.
+
+```sh
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad save --body "Hello" --revision 0
+bun apps/cli/index.ts --profile "$INF_PROFILE" plugin example.scratchpad load
+```
+
+Проверьте `value: "Hello"` и `revision: 1`. Повтор `save` с ревизией 0 должен дать `revision_conflict`. Используйте отдельный тестовый профиль, чтобы не менять рабочие данные. Успех возвращает JSON в stdout. Ошибка пишет JSON в stderr и ненулевой код выхода.
+
+## Аргументы и удалённый компьютер
+
+- При наличии `schemas` CLI примет `--workspace-id` и `--workspaceId` для одного поля. Числа преобразуются по типу. Для логических полей есть `--flag` и `--no-flag`. Для массива строк повторите флаг.
+- Вложенные данные передайте целиком, например `--json '{"body":"Hello","revision":0}'`. Через стандартный ввод используйте `--input -`. Без схемы значения именованных аргументов передаются строками.
+- `bun apps/cli/index.ts --profile "$INF_PROFILE" devices` показывает подключённые устройства. Вставьте `--node "$PEER"` после пути профиля до `plugin` для запроса на сопряжённом компьютере. `$PEER` — его ID устройства.
+
+## Перед выпуском
+
+1. Проверьте незнакомое поле, пустую строку, неверный тип и отсутствие обязательного параметра. Убедитесь, что данные остались прежними.
+2. Запустите две записи с одной ревизией. Сверьте успешный результат, конфликт и сохранность обоих черновиков.
+3. Проверьте отключение и повторное включение, обновление со старой схемы, отсутствие прав и недоступный узел. Убедитесь, что смена компьютера не выводит данные прежнего профиля.
+4. Для UI проверьте клавиатуру, узкое окно и телефон. Для провайдера — отмену, ожидание ввода, дубликат вызова и обрыв стрима.
+
+В монорепозитории доступны `bun test ./packages/plugin-sdk` и `bun test ./packages/ui-runtime/tests`. Интеграционные наборы `bun run test:unified`, `bun run test:official` и `bun run test:views` требуют инструментов сборки Core, последний также Chrome. См. [диагностику](/release/errors).

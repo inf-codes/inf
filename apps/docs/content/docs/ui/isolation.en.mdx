@@ -1,0 +1,44 @@
+---
+title: "Isolated views"
+description: "Check allowed imports, projected fields, JSX limits and actions that require user interaction."
+---
+
+After folder installation, the client verifies the selected digest and runs a dedicated opaque-origin worker. The digest confirms matching bytes. It carries no publisher identity. The worker describes elements to the host. A built-in renderer displays them in a separate document.
+
+## Allowed imports
+
+- `react` with hooks and `react/jsx-runtime`.
+- `@inf.codes/ui-runtime` with `defineView`, `useCore`, `useArea`, `Slot`, `PageOutlet` and `chatSelectionSlot`.
+- `Button` from `@inf.codes/ui/components/button` renders a plain button.
+- Your own relative `.ts`, `.tsx`, `.js` and `.jsx` files with extensions. Use `import type` for types.
+
+## What components see
+
+`useCore()` provides `state` and `plugin`. Check for state before using it. Ungranted collections are empty. Slot props follow the same projection rules.
+
+| Grant | Fields |
+| --- | --- |
+| `identity.read` | `nodeId`, `deviceId`, `networkId` |
+| `projects.read` | `id`, `name`, `path` |
+| `workspaces.read` | `id`, `path`, `projectId`, `isWorktree` |
+| `chats.read` | IDs, title, parent, workspace, revision, flags, dates and navigation to a known chat |
+| `messages.read` | `id`, `text`, `role`, `chatId`, `turnId` and selection data in the selection slot |
+| `turns.read` | Only `id`, `chatId`, `status`, `providerId`, `createdAt` |
+
+Drafts, attachments, provider activity and the full client stay with the host. The worker has no direct network, storage or native bridge. `plugin` calls your own server with an exact `rpc:ID/method` grant. Up to 16 requests may be pending in the worker and 8 concurrent on the host. On `Permission denied` check grants and concurrency. For `Plugin call failed` check the handler [with the CLI](/en/release/testing).
+
+## Markup and events
+
+The renderer accepts these tags.
+
+`article`, `aside`, `b`, `blockquote`, `br`, `button`, `code`, `dd`, `details`, `div`, `dl`, `dt`, `em`, `fieldset`, `footer`, `h1`–`h6`, `header`, `hr`, `i`, `input`, `kbd`, `label`, `legend`, `li`, `main`, `mark`, `nav`, `ol`, `option`, `p`, `pre`, `progress`, `section`, `select`, `small`, `span`, `strong`, `summary`, `table`, `tbody`, `td`, `textarea`, `th`, `thead`, `time`, `tr`, `ul`.
+
+Inputs support `text`, `number`, `checkbox`, `radio`, `range`, `search`, `date` and `color`. Use `className`, simple `style` values and accessibility attributes. The host drops unknown elements and URL attributes. Arbitrary HTML, DOM refs and portals are unavailable. Keep trees below 2500 nodes and 40 levels.
+
+Supported events are `onClick`, `onChange`, `onInput`, `onKeyDown`, `onKeyUp`, `onBlur`, `onFocus` and `onDoubleClick`. Events arrive asynchronously with `target.value`, `target.checked`, key and modifiers. Synchronous cancellation of browser defaults is unavailable.
+
+## User actions
+
+Within 1200 ms of a trusted `click`, `keydown` or `change`, the same mounted instance may request one action — `openChat`, `openSidebar`, `dismiss`, control of its own panel or `insertText`. Opening a host area from outside your pages also requires a recent interaction.
+
+Grant `composer.insertText` for insertion. The bridge accepts up to 8192 characters. A `true` result means a request was sent. The editor can still reject it after a chat change, lock or draft size check. The [quotation example](/en/ui/slots) leaves sending to the user.

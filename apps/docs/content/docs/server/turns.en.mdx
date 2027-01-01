@@ -1,0 +1,44 @@
+---
+title: "Turns, queues and attachments"
+description: "Send a task to a provider, follow its progress and handle input requests and interruptions."
+---
+
+## Submit once
+
+A `Turn` groups a request, its execution and its result. A `TurnRequest` requires `chatId`, `providerId`, `text` and `operationId`. Generate the operation ID at the initiator and keep it through acknowledgement. If the connection drops, repeat exactly the same request with the same ID. Give new tasks new IDs.
+
+<include meta="[turns.ts]">../../../examples/recipes/turns.ts</include>
+
+`ctx.turns.start` with `turns.write` submits to an idle chat. `ctx.turns.queue` with the same grant also accepts work for a busy chat. Both may return `queued` when the node is at capacity. With room to run, `queue` may start immediately. Save the `id` and check `status`.
+
+- `expectedChatRevision` checks the chat metadata revision. `expectedLastTurnId` checks the last turn. Pass `null` to expect empty history. Refresh the conversation on a mismatch.
+- `TurnOptions` includes `model`, `effort`, `serviceTier`, `promptMode: "plan"`, `permission`, `attachments` and `sessionOptions`. The latter accepts up to 16 string or boolean values. Supported settings depend on the provider.
+- A community caller may send `permission: "read-only"` or omit it. Modes `workspace-write`, `auto` and `full` require a [trusted chain](/en/permissions).
+
+## Track execution
+
+With `turns.read`, call `ctx.turns.get({ turnId })` using the saved ID. `ctx.turns.last({ chatId })` returns the last turn in history or `null`. `ctx.turns.queued({ chatId })` lists pending messages, text, provider and the `paused` flag. They enter history on start.
+
+| Status | UI action |
+| --- | --- |
+| `queued` | Show the queue. `ctx.turns.dequeue({ chatId, id })` withdraws only pending work |
+| `running` | Display `activities`, `subagents` and `usage` when present. Offer steering if `canSteer` is set |
+| `waiting_for_input` | Show `question`, `choices` or the `questions` form. A waiting turn occupies a slot |
+| `completed` | Read the reply through [messages](/en/server/chats). Fetch image data separately |
+| `failed`, `cancelled`, `interrupted` | Show the reason and let the user decide whether to retry |
+
+`ctx.turns.cancel({ turnId })` with `turns.write` stops an active turn or withdraws a pending one. `dequeue` also requires `turns.write`. If the message already started, refresh after `not_queued`. Cancellation keeps a receipt. Reusing the ID cannot restart the message. After a restart, unstarted requests enter history as `interrupted`.
+
+## Respond, steer or retry
+
+The following operations require a trusted caller with `turns.write`.
+
+- `ctx.turns.respond({ turnId, interactionId, answer })` responds to the current prompt. Use the current `interactionId` to avoid answering a later question.
+- `ctx.turns.steer({ turnId, text, operationId })` sends a correction to a live provider. Wait for `accepted`. Refresh state if the outcome is uncertain.
+- `ctx.turns.retry({ turnId, operationId })` additionally needs `messages.read` and `turns.read`. The original turn must belong to the same initiator and have failed, been interrupted or been cancelled. The new turn has `retryOf` and `read-only` permissions. Inspect any external effects before retrying.
+
+## Read files
+
+An `Attachment` carries a name without a path, `mime` and standard base64 `data`. Input supports UTF-8 `text/plain`, PNG, JPEG and WebP, with up to 16 files and 1,800,000 decoded bytes in total. A `Turn` carries metadata.
+
+`ctx.turns.attachments({ turnId })` with `messages.read` loads inputs. Add `output: true` for generated files. For `imagesChunked` or `output_limit`, request one image at a time with zero-based `index` and `offset: 0`. The response holds one chunk. While `more` is true, advance by the length of `data` in base64 characters (1,048,576 for a full chunk). Assemble chunks on the client to respect RPC limits.

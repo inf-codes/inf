@@ -1,0 +1,27 @@
+---
+title: "Themes and palettes"
+description: "Validate colors, propose a theme in chat and save a revision-checked library."
+---
+
+## Build a palette
+
+Import validators from `@inf.codes/plugin-sdk/themes` in a server build that supports the module. For an [isolated view](/en/ui/isolation), use the current theme's CSS variables.
+
+<include meta="[themes.ts]">../../../examples/recipes/themes.ts</include>
+
+`baseRoles` lists the required colors in the example. `optionalRoles` adds `control`, `separator` and `focus`. `roles` combines them. `Role` describes one key and `Colors` a color map. `validColors` checks all required keys and rejects unknown ones. `hex` accepts exactly `#RRGGBB` in either case without alpha.
+
+A `NamedTheme` contains exactly `name` and `colors`. `validName` accepts 1–48 characters without surrounding spaces. Letters, combining marks, numbers, spaces, dots, underscores, parentheses and hyphens are allowed. `validTheme` checks the object. Review text, focus and selection contrast separately.
+
+## Save a library
+
+A `SavedTheme` adds an ID starting with `custom-` followed by 32 lowercase hexadecimal digits, plus an optional valid `installedAs` name. `validSavedTheme` checks a record. `validLibrary` accepts up to 256 themes with unique IDs and case-insensitively unique names.
+
+1. Read `inf.themes/list`. The result contains `{ themes, revision }`.
+2. Edit a copy of the array, retain its order and validate with `validLibrary`.
+3. Pass the whole list and `expectedRevision` to `inf.themes/replace`. A server caller needs both `rpc:inf.themes/list` and `rpc:inf.themes/replace`.
+4. On `revision_conflict` reload the library and preserve concurrent edits. Comparison includes theme order.
+
+## Propose a theme from an agent
+
+A `ThemeProposal` links `id`, `source`, `turnId` and `theme`. [Theme suggestions](https://github.com/inf-codes/inf/tree/main/plugins/theme-assist) combines the `propose_theme` tool with a chat widget. **Install theme** saves a copy and **Apply theme** selects it. Disabling suggestions preserves installed palettes. Check the result in **Settings → Appearance**.

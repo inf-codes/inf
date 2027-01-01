@@ -1,0 +1,54 @@
+---
+title: "Подключение по ACP"
+description: "Свяжите локальную программу Agent Client Protocol с каталогом моделей и обработчиком ходов."
+---
+
+## Объявить две операции
+
+`createAcp` из `@inf.codes/plugin-sdk/acp` работает в доверенном провайдере. Для агента, который уже общается по JSON через stdio без флагов, подойдёт такой пакет. Если требуются аргументы запуска, задайте их в обеих операциях до [привязки программы](/server/process).
+
+```json title="plugin.json"
+{
+  "id": "example.acp",
+  "name": "Example ACP",
+  "version": "1.0.0",
+  "entries": { "server": "server.ts" },
+  "permissions": [
+    "provider.run", "values.own",
+    "process.run:agent/session", "process.run:agent/catalog"
+  ],
+  "provider": { "id": "example.acp", "name": "Example ACP", "optional": true },
+  "methods": ["provider.run", "provider.respond", "catalog"],
+  "binaries": {
+    "agent": {
+      "source": "installed",
+      "operations": {
+        "session": {
+          "args": [], "mode": "stdio", "cwd": "workspace", "timeoutMs": 300000
+        },
+        "catalog": {
+          "args": [], "mode": "stdio", "cwd": "private", "timeoutMs": 12000
+        }
+      }
+    }
+  }
+}
+```
+
+<include meta="[server.ts]">../../../examples/recipes/acp.ts</include>
+
+Адаптер возвращает `provider` и публичный метод `catalog`. Каталог работает в приватной папке и запрашивает `session/options` при поддержке или создаёт служебную сессию через `session/new`. Ответ содержит `models` и `commands`. Выполнение хода использует рабочую область. Для проверки выберите компьютер, привяжите CLI в **Settings → Providers** и проверьте `catalog` [через CLI](/release/testing) до первого запроса.
+
+## Жизненный цикл сеанса
+
+1. `initialize` согласует протокол версии 1 с пустым `clientCapabilities`. Адаптер не предоставляет агенту терминал или файловую систему через ACP. На интерактивный запрос разрешений он отвечает отменой. Подготовьте авторизацию самого CLI заранее.
+2. Если агент поддерживает `loadSession`, адаптер ищет `acpSessionId` в `values` чата. Он вызывает `session/load` для известного ID или `session/new` с `cwd` и пустым `mcpServers`, затем сохраняет новый ID с проверкой ревизии. Повторно поступившая история при загрузке не выводится.
+3. Модель выбирается через `session/set_config_option` или `session/set_model`. Параметры `effort`, `serviceTier` и допустимые `sessionOptions` сверяются с вариантами агента. Настройки вне списка или неизвестные значения дают `invalid_params`.
+4. В `session/prompt` идут история новой ветки, вложения, [навыки](/ai/skills), запрос и инструкции инструментов. Изображения требуют поддержки `promptCapabilities.image`. Адаптер обрабатывает события своего сеанса, отчёты инструментов и использование контекста.
+5. Нормальное завершение — `end_turn`. Для ответа на анкету допускается одно продолжение на том же соединении. При отмене хост использует `session/cancel`. Процесс останавливается в `finally`.
+
+## Обработать ошибку
+
+`acp_version` означает несовместимую версию, `acp_protocol` — неожиданный формат, `acp_stopped` — остановку без успешного конца. Отдельный `respond` у этого адаптера возвращает `unsupported`. При обрыве связи проверьте историю. Не переотправляйте автоматически исходный запрос.
+
+Сравните [универсальный ACP](https://github.com/inf-codes/inf/tree/main/plugins/provider-acp) и [Antigravity](https://github.com/inf-codes/inf/tree/main/plugins/provider-antigravity), где своя команда запуска и отдельный запрос лимитов.

@@ -1,0 +1,37 @@
+---
+title: "Versions, updates and rollback"
+description: "Update code while preserving compatibility with data, connected clients and open chats."
+---
+
+## Before changing the version
+
+- Keep the package ID and type stable. Combined plugins use one version for server and view. Increase `major.minor.patch` even for CSS-only changes. For a folder, select the new version through the same picker.
+- Keep the existing slot set and host APIs. A retired action can leave a component returning `null`. Changing a native API or bundled binary requires a new application build.
+- Signed packages may declare `minAppVersion` for the displaying device and `minCoreVersion` for the computer. For server-only packages, the former supplies the default if the latter is absent. Use plain versions without suffixes.
+- Preserve all [migrations](/en/server/storage) and try the upgrade on a copy of old data. Card rollback requires compatible migrations in the previous implementation. Fix changed schemas in a forward release.
+
+## What users see
+
+On the selected computer, open **Plugins → Check for updates** and review the version and permissions. Select **Update** for an offered package. If **Roll back** is available, choose the previous compatible version. The ID retains data across reinstalls. Avoid handing your ID to code you do not trust.
+
+An in-flight call, job, transfer or pending turn can delay replacement. The previous matching server and view stay together until ready. Connected clients verify signatures and swap each view with its styles. A replaced component can lose local state. Save drafts before updating.
+
+## Official channel
+
+Release builds of Core fetch the signed [official index](https://github.com/inf-codes/inf/blob/main/plugins-marketplace/official/index.json) from `main` on startup and every six hours while clients poll. Users can also check manually. Compatible packages activate without restarting. The profile keeps compatible versions in `official.sqlite`. Offline, Core uses its verified cache.
+
+| `official` field | Meaning |
+| --- | --- |
+| `active`, `pending` | Accepted distribution revision and any pending revision |
+| `waiting` | Plugin IDs waiting for work to finish |
+| `blocked` | Incompatible packages with client or Core requirements |
+| `failed` | Update check failed. Review connectivity and signatures while keeping the active version |
+
+For a custom test build, set `INF_OFFICIAL_CATALOG` to an absolute directory. Use `off` for seed and local catalogs only or `github` for the public channel. Only the official publisher should build and check a new positive `REVISION` higher than the published one.
+
+```sh
+bun run plugins:pack "$REVISION" .inf.codes.local/official
+bun run plugins:publish .inf.codes.local/official --check
+```
+
+Checking does not publish. Follow the [publisher instructions](https://github.com/inf-codes/inf/blob/main/packages/ui-runtime/README.md#publish-official-plugins) to release. Update the official index and distribution file together. Community listings cannot change this channel.

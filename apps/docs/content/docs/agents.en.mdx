@@ -1,0 +1,21 @@
+---
+title: "Connect agents"
+description: "Set up Codex, Claude Code, Antigravity or an ACP agent on the computer with your project."
+---
+
+## First chat
+
+1. [Install inf.codes](https://inf.codes/en#downloads) on the computer with the code. Install your agent's CLI and sign in. Use `agy login` for Antigravity.
+2. Open **Settings → Providers**. On macOS and Linux, the app checks standard paths for supported CLIs. Return to the app window after installing one. For a custom path or generic ACP, choose **Configure** and review the executable.
+3. In **Chats**, choose **Open repository** and select the Git project root on this computer. Create a chat and choose the provider and model below the message field.
+4. Start with a read-only question such as “Where does this project handle keyboard shortcuts and which tests cover them?”
+
+## When a provider does not respond
+
+Check the selected computer. An enabled plugin, a bound executable and a signed-in account are separate requirements. For Codex, inspect connection and sign-in state, then available models. The connection check starts no model turn. After changing paths or upgrading a CLI, you may need to bind again.
+
+## Modes and data
+
+Choose the smallest permissions your task needs in the provider menu. Check the mode before your next message. Options vary by adapter. Even from a phone the selected computer runs the request. Attachments and skills can become part of the provider context.
+
+Continue with [chats](/en/chats), [pairing a phone](/en/mobile) or [building a provider](/en/ai/providers).
