@@ -21,6 +21,13 @@ test("phone chat rows keep their project, status and long-press actions across l
         revision: 1,
         updatedAt: now - 25 * 60000,
       },
+      {
+        id: "other",
+        workspaceId: "w",
+        title: "Checkout notes",
+        revision: 1,
+        updatedAt: now - 60_000,
+      },
       { id: "c", workspaceId: "w", title, revision: 1, updatedAt: now },
     ],
     messages: [],
@@ -102,6 +109,62 @@ test("phone chat rows keep their project, status and long-press actions across l
     await page.getByRole("button", { name: /^Show subagents/ }).tap();
     await children.waitFor();
 
+    // On a folded phone the right edge belongs to the system bar. Long
+    // pressing a project row there should leave the menu over the drawer.
+    await page.setViewportSize({ width: 466, height: 678 });
+    await page.evaluate(() =>
+      window.__infLayout?.({
+        edge: "right",
+        inset: 84,
+        top: 120,
+        bottom: 20,
+        width: 48,
+        offset: 12,
+      }),
+    );
+    const notes = button("Checkout notes");
+    const rect = await notes.boundingBox();
+    if (!rect) throw Error("Grouped chat missing");
+    const point = { x: rect.x + rect.width - 24, y: rect.y + rect.height / 2 };
+    const touch = await page.context().newCDPSession(page);
+    const start = (at = point) =>
+      touch.send("Input.dispatchTouchEvent", {
+        type: "touchStart",
+        touchPoints: [at],
+      });
+    const release = () =>
+      touch.send("Input.dispatchTouchEvent", {
+        type: "touchEnd",
+        touchPoints: [],
+      });
+    await start();
+    await touch.send("Input.dispatchTouchEvent", {
+      type: "touchMove",
+      touchPoints: [{ x: point.x, y: point.y - 36 }],
+    });
+    // Hold past the long-press threshold after moving to scroll.
+    await page.waitForTimeout(600);
+    await release();
+    expect(await page.getByRole("menu").count()).toBe(0);
+    await start();
+    const menu = page.getByRole("menu", { name: "Actions for Checkout notes" });
+    await menu.waitFor();
+    await release();
+    expect(
+      await menu.evaluate((el) => el.getBoundingClientRect().right),
+    ).toBeLessThanOrEqual(466 - 84);
+    // A signed chat-list update can run inside an older embedded host
+    // whose positioner lacks the slot used to scope shared utilities.
+    await menu.evaluate((el) => el.parentElement?.removeAttribute("data-slot"));
+    await page.getByRole("menuitem", { name: "Rename" }).tap();
+    expect(await page.getByLabel("Chat title").inputValue()).toBe(
+      "Checkout notes",
+    );
+    await button("Cancel").tap();
+    expect(await chat.getAttribute("aria-current")).toBe("page");
+    await page.evaluate(() => window.__infLayout?.({ edge: "none" }));
+    await page.setViewportSize({ width: 360, height: 740 });
+
     // The filter popover, its select and row menus all portal above the drawer.
     await button("All projects, Chat filters").tap();
     await page.getByLabel("Filter by project", { exact: true }).tap();
@@ -123,16 +186,9 @@ test("phone chat rows keep their project, status and long-press actions across l
     ).toBe("0px");
     const box = await plan.boundingBox();
     if (!box) throw Error("Pinned chat missing");
-    const touch = await page.context().newCDPSession(page);
-    await touch.send("Input.dispatchTouchEvent", {
-      type: "touchStart",
-      touchPoints: [{ x: box.x + box.width / 2, y: box.y + box.height / 2 }],
-    });
+    await start({ x: box.x + box.width / 2, y: box.y + box.height / 2 });
     await page.getByRole("menu", { name: "Actions for Plan" }).waitFor();
-    await touch.send("Input.dispatchTouchEvent", {
-      type: "touchEnd",
-      touchPoints: [],
-    });
+    await release();
     await touch.detach();
     await page.getByRole("menuitem", { name: "Rename" }).tap();
     expect(await page.getByLabel("Chat title").inputValue()).toBe("Plan");

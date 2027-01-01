@@ -1,6 +1,14 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind compiles the utilities for this view. */
 @tailwind utilities;
 
+/* Older mobile hosts omit data-slot on the menu positioner. Their scoped
+   z-50 utility then leaves it underneath the Chats sheet. */
+.z-50:not([data-slot]):has(
+  > [data-slot="context-menu-content"][data-inf-view="inf.chat-list"]
+) {
+  z-index: 50;
+}
+
 [data-chat-result] > .chat-highlight {
   background-color: color-mix(in srgb, var(--foreground) 7%, transparent);
 }

@@ -377,6 +377,11 @@ export function ChatRow({
       <ContextMenuContent
         aria-label={label}
         aria-describedby={agentId}
+        side={
+          menu && document.documentElement.dataset.verticalBar === "right"
+            ? "left"
+            : "right"
+        }
         className={menuClass}
         finalFocus={dialogOpen ? false : chatButton}
       >
