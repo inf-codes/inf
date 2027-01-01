@@ -3,7 +3,13 @@ import {
   PluginError,
   type ToolRequest,
 } from "@inf.codes/plugin-sdk/server";
-import { object } from "./driver.ts";
+import { type DriverStatus, object } from "./driver.ts";
+
+// Windows reports process names with an .exe suffix. Use the same identity
+// for matching a window, granting a chat access and revoking that grant.
+export function appName(app: string, platform: DriverStatus["platform"]) {
+  return platform === "windows" ? app.toLowerCase().replace(/\.exe$/, "") : app;
+}
 
 // Core supplies all three scope identifiers. Keep only the process identity,
 // never titles, labels, text, tokens or an executable path.
@@ -12,41 +18,52 @@ export async function access(
   tool: ToolRequest,
   app: string,
 ) {
-  const key = {
-    scope: "chat",
-    id: tool.chatId,
-    key: `application.${app}`,
-  } as const;
   const session = await ctx.runtime.sessionId();
   const provider = tool.providerId;
-  const row = await ctx.values.get(key);
-  const grant = row?.value;
-  const pid =
-    object(grant) && grant.provider === provider && grant.session === session
-      ? grant.pid
-      : null;
-  const update = (pid: number | null) =>
-    ctx.values.set({
-      ...key,
-      expectedRevision: row?.revision ?? 0,
-      value: pid === null ? null : { session, provider, pid },
-    });
+  const exact = `application.${app}`;
+  const windows = `windows.${appName(app, "windows")}`;
+  async function lookup(key: string) {
+    const address = { scope: "chat", id: tool.chatId, key } as const;
+    const row = await ctx.values.get(address);
+    const grant = row?.value;
+    return {
+      present: grant != null,
+      pid:
+        object(grant) &&
+        grant.provider === provider &&
+        grant.session === session
+          ? grant.pid
+          : null,
+      update: (pid: number | null) =>
+        ctx.values.set({
+          ...address,
+          expectedRevision: row?.revision ?? 0,
+          value: pid === null ? null : { session, provider, pid },
+        }),
+    };
+  }
   return {
     async disconnect() {
-      if (row) await update(null);
+      // Revocation and the preflight for input work without launching a driver.
+      for (const key of [exact, windows]) {
+        const grant = await lookup(key);
+        if (grant.present) await grant.update(null);
+      }
       return { disconnected: true };
     },
-    require(target: number) {
-      if (pid !== target)
-        throw new PluginError(
-          "read_required",
-          "Read the app in this chat before sending input.",
-        );
+    async require(target: number) {
+      for (const key of [exact, windows])
+        if ((await lookup(key)).pid === target) return;
+      throw new PluginError(
+        "read_required",
+        "Read the app in this chat before sending input.",
+      );
     },
-    async approve(target: number) {
-      if (pid === target) return;
+    async approve(target: number, platform: DriverStatus["platform"]) {
+      const grant = await lookup(platform === "windows" ? windows : exact);
+      if (grant.pid === target) return;
       const answer = await ctx.turn.ask({
-        question: `Allow Computer Use in ${JSON.stringify(app)} (PID ${target}) on this Mac?\n${provider} will be able to read control labels, click and type in this app's windows across turns in this chat without further prompts. Window titles and labels can be saved in chat. Disable Computer Use or restart Core to revoke access.`,
+        question: `Allow Computer Use in ${JSON.stringify(app)} (PID ${target}) on this computer?\n${provider} will be able to read control labels, click and type in this app's windows across turns in this chat without further prompts. Window titles and labels can be saved in chat. Disable Computer Use or restart Core to revoke access.`,
         choices: ["Deny", "Allow app in this chat"],
       });
       if (answer !== "Allow app in this chat")
@@ -54,7 +71,7 @@ export async function access(
           "access_denied",
           "Computer Use denied. Stop here.",
         );
-      await update(target);
+      await grant.update(target);
     },
   };
 }

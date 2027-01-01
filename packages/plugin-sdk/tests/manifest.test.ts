@@ -6,6 +6,37 @@ import { buildServer, readPlugin } from "../build";
 
 const plugins = join(import.meta.dir, "../../../plugins");
 
+test("native packages embed the plugin's pinned release without mutating its source", async () => {
+  const dir = join(plugins, "computer-use");
+  const { server } = await readPlugin(dir);
+  const { manifest } = await buildServer(dir, server);
+  const release = await Bun.file(join(dir, "driver-release.json")).json();
+  expect(server.binaries["cua-driver"].install).toBe("driver-release.json");
+  expect(manifest.binaries?.["cua-driver"].install).toEqual(release);
+  for (const arch of ["x86_64", "aarch64"]) {
+    for (const platform of [
+      "apple-darwin",
+      "pc-windows-msvc",
+      "unknown-linux-gnu",
+    ]) {
+      const { files, executable, sha256, bytes } =
+        release.targets[`${arch}-${platform}`];
+      expect(files[executable]).toMatch(/^[a-f0-9]{64}$/);
+      expect(sha256).toMatch(/^[a-f0-9]{64}$/);
+      expect(bytes).toBeGreaterThan(0);
+    }
+  }
+  for (const install of [
+    "../settings/plugin.json",
+    "server.ts",
+    "package.json",
+  ]) {
+    const invalid = structuredClone(server);
+    invalid.binaries["cua-driver"].install = install;
+    await expect(buildServer(dir, invalid)).rejects.toThrow();
+  }
+});
+
 test("one source manifest gives each runtime its own entries and permissions", async () => {
   const dir = join(plugins, "inf-control");
   const input = await Bun.file(join(dir, "plugin.json")).json();

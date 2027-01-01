@@ -34,6 +34,7 @@ test("settings keep primary pages first and hide empty Extensions on both layout
       "General",
       "Appearance",
       "Voice input",
+      "Computer Use",
     ];
     const rows = nav.locator("button, h2");
     expect(await rows.allTextContents()).toEqual([

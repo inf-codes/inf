@@ -10,6 +10,23 @@ Optional bundled UI-only plugins can set `"defaultEnabled": false` in `plugin.js
 
 These trusted views share the desktop WebView and access the whole local snapshot. Their permission lists document intended API usage. They do not sandbox JavaScript. Keep third-party code and remote URLs out of this distribution.
 
+A built-in view can import a settings page exported from a workspace plugin. Include that component's utility classes with an explicit `@source "../computer-use/settings.tsx";` in the view stylesheet. The build restricts shared sources to individual TSX files in sibling packages. External views stay isolated.
+
+## Local program setup
+
+Trusted desktop views can register a page with `localOnly: true` and use `nativeBinaries(useCore().local)`. Declare the methods the view calls in `permissions`. These owner operations are unavailable to isolated views, server callbacks and peers. For hosts predating this API, check `typeof nativeBinaries === "function"` before registering a new page in an updated view.
+
+| View action                    | Local method       | Result                                                                                                                                                                                                                           |
+| ------------------------------ | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `api.list(plugin)`             | `binaries.list`    | `BinaryBinding[]` for one plugin, including paths, operation policy, binding revision and optional package information. Filtered reads verify files for installable bindings.                                                    |
+| `api.install(row)`             | `binaries.install` | `BindingReceipt` for the exact archive SHA-256 and revision shown to the user. The host chooses the target, download URL and destination from the [installed manifest](../plugin-sdk/README.md#offer-a-verified-native-package). |
+| `api.pick()`                   | `binaries.pick`    | Absolute local path or `null` on cancellation. Picking a file grants no access.                                                                                                                                                  |
+| `api.bind(row, path)`          | `binaries.bind`    | `BindingReceipt` for the selected executable after review. The binding includes all declared operations.                                                                                                                         |
+| `api.unbind(row)`              | `binaries.unbind`  | `null`. Removes the binding and retains the private package.                                                                                                                                                                     |
+| `openPrivacyPane(local, pane)` | `privacy.open`     | Opens macOS System Settings for `accessibility` or `screenRecording`. The user chooses whether to grant access.                                                                                                                  |
+
+Display the source host, version and size before offering a download. Only install a supported target after a user action. A cached file is a hint until the host verifies it again. Each write includes the row's `expectedRevision`. Reload after a write or a `revision_conflict` and wait for the user to confirm changes. Avoid checking a program on every chat event. See [the Computer Use page](../../plugins/computer-use/settings.tsx).
+
 ## Publish official plugins
 
 Release builds of desktop and headless Core check [`plugins-marketplace/official/index.json`](../../plugins-marketplace/official/index.json) on the `main` branch of `inf-codes/inf` at startup and once a minute while clients poll. **Plugins → Check for updates** also asks the selected computer to check. Only the computer fetches the complete distribution. It verifies the P-256 index, the size and SHA-256 of the referenced file, each signed UI and its matching server digest, and the plugin manifests before staging. The community directory and community publishing keys cannot authorize this channel.

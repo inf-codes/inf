@@ -23,7 +23,9 @@ const MAX_STREAM: usize = 16 * 1024 * 1024;
 mod discovery;
 mod idle;
 mod images;
+mod install;
 pub(crate) use idle::IdleProcesses;
+pub(crate) use install::Install;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -207,6 +209,14 @@ fn binding_changed(db: &Connection, kind: &str, plugin: &str, binary: &str) -> R
 }
 
 fn discover(name: &str) -> Option<PathBuf> {
+    #[cfg(windows)]
+    let name = if name.to_ascii_lowercase().ends_with(".exe") {
+        name.to_owned()
+    } else {
+        format!("{name}.exe")
+    };
+    #[cfg(windows)]
+    let name = name.as_str();
     let mut dirs = vec![];
     if let Some(home) = std::env::var_os("HOME") {
         let home = PathBuf::from(home);
@@ -259,10 +269,20 @@ impl Core {
         Ok(true)
     }
 
-    fn bound(&self, plugin: &str, binary: &str) -> Result<Option<(Binding, i64)>> {
+    fn bound(
+        &self,
+        plugin: &str,
+        binary: &str,
+        installable: bool,
+    ) -> Result<Option<(Binding, i64)>> {
         let db = self.0.db.read()?;
         let revision = Self::binding_revision(&db, plugin)?;
-        Ok(Binding::read(&db, plugin, binary)?.map(|b| (b, revision)))
+        let binding = Binding::read(&db, plugin, binary)?;
+        // Disconnecting a managed tool must not silently restore a legacy grant.
+        if installable && revision != 0 && binding.is_none() {
+            return Err(untrusted());
+        }
+        Ok(binding.map(|b| (b, revision)))
     }
 
     // Local control plane only. The caller chooses a program, never its args
@@ -270,12 +290,16 @@ impl Core {
     pub(crate) fn bindings(&self, method: &str, request: Value) -> Result<Value> {
         use crate::entities::field;
         if method == "binaries.list" {
+            let filter = request
+                .get("plugin")
+                .map(|_| field(&request, "plugin"))
+                .transpose()?;
             let mut list = vec![];
             for (id, plugin) in &self.0.plugins.snapshot() {
-                let Some(tools) = plugin.installed_tools() else {
+                if filter.is_some_and(|filter| filter != id) {
                     continue;
-                };
-                for (name, tool) in tools {
+                }
+                for (name, tool) in plugin.bindable_tools() {
                     if tool.source != Source::Installed {
                         continue;
                     }
@@ -293,11 +317,22 @@ impl Core {
                     let suggested = discover(name).filter(|candidate| {
                         candidate.canonicalize().ok().as_ref() != path.as_ref()
                     });
-                    list.push(json!({
+                    let mut row = json!({
                         "plugin": id, "version": plugin.version(), "binary": name,
                         "path": path, "configured": configured, "bindingRevision": revision,
                         "suggested": suggested, "operations": tool.operations,
-                    }));
+                    });
+                    if let Some(install) = &tool.install {
+                        install.describe(
+                            &mut row,
+                            self,
+                            id,
+                            name,
+                            current.as_ref(),
+                            filter.is_some(),
+                        );
+                    }
+                    list.push(row);
                 }
             }
             return Ok(Value::Array(list));
@@ -306,17 +341,24 @@ impl Core {
         let name = field(&request, "binary")?;
         let plugin = self.0.plugins.get(id).ok_or_else(denied)?;
         let tool = plugin
-            .installed_tools()
-            .and_then(|tools| tools.get(name))
+            .bindable_tools()
+            .find_map(|(key, tool)| (key == name).then_some(tool))
             .filter(|tool| tool.source == Source::Installed)
             .ok_or_else(denied)?;
+        if tool.install.is_some() && request.get("expectedRevision").is_none() {
+            return Err(Error::invalid("Missing program binding revision"));
+        }
         if method == "binaries.unbind" {
             self.0.db.write(|db| {
+                install::check_revision(db, id, &request)?;
                 db.execute(
                     "DELETE FROM native_bindings WHERE plugin=? AND binary=?",
                     [id, name],
                 )?;
                 binding_changed(db, "binary.detached", id, name)?;
+                if tool.install.is_some() {
+                    plugin.revoke_session();
+                }
                 Ok(())
             })?;
             self.0.resources.idle.discard_plugin(id);
@@ -330,7 +372,20 @@ impl Core {
             .canonicalize()
             .map_err(|_| Error::new("not_found", "Executable not found"))?;
         let binding = Binding::prepare(plugin.version(), path, tool)?;
-        let revision = self.0.db.write(|db| binding.store(db, id, name))?;
+        if let Some(install) = &tool.install {
+            install.verify_companions(self, id, name, &binding)?;
+        }
+        let revision = self.0.db.write(|db| {
+            if tool.install.is_some() {
+                self.require_enabled(db, id)?;
+            }
+            install::check_revision(db, id, &request)?;
+            let revision = binding.store(db, id, name)?;
+            if tool.install.is_some() {
+                plugin.revoke_session();
+            }
+            Ok(revision)
+        })?;
         self.0.resources.idle.discard_plugin(id);
         Ok(json!({
             "path": binding.path, "configured": true, "sha256": binding.sha256,
@@ -351,6 +406,10 @@ fn closed() -> Error {
 fn target() -> String {
     let platform = if cfg!(target_os = "macos") {
         "apple-darwin"
+    } else if cfg!(all(target_os = "windows", target_env = "msvc")) {
+        "pc-windows-msvc"
+    } else if cfg!(target_os = "windows") {
+        "pc-windows-gnu"
     } else if cfg!(all(target_os = "linux", target_env = "musl")) {
         "unknown-linux-musl"
     } else if cfg!(target_os = "linux") {
@@ -400,7 +459,9 @@ impl Session<'_> {
             return Err(denied());
         }
         if binary.source == Source::Installed
-            && let Some((binding, revision)) = self.core.bound(self.plugin, &launch.binary)?
+            && let Some((binding, revision)) =
+                self.core
+                    .bound(self.plugin, &launch.binary, binary.install.is_some())?
         {
             // A new operation needs a new binding. Existing, byte-equivalent
             // policies can keep working while the owner reviews the addition.
@@ -411,6 +472,11 @@ impl Session<'_> {
             // Hashing a large CLI must not hold SQLite. A disconnect or
             // rebind during that work invalidates this launch as well.
             if verify(&binding.path, &binding.sha256).is_err()
+                || binary.install.as_ref().is_some_and(|install| {
+                    install
+                        .verify_companions(self.core, self.plugin, &launch.binary, &binding)
+                        .is_err()
+                })
                 || Core::binding_revision(&*self.core.0.db.read()?, self.plugin)? != revision
             {
                 self.resources.idle.discard_plugin(self.plugin);
@@ -513,6 +579,48 @@ impl Session<'_> {
                 if let Some(value) = std::env::var_os(name) {
                     command.env(name, value);
                 }
+            }
+        }
+        if op.desktop_session {
+            // Ask desktop helpers that honor the common opt-out to skip
+            // telemetry without changing any system or user preference.
+            command.env("DO_NOT_TRACK", "1");
+            #[cfg(target_os = "linux")]
+            let vars = &[
+                "DISPLAY",
+                "WAYLAND_DISPLAY",
+                "XAUTHORITY",
+                "XDG_RUNTIME_DIR",
+                "XDG_SESSION_TYPE",
+                "XDG_SESSION_DESKTOP",
+                "XDG_CURRENT_DESKTOP",
+                "DBUS_SESSION_BUS_ADDRESS",
+                "SWAYSOCK",
+                "NIRI_SOCKET",
+                "HYPRLAND_INSTANCE_SIGNATURE",
+                "KDE_FULL_SESSION",
+            ][..];
+            #[cfg(windows)]
+            let vars = &[
+                "SystemRoot",
+                "WINDIR",
+                "USERPROFILE",
+                "APPDATA",
+                "LOCALAPPDATA",
+                "TEMP",
+                "TMP",
+            ][..];
+            #[cfg(not(any(target_os = "linux", windows)))]
+            let vars: &[&str] = &[];
+            for name in vars {
+                if let Some(value) = std::env::var_os(name) {
+                    command.env(name, value);
+                }
+            }
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                command.creation_flags(0x08000000); // CREATE_NO_WINDOW
             }
         }
         for (env, binding) in &op.secret_env {

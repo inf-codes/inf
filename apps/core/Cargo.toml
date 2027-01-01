@@ -11,6 +11,9 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 ring = "0.17.14"
+flate2 = "1.1.11"
+tar = { version = "0.4.46", default-features = false }
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2"] }
 uuid.workspace = true
 semver = "1.0.28"
 chacha20poly1305 = "0.10.1"

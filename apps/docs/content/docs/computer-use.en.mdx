@@ -1,20 +1,34 @@
 ---
-title: "Computer Use on Mac"
-description: "Let an agent work in one application in this chat and revoke the grant afterwards."
+title: "Computer Use"
+description: "Set up Cua Driver on macOS, Windows or Linux, give an agent access to one app and revoke it later."
 ---
 
-## Prepare the Mac
+## Connect Cua Driver
 
-Enable **Computer Use** on the execution computer. It requires a verified Cua Driver with Accessibility and Screen Recording access. The owner must bind the executable to the `mcp` operation. Check the path, version, arguments and digest against the [plugin instructions](https://github.com/inf-codes/inf/tree/main/plugins/computer-use). Close sensitive windows.
+1. Open **Settings → Computer Use** in the Inf desktop app on the computer that runs your agent. Select the local computer first if you are connected to another device.
+2. Enable **Computer Use**, then click **Install Cua Driver**. Inf downloads the build for your computer, verifies it and connects it to the current profile. You can use this option on x64 and ARM64 versions of macOS, Windows and Linux with glibc.
+3. Review **System access**. Click **Check again** after changing system settings. This check reads the driver's capabilities and permissions without opening a chat or listing your windows.
 
-## Allow access
+If you already have Cua Driver, expand **Use an existing driver** and click **Browse** or enter the full path. Choose `CuaDriver.app` on macOS, `cua-driver.exe` on Windows or `cua-driver` on Linux. Click **Connect and check** only if you trust the file. Inf runs it immediately. If Inf cannot verify the file or its parent folders, use the built-in installer. To replace a connected file, open **Driver file**.
 
-Open Calculator and ask the agent to locate the Seven button. At the prompt, check the app, chat and provider. Choose **Allow app in this chat** only if you intend to share visible windows of that process. For multiple windows, specify the title.
+## Check desktop access
 
-The agent can read controls, click a matching button and type a single line into a text field. Window titles, labels and input can reach the provider history. Inspect the screen before another click if the outcome is uncertain.
+| System | What to check |
+| --- | --- |
+| macOS | Open **Accessibility** and **Screen Recording** from this page and allow the app named in the instructions. Restart that app if prompted. Leave password fields before checking again. |
+| Windows | Run Inf in your signed-in desktop session. Check **UI Automation** and **Window messages**. A higher privilege level in another app can block input. |
+| Linux | Use a graphical session with AT-SPI and X11 or a Wayland compositor supported by Cua. XWayland may only see X11 apps. A headless shell has no desktop to control. |
 
-## End a session
+**Ready** means the driver responded and passed these checks. Individual apps may expose only some controls. See the [plugin guide](https://github.com/inf-codes/inf/tree/main/plugins/computer-use) for supported operations.
 
-Ask the agent to disconnect the app using `disconnect`. Disable the plugin in **Plugins** to revoke all grants. Closing the chat view leaves access active. Stopping a turn cannot undo input already delivered. A different chat, provider or process needs a new grant.
+## Allow access in chat
+
+Close sensitive windows. Open Calculator and ask the agent to find the Seven button with Computer Use. Check the app, chat and provider before choosing **Allow app in this chat**. The grant covers visible windows of that process. Give the window title when several match. A different chat, provider or process requires a fresh approval.
+
+The agent can read control labels, click a matching control and type a single line. Window titles, labels and input can reach the provider and chat history. If a click or text change is unconfirmed, inspect the window before taking another action.
+
+## End access
+
+Ask the agent to disconnect an app with `disconnect`. To revoke all chat approvals, turn off **Computer Use** or click **Disconnect** in Settings. Disconnect leaves the verified files in the profile. **Reconnect** checks them again and reuses an intact copy. Manage operating system permissions separately. Closing the chat view leaves access active. Stopping a turn cannot undo input already delivered.
 
 For authors this is a [tool](/en/ai/tools) with a [native operation](/en/server/process) and a check of the current `sessionId`.

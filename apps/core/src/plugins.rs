@@ -105,6 +105,27 @@ impl Plugin {
         (self.manifest.provider.is_some() || self.manifest.has_discoverable_cli())
             .then_some(&self.manifest.binaries)
     }
+
+    // A package declaration makes only that executable configurable. It
+    // never opts a plugin into provider discovery or its idle process pool.
+    pub(crate) fn bindable_tools(
+        &self,
+    ) -> impl Iterator<Item = (&String, &crate::resources::Binary)> {
+        let provider = self.installed_tools().is_some();
+        self.manifest
+            .binaries
+            .iter()
+            .filter(move |(_, b)| provider || b.install.is_some())
+    }
+
+    pub(crate) fn session_id(&self) -> String {
+        self.session_id.lock().unwrap().clone()
+    }
+
+    pub(crate) fn revoke_session(&self) {
+        *self.session_id.lock().unwrap() = crate::database::id();
+    }
+
     pub(crate) fn configured_by_plugin(&self) -> Result<bool> {
         let Some(key) = self
             .manifest
@@ -649,7 +670,7 @@ impl Core {
                 c.execute("INSERT INTO disabled_plugins(id) VALUES(?)", [id])?;
                 self.stop_lan(c, id)?;
                 // Invalidate pending decisions and in-flight callbacks before re-enabling.
-                *plugin.session_id.lock().unwrap() = crate::database::id();
+                plugin.revoke_session();
             }
             if plugin.unified {
                 c.execute(
@@ -803,7 +824,7 @@ impl Core {
         let session_id = {
             let c = self.0.db.read()?;
             self.require_enabled(&c, &id)?;
-            plugin.session_id.lock().unwrap().clone()
+            plugin.session_id()
         };
         if !plugin.manifest.methods.contains(&method) {
             return Err(Error::new("method_not_found", "Method is not exported"));

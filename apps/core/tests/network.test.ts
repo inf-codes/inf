@@ -149,13 +149,19 @@ test.skipIf(process.platform === "win32")(
           params: {},
         }),
       ).toEqual({ deviceId: "laptop" });
-      await expect(
-        a.call("network.call", {
-          peer: "laptop",
-          method: "binaries.discover",
-          params: {},
-        }),
-      ).rejects.toMatchObject({ code: "permission_denied" });
+      for (const method of [
+        "binaries.discover",
+        "binaries.list",
+        "binaries.install",
+        "binaries.pick",
+        "binaries.bind",
+        "binaries.unbind",
+        "privacy.open",
+      ]) {
+        await expect(
+          a.call("network.call", { peer: "laptop", method, params: {} }),
+        ).rejects.toMatchObject({ code: "permission_denied" });
+      }
       const { chat } = await b.open("Remote");
       const help = await cli("inf.tasks", "setPreferences", "--help");
       expect(help.flags).toContain("--expected-revision");

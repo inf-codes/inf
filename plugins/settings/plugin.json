@@ -1,6 +1,6 @@
 {
   "id": "inf.settings",
-  "version": "1.5.1",
+  "version": "1.5.3",
   "minAppVersion": "1.3.0",
   "name": "Settings",
   "description": "Manage preferences, create custom themes and customize code colors.",
@@ -18,6 +18,14 @@
   },
   "permissions": [
     "identity.read",
+    "plugins.enable",
+    "binaries.list",
+    "binaries.install",
+    "binaries.pick",
+    "binaries.bind",
+    "binaries.unbind",
+    "privacy.open",
+    "rpc:inf.computer-use/check",
     "rpc:inf.themes/list",
     "rpc:inf.themes/replace"
   ]

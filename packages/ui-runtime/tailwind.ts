@@ -1,4 +1,5 @@
-import { dirname, join } from "node:path";
+import { realpathSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Scanner } from "@tailwindcss/oxide";
 import postcss from "postcss";
@@ -139,17 +140,11 @@ export async function sharedStyles() {
   return [await fontStyles(), css.toString()].join("\n");
 }
 
-// A release is built in isolation. Never scan the host, another package or
-// previous build outputs for classes that could end up in the signed CSS.
+// Only built-in views may name a shared workspace component with @source.
+// Never scan the host, another package tree or previous build outputs.
 export async function stylesheet(dir: string, style: string, id: string) {
   const path = join(dir, style);
   const css = await Bun.file(path).text();
-  const scanner = new Scanner({
-    sources: [
-      { base: dir, pattern: "**/*.{tsx,ts,jsx,js}", negated: false },
-      { base: dir, pattern: "**/{node_modules,dist}/**", negated: true },
-    ],
-  });
   const compiler = await compile(
     `
     ${baseTheme}
@@ -157,6 +152,30 @@ export async function stylesheet(dir: string, style: string, id: string) {
   `,
     { base: dir },
   );
+  const shared =
+    dirname(dir) === join(import.meta.dir, "../../plugins")
+      ? compiler.sources.map(({ pattern, negated }) => {
+          const file = join(dir, pattern);
+          if (
+            negated ||
+            !/^\.\.\/[a-z0-9-]+\/[\w-]+\.tsx$/.test(pattern) ||
+            realpathSync(file) !== file
+          )
+            throw Error("Expected an explicit workspace component in @source");
+          return {
+            base: dirname(file),
+            pattern: basename(file),
+            negated: false,
+          };
+        })
+      : [];
+  const scanner = new Scanner({
+    sources: [
+      { base: dir, pattern: "**/*.{tsx,ts,jsx,js}", negated: false },
+      { base: dir, pattern: "**/{node_modules,dist}/**", negated: true },
+      ...shared,
+    ],
+  });
   const root = postcss.parse(compiler.build(scanner.scan()));
   scopeUtilities(
     root,
