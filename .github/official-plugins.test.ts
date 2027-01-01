@@ -4,6 +4,7 @@ const raw = await Bun.file(
   `${import.meta.dir}/workflows/official-plugins.yml`,
 ).text();
 type Step = {
+  if?: string;
   run?: string;
   uses?: string;
   with?: Record<string, unknown>;
@@ -50,6 +51,27 @@ test("only main pushes start the official plugin publisher, never its own catalo
     for (const step of job.steps)
       if (step.uses) expect(step.uses).toMatch(/@[a-f0-9]{40}$/);
   }
+});
+
+test("the publisher checks the public listings before uploading generated JSON", async () => {
+  const ci = Bun.YAML.parse(
+    await Bun.file(`${import.meta.dir}/workflows/ci.yml`).text(),
+  ) as { on: { pull_request: object } };
+  expect(ci.on.pull_request).toEqual({
+    "paths-ignore": ["plugins-marketplace/official/*.json"],
+  });
+  const listing = build.steps.findIndex((step) =>
+    step.run?.includes("bun test ./apps/web/tests/plugin-catalog.test.ts"),
+  );
+  const upload = build.steps.findIndex((step) =>
+    step.uses?.startsWith("actions/upload-artifact@"),
+  );
+  expect(listing).toBeGreaterThan(0);
+  expect(listing).toBeLessThan(upload);
+  expect(build.steps[listing].if).toBe("steps.pack.outputs.changed == 'true'");
+  expect(build.steps[listing].run).toStartWith(
+    'cp "$RUNNER_TEMP/feed/candidate/"*.json plugins-marketplace/official/',
+  );
 });
 
 test("the publisher and its repository write token stay isolated from the build", () => {

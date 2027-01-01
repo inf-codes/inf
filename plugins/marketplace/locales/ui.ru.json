@@ -108,8 +108,9 @@
   "the selected computer": "выбранном компьютере",
   "this device": "этом устройстве",
   "updateCount.few": "Доступно {count} обновления.",
+  "updateCount.many": "Доступно {count} обновлений.",
   "updateCount.one": "Доступно {count} обновление.",
-  "updateCount.other": "Доступно {count} обновлений.",
+  "updateCount.other": "Доступно {count} обновления.",
   "{action} grants {permissions}": "{action} · права доступа — {permissions}",
   "{title} on {device}": "{title} на {device}",
   "{title} screenshot {index}": "{title}, скриншот {index}"

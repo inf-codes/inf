@@ -23,7 +23,7 @@ function fixture() {
   );
   function write(name: string, value: unknown) {
     return Bun.write(
-      join(folder, "locales", name + ".json"),
+      join(folder, "locales", `${name}.json`),
       JSON.stringify(value),
     );
   }
@@ -82,8 +82,21 @@ test("plural rules use the language of the actual message, numbers use the selec
   expect(t("n", { count: 1.5 })).toBe("1,5 файла");
   expect(t("fallback", { count: 21 })).toBe("21 items");
   expect(t("fallback", { count: 5400 })).toBe(
-    new Intl.NumberFormat("ru-RU").format(5400) + " items",
+    `${new Intl.NumberFormat("ru-RU").format(5400)} items`,
   );
+});
+
+test("the marketplace supplies every update count form in English and Russian", () => {
+  const folder = join(import.meta.dir, "../../../plugins/marketplace");
+  for (const locale of ["en", "ru"])
+    expect(syncLocale(folder, locale, true)).toEqual([]);
+  const t = translator(readLocales(folder) ?? {}, "ru-RU", "ui");
+  expect([1, 2, 5, 21].map((count) => t("updateCount", { count }))).toEqual([
+    "Доступно 1 обновление.",
+    "Доступно 2 обновления.",
+    "Доступно 5 обновлений.",
+    "Доступно 21 обновление.",
+  ]);
 });
 
 test("nested slots use their owner's translations, and enable, rollback and removal update the available languages", () => {
@@ -246,7 +259,7 @@ test("sync leaves unfinished nested and namespaced keys in their original files"
 test("the compiler accepts over 128 language files without a hard-coded locale list", async () => {
   const { folder, write } = fixture();
   for (let n = 0; n < 135; n++)
-    await write("en-" + String(n).padStart(3, "0"), { title: String(n) });
+    await write(`en-${String(n).padStart(3, "0")}`, { title: String(n) });
   expect(Object.keys(readLocales(folder) ?? {})).toHaveLength(135);
 });
 

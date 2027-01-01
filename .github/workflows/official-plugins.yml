@@ -32,7 +32,7 @@ jobs:
       - run: bun install --ignore-scripts --frozen-lockfile
       - run: bun run build:plugins
       - run: bun run --cwd packages/ui-runtime typecheck
-      - run: bun test ./packages/ui-runtime/tests/*.test.ts ./.github/official-plugins.test.ts
+      - run: bun test ./packages/ui-runtime/tests/*.test.ts ./packages/ui-runtime/tests/*.test.tsx ./.github/official-plugins.test.ts
       - name: Build and compare signed packages with a disposable publisher
         id: pack
         run: |
@@ -41,6 +41,11 @@ jobs:
           if test -f "$RUNNER_TEMP/feed/candidate/index.json"; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           fi
+      - name: Check both public listings against the candidate
+        if: steps.pack.outputs.changed == 'true'
+        run: |
+          cp "$RUNNER_TEMP/feed/candidate/"*.json plugins-marketplace/official/
+          bun test ./apps/web/tests/plugin-catalog.test.ts
       - if: steps.pack.outputs.changed == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
