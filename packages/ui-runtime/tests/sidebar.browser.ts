@@ -112,16 +112,19 @@ test("sidebar groups chats across nodes, preserves history, manages filtered row
     const actions = page.getByRole("menu", {
       name: "Actions for Migrate to SQLite",
     });
-    await actions.getByText("Migrate to SQLite", { exact: true }).waitFor();
-    await actions.getByText(/· desk$/).waitFor();
-    expect(await actions.getByRole("menuitem").allTextContents()).toEqual([
-      "New subchat",
-      "Rename",
-      "Pin",
-      "Archive",
-      "Delete…",
-    ]);
-    expect(await actions.getByRole("separator").count()).toBe(2);
+    await actions.waitFor();
+    expect(await actions.getAttribute("aria-description")).toContain("· desk");
+    const items = ["New subchat", "Rename", "Pin", "Archive", "Delete…"];
+    expect(await actions.getByRole("menuitem").allTextContents()).toEqual(
+      items,
+    );
+    expect(await actions.innerText()).toBe(items.join("\n"));
+    expect(await actions.getByRole("separator").count()).toBe(1);
+    const color = (name: string) =>
+      menu(name).evaluate((el) => getComputedStyle(el).color);
+    expect(await color("Delete…")).toBe(await color("Archive"));
+    await menu("Delete…").hover();
+    expect(await color("Delete…")).not.toBe(await color("Archive"));
     await menu("Pin").click();
     await page.getByRole("heading", { name: "Pinned" }).waitFor();
     await button("Migrate to SQLite").click({ button: "right" });

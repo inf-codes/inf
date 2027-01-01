@@ -54,8 +54,9 @@ function confirmDeletion() {
   }
 }
 const itemClass =
-  "min-h-10 gap-2 px-2 text-(length:--text-ui) md:pointer-fine:min-h-8";
-const menuClass = "w-fit min-w-44 max-w-[calc(100vw-2rem)]";
+  "min-h-10 px-2 pointer-fine:min-h-7 [&_svg]:size-3.5 [&_svg]:opacity-70 data-highlighted:[&_svg]:opacity-100";
+const menuClass =
+  "w-fit min-w-40 max-w-[calc(100vw-2rem)] rounded-[12px] p-1 shadow-md [--destructive:var(--danger)]";
 let lastTimestamp: { locale: string; format: Intl.DateTimeFormat } | undefined;
 function timestamp(locale: string, time: number) {
   if (lastTimestamp?.locale !== locale)
@@ -142,7 +143,6 @@ export function ChatRow({
   const area = useRef<HTMLDivElement>(null);
   const chatButton = useRef<HTMLButtonElement>(null);
   const [menu, setMenu] = useState(false);
-  const agentId = useId();
   const ask = !menu || confirmDeletion();
   const archived = !!chat.archived;
   const ArchiveIcon = archived ? ArchiveRestore : Archive;
@@ -177,6 +177,15 @@ export function ChatRow({
       ].join(" — ")
     : undefined;
   const status = source.offline ? "offline" : turn?.status;
+  const description = [
+    location,
+    details,
+    statusLabel(status, tr),
+    lastAgent,
+    updated,
+  ]
+    .filter(Boolean)
+    .join(" · ");
   const title = (
     <bdi
       className={`col-span-full min-w-0 truncate text-foreground/90 leading-5 ${compact ? "flex-1 text-sm md:pointer-fine:text-[0.8125rem]" : "text-[0.9375rem] md:pointer-fine:text-sm"}`}
@@ -276,15 +285,7 @@ export function ChatRow({
           data-chat-child={compact ? (status ?? "idle") : undefined}
           title={compact && details ? details : undefined}
           aria-keyshortcuts="Shift+F10 ContextMenu"
-          aria-description={[
-            location,
-            details,
-            statusLabel(status, tr),
-            lastAgent,
-            updated,
-          ]
-            .filter(Boolean)
-            .join(" · ")}
+          aria-description={description}
           aria-current={current ? "page" : undefined}
           aria-label={chat.title}
           data-chat-result=""
@@ -382,7 +383,7 @@ export function ChatRow({
       )}
       <ContextMenuContent
         aria-label={label}
-        aria-describedby={agentId}
+        aria-description={description}
         side={
           menu && document.documentElement.dataset.verticalBar === "right"
             ? "left"
@@ -391,26 +392,6 @@ export function ChatRow({
         className={menuClass}
         finalFocus={dialogOpen ? false : chatButton}
       >
-        <div
-          id={agentId}
-          className="grid max-w-60 gap-0.5 px-2 py-1.5 text-xs text-muted-foreground [overflow-wrap:anywhere]"
-        >
-          <strong dir="auto" className="font-medium text-foreground">
-            {chat.title}
-          </strong>
-          <bdi>{location}</bdi>
-          {details && (
-            <bdi dir="ltr" className="whitespace-pre-line">
-              {details}
-            </bdi>
-          )}
-
-          {lastAgent && <span>{lastAgent}</span>}
-          {!!time && (
-            <time dateTime={new Date(time).toISOString()}>{updated}</time>
-          )}
-        </div>
-        <ContextMenuSeparator />
         {!archived && (
           <ContextMenuItem
             disabled={disabled}
@@ -448,10 +429,10 @@ export function ChatRow({
           <ArchiveIcon aria-hidden="true" />
           {archived ? tr("Restore") : tr("Archive")}
         </ContextMenuItem>
-        <ContextMenuSeparator />
+        <ContextMenuSeparator className="mx-1.5 bg-foreground/10" />
         <ContextMenuItem
           disabled={disabled}
-          className={itemClass}
+          className={`${itemClass} not-data-highlighted:[--destructive:var(--popover-foreground)]`}
           variant="destructive"
           onClick={() =>
             ask

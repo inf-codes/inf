@@ -160,8 +160,11 @@ test.skipIf(process.platform === "win32")(
         await actions.evaluate((el) => el === document.activeElement),
       ).toBe(false);
       await task.press("ContextMenu");
-      await menu.getByText(/inf\/renamed/).waitFor();
-      expect(await menu.innerText()).toContain(tree.path);
+      await menu.waitFor();
+      const description = await menu.getAttribute("aria-description");
+      expect(description).toContain("inf/renamed");
+      expect(description).toContain(tree.path);
+      expect(await menu.innerText()).not.toContain(tree.path);
       const dismiss = async () => {
         await page.keyboard.press("Escape");
         await menu.waitFor({ state: "hidden" });
