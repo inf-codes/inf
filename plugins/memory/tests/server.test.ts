@@ -413,7 +413,7 @@ test("optional manifest grants only the declared hooks and settings methods", ()
   expect(manifest).toMatchObject({
     id: "inf.memory",
     version: "1.0.1",
-    minAppVersion: "1.3.1",
+    minAppVersion: "1.3.0",
     optional: true,
     context: { method: "context" },
     tool: { name: "inf_memory" },

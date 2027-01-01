@@ -150,7 +150,7 @@ test("optional, least-privilege unified plugin with fixed Expo destinations", ()
   expect(manifest).toMatchObject({
     id: "inf.push-notifications",
     version: "1.0.1",
-    minAppVersion: "1.3.1",
+    minAppVersion: "1.3.0",
     optional: true,
   });
   expect(manifest.permissions.sort()).toEqual([

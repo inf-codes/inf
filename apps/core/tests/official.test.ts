@@ -104,12 +104,19 @@ test.skipIf(process.env.INF_OFFICIAL_TEST !== "1")(
       };
       const views = async (): Promise<Row[]> =>
         (await core.call("views.list", { clientVersion })).views;
-      // Older runtimes have no useI18n hook and must not load this release.
-      const legacy = await core.call("views.list", { clientVersion: "1.3.0" });
+      const supported = await core.call("views.list", {
+        clientVersion: "1.3.0",
+      });
+      expect(
+        supported.views.find((r: Row) => r.id === "inf.settings"),
+      ).toMatchObject({
+        official: true,
+      });
+      const legacy = await core.call("views.list", { clientVersion: "1.2.9" });
       expect(
         legacy.views.find((r: Row) => r.id === "inf.settings"),
       ).toMatchObject({
-        blocked: { target: "client", minimum: "1.3.1" },
+        blocked: { target: "client", minimum: "1.3.0" },
       });
       const servers: Row[] = await core.call("plugins.list");
       const ui = (await views()).filter((r) => r.official);

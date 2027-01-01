@@ -25,6 +25,7 @@ import {
   serverSelection,
 } from "./catalog";
 import { listen } from "./launcher";
+import { watchOfficial } from "./official";
 import { Collection, type Controls, Details, Toolbar } from "./presentation";
 import { PluginIcon } from "./previews";
 import { fetchMetadata, type RepositoryMetadata } from "./repositories";
@@ -36,6 +37,24 @@ function Launcher({ page }: { page: string }) {
   const { t: tr } = useI18n("ui");
   const screens = useArea(area);
   const current = screens.activeId === page;
+  const { state, call } = useCore();
+  const legacyNode =
+    state?.official && state.official.refreshIntervalSeconds === undefined
+      ? state.identity.nodeId
+      : null;
+  const watcher = useRef<ReturnType<typeof watchOfficial> | null>(null);
+  useEffect(() => {
+    if (!legacyNode) return;
+    const active = watchOfficial(() => call("market.refresh", {}));
+    watcher.current = active;
+    return () => {
+      active.stop();
+      watcher.current = null;
+    };
+  }, [call, legacyNode]);
+  useEffect(() => {
+    if (current && legacyNode) void watcher.current?.check();
+  }, [current, legacyNode]);
   const launch = () => screens.open(page);
   useEffect(
     () =>
@@ -213,7 +232,9 @@ function NodePackages({ active }: PageProps) {
           await call("market.refresh", {});
         } catch {
           setError(
-            "Could not check official plugins. Current versions remain available.",
+            tr(
+              "Could not check official plugins. Current versions remain available.",
+            ),
           );
         }
       }
@@ -240,7 +261,7 @@ function NodePackages({ active }: PageProps) {
     ).length;
     if (feed.official?.pending || feed.official?.failed) return;
     if (feed.official && feed.official.active !== catalog?.official?.active) {
-      setNotice("Official plugins updated.");
+      setNotice(tr("Official plugins updated."));
       return;
     }
     if (
@@ -249,15 +270,12 @@ function NodePackages({ active }: PageProps) {
     )
       return;
     const status = available
-      ? [
-          available,
-          available === 1 ? "update available." : "updates available.",
-        ].join(" ")
-      : "No updates available.";
+      ? tr("updateCount", { count: available })
+      : tr("No updates available.");
     setNotice(
       status +
         (!feed.official && feed.configured === false
-          ? " No server package feed configured."
+          ? " " + tr("No server package feed configured.")
           : ""),
     );
   }
@@ -287,7 +305,7 @@ function NodePackages({ active }: PageProps) {
         // scan applies the selected computer's signed, active versions in
         // place. Newer offers still need permission review on their cards.
         await views.scan();
-        setNotice("Plugin interfaces updated.");
+        setNotice(tr("Plugin interfaces updated."));
       } catch (reason) {
         setUnavailable(views.notice);
         throw reason;
@@ -480,7 +498,7 @@ function NodePackages({ active }: PageProps) {
                 <Button
                   variant="ghost"
                   size="icon-xs"
-                  aria-label={`Close ${item.title}`}
+                  aria-label={tr("Close {title}", { title: item.title })}
                   onClick={() => closeTab(id)}
                 >
                   <Icon glyph={close} size={13} />

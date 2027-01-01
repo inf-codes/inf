@@ -1,7 +1,7 @@
 {
   "id": "inf.push-notifications",
   "version": "1.0.1",
-  "minAppVersion": "1.3.1",
+  "minAppVersion": "1.3.0",
   "name": "Push Notifications",
   "description": "Get private alerts when an agent needs input, finishes a turn or stops with an error.",
   "author": "inf.codes",

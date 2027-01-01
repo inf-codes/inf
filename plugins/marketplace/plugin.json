@@ -1,7 +1,7 @@
 {
   "id": "inf.marketplace",
   "version": "1.0.7",
-  "minAppVersion": "1.3.1",
+  "minAppVersion": "1.3.0",
   "name": "Marketplace",
   "description": "Review plugins and available updates.",
   "author": "inf.codes",

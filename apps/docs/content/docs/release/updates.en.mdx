@@ -20,7 +20,9 @@ An in-flight call, job, transfer or pending turn can delay replacement. The prev
 
 ## Official channel
 
-Release builds of Core fetch the signed [official index](https://github.com/inf-codes/inf/blob/main/plugins-marketplace/official/index.json) from `main` on startup and every six hours while clients poll. Users can also check manually. Compatible packages activate without restarting. The profile keeps compatible versions in `official.sqlite`. Offline, Core uses its verified cache.
+Release builds of Core fetch the signed [official index](https://github.com/inf-codes/inf/blob/main/plugins-marketplace/official/index.json) from `main` on startup and once a minute while clients poll. Each push to `main` automatically publishes changed official packages through a signed catalog PR. Changes to translation files also trigger a new plugin version.
+
+Inf 1.3.0 first receives the new launcher at startup, on its original six-hour schedule or through **Plugins → Check for updates**. After that, the launcher requests checks every minute while visible. GitHub may cache the old client's index for several minutes. Compatible packages activate without restarting. The profile keeps compatible versions in `official.sqlite`. Offline, Core uses its verified cache.
 
 | `official` field | Meaning |
 | --- | --- |

@@ -311,8 +311,14 @@ export function Appearance() {
           <DialogHeader>
             <DialogTitle>{tr("Remove theme?")}</DialogTitle>
             <DialogDescription className="wrap-anywhere">
-              Remove “{removing?.name}” from{" "}
-              {shared ? "the shared library on all devices" : "this device"}?
+              {shared
+                ? tr(
+                    "Remove “{name}” from the shared library on all devices?",
+                    { name: removing?.name ?? "" },
+                  )
+                : tr("Remove “{name}” from this device?", {
+                    name: removing?.name ?? "",
+                  })}
               {removing?.id === selected &&
                 " " + tr("Your theme will follow the system.")}
             </DialogDescription>

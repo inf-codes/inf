@@ -962,11 +962,13 @@ function Editor({
                 className="mb-2 flex flex-wrap items-center gap-2 px-2 text-[13px]"
               >
                 <span>
-                  Delivery not confirmed. Check{" "}
                   {draft.uncertain === "creation"
-                    ? tr("your chat list")
-                    : tr("the chat and queue")}{" "}
-                  before trying again.
+                    ? tr(
+                        "Delivery not confirmed. Check your chat list before trying again.",
+                      )
+                    : tr(
+                        "Delivery not confirmed. Check the chat and queue before trying again.",
+                      )}
                 </span>
                 <Button
                   type="button"

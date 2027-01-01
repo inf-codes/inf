@@ -122,6 +122,15 @@ function shared(catalog: Catalog, locale: string, namespace = "") {
 
 export function useI18n(namespace?: string, defaults?: Dictionary) {
   const { locale, catalog } = useContext(I18nContext);
+  return useTranslation(catalog, locale, namespace, defaults);
+}
+
+export function useTranslation(
+  catalog: Catalog,
+  locale: string,
+  namespace?: string,
+  defaults?: Dictionary,
+) {
   return useMemo(
     () => ({
       locale,

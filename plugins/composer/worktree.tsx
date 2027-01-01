@@ -64,7 +64,7 @@ export function NewWorktree({
       );
       if (workspace.projectId !== project.id || workspace.path !== path)
         throw Error(
-          "The new worktree did not match the requested destination.",
+          tr("The new worktree did not match the requested destination."),
         );
       setCreated(workspace);
     } catch (reason) {
@@ -125,7 +125,7 @@ export function NewWorktree({
         <DialogHeader className="pr-7">
           <DialogTitle>{tr("New worktree")}</DialogTitle>
           <DialogDescription className="wrap-anywhere">
-            Create a branch from the latest commit in{" "}
+            {tr("Create a branch from the latest commit in")}{" "}
             <strong>{project.name}</strong> {tr("on")} <strong>{device}</strong>
             .
           </DialogDescription>
@@ -180,7 +180,9 @@ export function NewWorktree({
             </p>
           )}
           {created && (
-            <p role="status">Worktree created. Waiting for {device}…</p>
+            <p role="status">
+              {tr("Worktree created. Waiting for {device}…", { device })}
+            </p>
           )}
           <DialogFooter>
             <DialogClose

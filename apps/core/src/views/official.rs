@@ -11,12 +11,23 @@ use std::sync::{
     Arc, Mutex,
     atomic::{AtomicI64, Ordering},
 };
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 const URL: &str =
     "https://raw.githubusercontent.com/inf-codes/inf/main/plugins-marketplace/official";
 const LIMIT: usize = 16 * 1024 * 1024;
-const INTERVAL: Duration = Duration::from_secs(6 * 3600);
+const INTERVAL: Duration = Duration::from_secs(60);
+
+// Share a cache key across computers for a minute. Only the small signed
+// pointer changes. Content-addressed distributions stay cacheable forever.
+fn github_url(name: &str, now: SystemTime) -> String {
+    if name == "index.json" {
+        let seconds = now.duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
+        format!("{URL}/{name}?minute={}", seconds / INTERVAL.as_secs())
+    } else {
+        format!("{URL}/{name}")
+    }
+}
 
 fn invalid() -> Error {
     Error::new(
@@ -468,6 +479,7 @@ impl Feed {
         let active = self.active();
         Some(
             json!({"active":active,"pending":(!state.waiting.is_empty()).then_some(active),
+            "refreshIntervalSeconds":INTERVAL.as_secs(),
             "waiting":state.waiting,"blocked":state.blocked,"failed":state.failed}),
         )
     }
@@ -509,7 +521,7 @@ impl Feed {
 
     fn read(&self, name: &str, limit: usize) -> Result<String> {
         match &self.source {
-            Source::Github => download(&format!("{URL}/{name}"), limit),
+            Source::Github => download(&github_url(name, SystemTime::now()), limit),
             Source::Directory(dir) => bounded(fs::File::open(dir.join(name))?, limit),
             Source::Off => Err(invalid()),
         }
@@ -769,5 +781,23 @@ impl Views {
         restore(&mut self.official, &old.official, id);
         restore(&mut self.bundled, &old.bundled, id);
         restore(&mut self.bases, &old.bases, id);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_official_pointer_rotates_with_the_refresh_interval() {
+        let start = UNIX_EPOCH + INTERVAL;
+        let pointer = github_url("index.json", start);
+        assert_eq!(pointer, format!("{URL}/index.json?minute=1"));
+        assert_eq!(
+            pointer,
+            github_url("index.json", start + Duration::from_secs(59))
+        );
+        assert_ne!(pointer, github_url("index.json", start + INTERVAL));
+        assert_eq!(github_url("abc.json", start), format!("{URL}/abc.json"));
     }
 }

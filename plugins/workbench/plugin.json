@@ -1,7 +1,7 @@
 {
   "id": "inf.workbench",
   "version": "1.4.5",
-  "minAppVersion": "1.3.1",
+  "minAppVersion": "1.3.0",
   "name": "Workbench",
   "description": "Host the application layout, navigation and extension slots.",
   "author": "inf.codes",

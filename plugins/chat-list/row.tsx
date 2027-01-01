@@ -513,8 +513,10 @@ export function EditChat({
           ) : (
             <>
               <p className="wrap-anywhere text-sm">
-                This will permanently delete "{row.chat.title}" and all its
-                messages from {row.source.name}. This cannot be undone.
+                {tr(
+                  'This will permanently delete "{title}" and all its messages from {device}. This cannot be undone.',
+                  { title: row.chat.title, device: row.source.name },
+                )}
               </p>
               <Label
                 htmlFor={skipId}

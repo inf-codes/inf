@@ -71,6 +71,7 @@
   "Subchats": "Дочерние чаты",
   "Subchats of {name}": "Дочерние чаты «{name}»",
   "This computer": "Этот компьютер",
+  "This will permanently delete \"{title}\" and all its messages from {device}. This cannot be undone.": "Чат «{title}» и все его сообщения будут навсегда удалены с устройства «{device}». Отменить это действие нельзя.",
   "Today": "Сегодня",
   "Unpin": "Открепить",
   "Working": "Работает",

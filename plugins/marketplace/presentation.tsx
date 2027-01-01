@@ -79,7 +79,7 @@ export function Toolbar({
           >
             <Icon glyph={sliders} />
             <span className="truncate">
-              {filters.category || tr("Category")}
+              {filters.category ? tr(filters.category) : tr("Category")}
             </span>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-52">
@@ -99,7 +99,7 @@ export function Toolbar({
             >
               {["", ...categories].map((name) => (
                 <DropdownMenuRadioItem closeOnClick key={name} value={name}>
-                  {name || tr("All categories")}
+                  {name ? tr(name) : tr("All categories")}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -117,7 +117,7 @@ export function Toolbar({
           >
             <Icon glyph={sort} />
             <span className="truncate">
-              {filters.sort === "Default" ? tr("Sort") : filters.sort}
+              {filters.sort === "Default" ? tr("Sort") : tr(filters.sort)}
             </span>
           </DropdownMenuTrigger>
           <DropdownMenuContent className="w-48">
@@ -129,7 +129,7 @@ export function Toolbar({
             >
               {sorts.map((name) => (
                 <DropdownMenuRadioItem closeOnClick key={name} value={name}>
-                  {name}
+                  {tr(name)}
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
@@ -197,20 +197,25 @@ function Compatibility({
       </p>
     ) : null;
   const remote = requirement.target === "computer" && controls.remote;
-  const device = remote ? "the selected computer" : "this device";
+  const device = remote ? tr("the selected computer") : tr("this device");
   return (
     <div className="rounded-lg border border-border bg-muted/50 px-3 py-2 text-xs leading-5">
       <p className="font-medium">
-        {entry.installed ? `Update ${requirement.version}` : tr("This plugin")}{" "}
+        {entry.installed
+          ? tr("Update {version}", { version: requirement.version })
+          : tr("This plugin")}{" "}
         {tr("requires")}{" "}
         {requirement.minimum
-          ? `Inf ${requirement.minimum} or later`
+          ? tr("Inf {version} or later", { version: requirement.minimum })
           : tr("a newer version of Inf")}
         .
       </p>
       <p className="text-muted-foreground">
         {tr("Update Inf on")} {device}
-        {requirement.current ? ` (currently ${requirement.current})` : ""}.
+        {requirement.current
+          ? " " + tr("(currently {version})", { version: requirement.current })
+          : ""}
+        .
       </p>
       {entry.installed && (
         <p className="text-muted-foreground">
@@ -258,7 +263,9 @@ function Actions({ entry, controls }: { entry: Entry; controls: Controls }) {
           disabled={busy}
           onClick={() => change(entry, installed ? "update" : "install")}
         >
-          {installed ? `Update to ${view.candidate.version}` : tr("Install")}
+          {installed
+            ? tr("Update to {version}", { version: view.candidate.version })
+            : tr("Install")}
         </Button>
       )}
       {offer &&
@@ -277,14 +284,16 @@ function Actions({ entry, controls }: { entry: Entry; controls: Controls }) {
           title={tr("Required")}
         >
           <Icon glyph={lock} size={13} />
-          {entry.source}
+          {tr(entry.source)}
         </span>
       ) : (
         installed && (
           <Switch
             checked={enabled}
             disabled={busy || view?.immutable}
-            aria-label={`${enabled ? "Disable" : "Enable"} ${id}`}
+            aria-label={
+              enabled ? tr("Disable {id}", { id }) : tr("Enable {id}", { id })
+            }
             onCheckedChange={() => change(entry, "toggle")}
           />
         )
@@ -329,6 +338,7 @@ function Permissions({
   entry: Entry;
   summary?: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
   if (entry.kind === "Repository" || (entry.blocked && !entry.installed))
     return null;
   const after = entry.view?.candidate?.permissions ?? entry.offer?.permissions;
@@ -338,10 +348,10 @@ function Permissions({
     <Grant
       action={
         rollback.version
-          ? `Rollback to ${rollback.version}`
+          ? tr("Rollback to {version}", { version: rollback.version })
           : entry.view?.bundled
-            ? "Restore bundled version"
-            : "Undo installation"
+            ? tr("Restore bundled version")
+            : tr("Undo installation")
       }
       permissions={rollback.permissions}
       server={entry.view?.rollback?.serverPermissions}
@@ -361,7 +371,7 @@ function Permissions({
     <>
       {previous}
       <Grant
-        action={entry.installed ? "Update" : "Install"}
+        action={entry.installed ? tr("Update") : tr("Install")}
         permissions={after}
         server={serverAfter}
       />
@@ -393,7 +403,10 @@ function Grant({
           </span>
         </>
       ) : permissions.length ? (
-        `${action} grants ${permissions.join(" · ")}`
+        tr("{action} grants {permissions}", {
+          action,
+          permissions: permissions.join(" · "),
+        })
       ) : (
         tr("No permissions")
       )}
@@ -416,10 +429,10 @@ export function Collection({
   const [expanded, expand] = useState(false);
   const preview = compact && items.length > 6;
   return (
-    <section aria-label={label}>
+    <section aria-label={tr(label)}>
       <div className="mb-3 flex min-h-7 items-center justify-between gap-2">
         <h2 className="ui-heading m-0 min-w-0 wrap-anywhere max-[380px]:text-sm">
-          {label}
+          {tr(label)}
         </h2>
         {preview && (
           <Button
@@ -446,7 +459,7 @@ export function Collection({
               <button
                 type="button"
                 id={`plugin-card-${entry.id}`}
-                aria-label={`Details for ${entry.title}`}
+                aria-label={tr("Details for {title}", { title: entry.title })}
                 className="min-w-0 cursor-pointer truncate text-left outline-none focus-visible:[&>span]:ring-2 focus-visible:[&>span]:ring-ring"
                 onClick={() => controls.open(entry)}
               >
@@ -506,7 +519,7 @@ function Related({ items, controls }: { items: Entry[]; controls: Controls }) {
           <li key={item.id}>
             <Button
               variant="ghost"
-              aria-label={`Details for ${item.title}`}
+              aria-label={tr("Details for {title}", { title: item.title })}
               onClick={() => controls.open(item)}
               className="h-auto w-full justify-start gap-2.5 rounded-none p-2.5 text-left text-(length:--text-ui) transition-colors focus-visible:ring-inset"
             >
@@ -530,20 +543,25 @@ function Related({ items, controls }: { items: Entry[]; controls: Controls }) {
 }
 
 function Capabilities({ entry }: { entry: Entry }) {
+  const { t: tr } = useI18n("ui");
   if (entry.kind === "Repository") return null;
   const permissionRow = (label: string, values: string[]) => ({
     icon: shield,
     label,
-    value: values.length ? <code>{values.join(", ")}</code> : "No permissions",
+    value: values.length ? (
+      <code>{values.join(", ")}</code>
+    ) : (
+      tr("No permissions")
+    ),
   });
   const rows = [
-    { icon: app, label: "Runs in", value: entry.kind },
+    { icon: app, label: "Runs in", value: tr(entry.kind) },
     ...(entry.view?.isolated
       ? [
           {
             icon: shield,
             label: "Isolation",
-            value: "Unsigned folder plugin · Isolated interface",
+            value: tr("Unsigned folder plugin · Isolated interface"),
           },
         ]
       : []),
@@ -574,7 +592,7 @@ function Capabilities({ entry }: { entry: Entry }) {
             <span className="shrink-0 text-muted-foreground">
               <Icon glyph={icon} size={14} />
             </span>
-            {label}
+            {tr(label)}
           </dt>
           <dd className="m-0 self-center px-4 py-3 leading-5 text-muted-foreground">
             {value}
@@ -625,14 +643,14 @@ export function Details({
                 onClick={category}
               >
                 <Icon glyph={tag} size={12} />
-                {entry.category}
+                {tr(entry.category)}
               </Button>
               {repo ? (
                 <SourceLink url={repo} />
               ) : (
                 <span className="inline-flex items-center gap-1 text-muted-foreground">
                   <Icon glyph={source} size={14} />
-                  {entry.source}
+                  {tr(entry.source)}
                 </span>
               )}
               {entry.readme && (
@@ -706,7 +724,7 @@ export function Details({
             )}
             <div>
               <dt>{tr("Source")}</dt>
-              <dd>{entry.source}</dd>
+              <dd>{tr(entry.source)}</dd>
             </div>
             <div>
               <dt>ID</dt>

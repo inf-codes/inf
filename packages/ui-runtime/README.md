@@ -12,7 +12,9 @@ These trusted views share the desktop WebView and access the whole local snapsho
 
 ## Publish official plugins
 
-Release builds of desktop and headless Core check [`plugins-marketplace/official/index.json`](../../plugins-marketplace/official/index.json) on the `main` branch of `inf-codes/inf` at startup and every six hours while clients poll. **Plugins → Check for updates** also asks the selected computer to check. Only the computer fetches the complete distribution. It verifies the P-256 index, the size and SHA-256 of the referenced file, each signed UI and its matching server digest, and the plugin manifests before staging. The community directory and community publishing keys cannot authorize this channel.
+Release builds of desktop and headless Core check [`plugins-marketplace/official/index.json`](../../plugins-marketplace/official/index.json) on the `main` branch of `inf-codes/inf` at startup and once a minute while clients poll. **Plugins → Check for updates** also asks the selected computer to check. Only the computer fetches the complete distribution. It verifies the P-256 index, the size and SHA-256 of the referenced file, each signed UI and its matching server digest, and the plugin manifests before staging. The community directory and community publishing keys cannot authorize this channel.
+
+Inf 1.3.0 already understands this signed feed. It first checks at startup, on demand or on its original six-hour schedule. Once the new Marketplace launcher arrives, it requests a check every minute while visible and on focus, reconnection or opening Plugins. The old Core still uses the original URL, so GitHub's cache may delay delivery for a few minutes. Newer Core builds rotate the cache key for the small index each minute. These checks are independent of application releases.
 
 Core checks new server modules before activation. Compatible plugins activate without restarting Inf. A running call, job, transfer or pending turn can delay one plugin while others update. Its previous server and paired interface stay selected together until it is idle. Core retries from the signed cache even when offline. In `market.list` and `state.snapshot`, `official.active` identifies the accepted distribution, `waiting` lists deferred plugin IDs and `blocked` lists releases that need a newer Core.
 
@@ -22,13 +24,21 @@ Set optional top-level fields in `plugin.json` when a release uses a newer host 
 
 An incompatible release stays visible in Plugins with the current and required versions. The card links to update settings for this device or directs the user to the selected computer. Core withholds incompatible interface code and keeps a compatible server release when available. An older interface-only plugin can remain active. A paired interface must match its server. Both Core and the client need the app release that introduces these checks.
 
+### Automatic publication
+
+A push to `main` runs [Official plugins](../../.github/workflows/official-plugins.yml). The build uses a disposable key. It compares signed payloads, server code, compatibility requirements and the required plugin set against the current feed. Unchanged builds stop here, even when signatures differ. A higher source version wins. Otherwise changed plugins receive the next patch version, including changes to translations, CSS or shared imports. The build recompiles both halves of a combined package with the same version. It leaves source manifests unchanged.
+
+A separate job on a fresh runner verifies the artifact and uses `INF_PLUGIN_PUBLISHER_PEM` from the `official-plugins` GitHub environment, restricted to the `main` branch. Only the signing step receives this secret. Keep the matching public key in `publisher.pub`. The final step uses the repository token to open a PR with just the signed index and its content-addressed file. It checks the source commit, changed paths, bot identity and exact PR head before merging. It never submits a review. Pull the resulting merge before pushing again. Branch protection remains in effect.
+
+### Compatibility and manual checks
+
 1. Add an `inf.<folder>` plugin under `plugins/` and list its repository in `plugins-marketplace/marketplace.json`. Add views to `distribution.json`. Include mandatory views in `required`. A server is required unless its manifest or provider declares `optional: true`. A combined plugin is required if either half is required. Existing host requirements remain in force.
-2. Increment the plugin version for every code or style change. Keep supported host APIs, slot sets, plugin types and existing migrations stable. New TS plugins can use APIs already present in the installed host. Native binaries, new Rust APIs and changes to host-pinned CLI discovery require an app release. A new provider version can require fresh local approval.
+2. Increment the plugin version for an explicit release or let the workflow advance its patch version. Keep supported host APIs, slot sets, plugin types and existing migrations stable. New TS plugins can use APIs already present in the installed host. Native binaries, new Rust APIs and changes to host-pinned CLI discovery require an app release. A new provider version can require fresh local approval.
 3. Run `bun run test:official` to exercise a temporary publisher, an isolated Core build and an offline profile. For a local feed use an absolute directory as `INF_OFFICIAL_CATALOG` and check manually. Debug builds default to off. Set the value to `github` to check the public channel or `off` to use only the seed and local catalogs.
 4. With the production signing key in the local publisher directory, choose a strictly increasing positive revision and a dedicated output directory. Only the publisher needs the private key.
 
 ```sh
-bun run plugins:pack 3 .inf.codes.local/official
+bun run plugins:pack "$REVISION" .inf.codes.local/official
 bun run plugins:publish .inf.codes.local/official --check
 ```
 
@@ -87,7 +97,7 @@ export function SaveButton({ save }: { save: () => void }) {
 - From the repository root, `bun run i18n:sync fr examples/notes` adds missing keys as `null` without replacing existing translations. Fill them in, then run `bun run i18n:sync fr examples/notes --check`. Omit the folder to target all bundled views. Empty templates stay out of the language menu.
 - The workbench owns the shared chat controls. Use `agents.loadingStates.thinking` in `plugins/workbench/locales/fr.json` or nest `loadingStates.thinking` in `plugins/workbench/locales/agents.fr.json`. These translations also reach controls rendered inside other views.
 
-Signed views using this API require `minAppVersion` of at least `1.3.1`. The folder importer uses a closed manifest format. Omit that field for isolated installations.
+Third-party signed views using this API require `minAppVersion` of at least `1.3.1`. Official views targeting 1.3.0 carry a compatibility module for that host. New hosts use their built-in language context. The folder importer uses a closed manifest format. Omit that field for isolated installations.
 
 The [Quick notes example](../../examples/notes/locales) uses shared Portuguese and a small Brazilian override. The hook returns `{ locale, t }`. `translator(catalog, locale, namespace?, defaults?)` provides the equivalent for pure helpers and tests. The `ui` dictionaries in bundled plugins use English phrases as keys. Message values are plain text. Supply dynamic values separately. The optional `defaultValue` in the variables object supplies a final fallback. Both `{name}` and `{{name}}` work.
 

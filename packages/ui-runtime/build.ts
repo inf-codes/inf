@@ -3,14 +3,17 @@ import { dirname, join, resolve, sep } from "node:path";
 import { buildServer, readPlugin } from "../plugin-sdk/build";
 import policy from "./distribution.json";
 import { localizedView } from "./isolated-pack";
-import { writeOfficial } from "./official";
+import { setVersion, type Versions, writeOfficial } from "./official";
 import { pluginMedia } from "./plugin-media";
 import { pack, publisher } from "./publisher";
 import { componentNames, sharedStyles, stylesheet } from "./tailwind";
 
 const base = import.meta.dir;
 const [operation, arg, path, extra] = Bun.argv.slice(2);
-const official = operation === "--official";
+const candidate = operation === "--candidate";
+const official = operation === "--official" || candidate;
+const versions: Versions =
+  candidate && extra ? await Bun.file(extra).json() : {};
 const releases = new Map<string, string>();
 const desktop = operation === "--desktop-plugin";
 const mode = desktop ? "--plugin" : operation;
@@ -101,7 +104,9 @@ async function bundle(
   dir: string,
   source?: string,
   style?: string,
+  legacy = false,
 ) {
+  const bridge = join(base, "__inf.runtime.ts");
   const entry = join(dir, source ? "__inf.entry.ts" : "main.tsx");
   const { outputs } = await Bun.build({
     ...(desktop && {
@@ -117,6 +122,12 @@ async function bundle(
       source && style
         ? {
             [entry]: source,
+            ...(legacy && {
+              [bridge]: `
+                import { officialRuntime } from "./src/official-language";
+                module.exports = officialRuntime(window.__INF_UI__.modules["@inf.codes/ui-runtime"], ${JSON.stringify(name)});
+              `,
+            }),
             [join(dir, style)]: await stylesheet(dir, style, name),
           }
         : {},
@@ -163,6 +174,8 @@ async function bundle(
                     !componentNames.has(path)
                   )
                     throw Error(`Unsupported shared component ${path}`);
+                  if (legacy && path === "@inf.codes/ui-runtime")
+                    return { path: bridge };
                   return { path, namespace: "ui" };
                 },
               );
@@ -216,6 +229,7 @@ for (const [id, folder] of Object.entries(entries)) {
   const dir = sourceDir ?? join(base, "../../plugins", folder);
   const { view: manifest, server } = source ?? (await readPlugin(dir));
   if (!manifest) throw Error(`Missing view for ${id}`);
+  if (candidate) setVersion(versions, manifest, server);
   const { view, style } = manifest.entries;
   if (
     id !== manifest.id ||
@@ -232,15 +246,23 @@ for (const [id, folder] of Object.entries(entries)) {
         throw Error("UI entry outside plugin directory");
     }
   }
+  const legacy = Boolean(
+    (official || requested) &&
+      !desktop &&
+      Object.hasOwn(policy.views, id) &&
+      manifest.minAppVersion === "1.3.0",
+  );
   const built = await bundle(
     id,
     dir,
     `
+    ${legacy ? 'import { legacyI18n } from "@inf.codes/ui-runtime";' : ""}
     import "./${style}";
     import view from "./${view}";
-    window.__INF_UI__.${requested || official ? "stage" : "register"}(${JSON.stringify(manifest)}, ${localizedView(dir)});
+    window.__INF_UI__.${requested || official ? "stage" : "register"}(${JSON.stringify(manifest)}, ${localizedView(dir, undefined, legacy)});
   `,
     style,
+    legacy,
   );
   if (built) {
     const release = await pack(
@@ -253,9 +275,9 @@ for (const [id, folder] of Object.entries(entries)) {
   }
 }
 if (official) {
-  if (extra || !arg || !path)
+  if (Boolean(extra) !== candidate || !arg || !path)
     throw Error("Pass --official <revision> <output directory>");
-  await writeOfficial(Number(arg), resolve(path), releases);
+  await writeOfficial(Number(arg), resolve(path), releases, versions);
 }
 if (!requested && !official)
   await Bun.write(

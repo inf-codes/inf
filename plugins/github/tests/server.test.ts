@@ -203,7 +203,7 @@ test("declares one fixed POST, a Core bearer binding and a view RPC for every me
   expect(manifest).toMatchObject({
     id: "inf.github",
     version: "1.2.3",
-    minAppVersion: "1.3.1",
+    minAppVersion: "1.3.0",
     optional: true,
   });
   expect(manifest.http).toEqual({

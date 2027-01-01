@@ -82,7 +82,7 @@ test("manifest limits the server to Git reads, the Files preview and its SQLite 
     id: "inf.git",
     name: "Git",
     version: "1.0.3",
-    minAppVersion: "1.3.1",
+    minAppVersion: "1.3.0",
     optional: true,
   });
   expect(manifest.permissions).toEqual([

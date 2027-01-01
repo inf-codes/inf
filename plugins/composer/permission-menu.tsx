@@ -69,10 +69,10 @@ export function PermissionMenu({
             type="button"
             variant="ghost"
             size="icon"
-            aria-label={active.label}
+            aria-label={tr(active.label)}
             data-permission={value}
-            aria-description={active.detail}
-            title={`Agent permissions · ${active.label}\n${active.detail}`}
+            aria-description={tr(active.detail)}
+            title={`${tr("Agent permissions")} · ${tr(active.label)}\n${tr(active.detail)}`}
             className="h-8 w-auto min-w-8 gap-1 rounded-full px-1.5 text-xs text-muted-foreground disabled:pointer-events-auto disabled:opacity-100 data-[permission=auto]:text-warning data-[permission=full]:bg-destructive/10 data-[permission=full]:text-destructive pointer-coarse:h-10 @max-[21rem]/editor:gap-0.5 @max-[21rem]/editor:px-1"
           >
             <Glyph aria-hidden className="size-4 [--icon-fill:0]" />
@@ -86,7 +86,7 @@ export function PermissionMenu({
                       : tr("Workspace write")}
                 </span>
                 <span className="text-[11px] @min-[26rem]/editor:hidden">
-                  {active.short}
+                  {tr(active.short)}
                 </span>
               </>
             )}
@@ -118,18 +118,18 @@ export function PermissionMenu({
                 key={p.value}
                 value={p.value}
                 closeOnClick
-                label={p.label}
+                label={tr(p.label)}
                 className="items-start py-2 pl-2 pr-7 text-(length:--text-ui) leading-[1.35] [&>span:last-child]:top-2.5"
               >
                 <span className="flex min-w-0 flex-col gap-0.5">
                   <span className="inline-flex items-center gap-1.5 font-medium">
-                    {p.label}
+                    {tr(p.label)}
                     {p.value === "full" && (
                       <ShieldAlert className="size-3.5" aria-hidden />
                     )}
                   </span>
                   <span className="font-normal text-muted-foreground">
-                    {p.detail}
+                    {tr(p.detail)}
                   </span>
                 </span>
               </DropdownMenuRadioItem>
@@ -163,8 +163,11 @@ export function FullAccess({
       <DialogContent>
         <DialogTitle>{tr("Give Codex full access?")}</DialogTitle>
         <p>
-          Codex can run commands, access the network and change files anywhere
-          on <strong className="wrap-anywhere">{device}</strong> without asking.
+          {tr(
+            "Codex can run commands, access the network and change files anywhere on",
+          )}{" "}
+          <strong className="wrap-anywhere">{device}</strong>{" "}
+          {tr("without asking.")}
         </p>
         <p>
           {tr(

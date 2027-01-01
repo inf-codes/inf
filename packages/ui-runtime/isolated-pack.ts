@@ -144,11 +144,13 @@ export function readLocales(
 export function localizedView(
   folder: string,
   read?: ReturnType<typeof reader>,
+  legacy = false,
 ) {
   const data = readLocales(folder, read);
   if (!data) return "view";
   // Treat keys like "__proto__" as plain JSON, including in generated code.
-  return `(ui) => { ui.i18n?.register(JSON.parse(${JSON.stringify(JSON.stringify(data))})); return view(ui); }`;
+  const api = legacy ? "(ui.i18n ?? legacyI18n)" : "ui.i18n";
+  return `(ui) => { ${api}?.register(JSON.parse(${JSON.stringify(JSON.stringify(data))})); return view(ui); }`;
 }
 
 type SDK = Record<string, string>;

@@ -23,7 +23,9 @@ export async function publisher() {
 }
 
 export async function signPayload(payload: string) {
-  const key = await Bun.file(secret).text();
+  const key =
+    (!process.env.INF_VIEW_KEY_DIR && process.env.INF_PLUGIN_PUBLISHER_PEM) ||
+    (await Bun.file(secret).text());
   const publicKey = createPublicKey(key)
     .export({ format: "der", type: "spki" })
     .toString("base64");

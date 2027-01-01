@@ -43,6 +43,8 @@
   "Remove": "Удалить",
   "Remove theme": "Удалить тему",
   "Remove theme?": "Удалить тему?",
+  "Remove “{name}” from the shared library on all devices?": "Удалить тему «{name}» из общей библиотеки на всех устройствах?",
+  "Remove “{name}” from this device?": "Удалить тему «{name}» с этого устройства?",
   "Save theme": "Сохранить тему",
   "Surfaces": "Поверхности",
   "Syntax highlighting": "Подсветка синтаксиса",

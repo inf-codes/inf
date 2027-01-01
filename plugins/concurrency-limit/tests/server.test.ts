@@ -54,7 +54,7 @@ const admit = (
 test("the optional plugin exposes only settings RPCs to the view", () => {
   expect(manifest.id).toBe("inf.concurrency-limit");
   expect(manifest.version).toBe("1.0.1");
-  expect(manifest.minAppVersion).toBe("1.3.1");
+  expect(manifest.minAppVersion).toBe("1.3.0");
   expect(manifest.optional).toBe(true);
   expect(manifest.permissions).toEqual(["db.own", "turns.admit"]);
   expect(manifest.admission.method).toBe("admit");

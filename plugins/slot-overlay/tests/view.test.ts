@@ -40,7 +40,7 @@ function fixture() {
 test("view-only optional plugin adds no workspace markup until explicitly activated", () => {
   expect(manifest.id).toBe("inf.slot-overlay");
   expect(manifest.version).toBe("1.0.1");
-  expect(manifest.minAppVersion).toBe("1.3.1");
+  expect(manifest.minAppVersion).toBe("1.3.0");
   expect(manifest.optional).toBe(true);
   expect(manifest.permissions).toEqual([]);
   expect(manifest.requires.slots).toEqual([settings, overlay]);

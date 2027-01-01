@@ -57,7 +57,7 @@ export function SaveButton({ save }: { save: () => void }) {
 - Pass variables with `t("greeting", { name })` for a message such as `Hello, {name}`. A numeric `count` selects plural keys such as `files.one` and `files.other`. Use the hook's `locale` for date and number formatting. Keep user data out of translation keys.
 - From the repository root, `bun run i18n:sync fr examples/notes` adds missing keys as `null` without replacing existing translations. Fill them in, then run `bun run i18n:sync fr examples/notes --check`. Omit the folder to target all bundled views. Empty templates stay out of the language menu.
 
-Signed views using this API require `minAppVersion` of at least `1.3.1`. The folder importer uses a closed manifest format. Omit that field for isolated installations.
+Third-party signed views using this API require `minAppVersion` of at least `1.3.1`. The official distribution includes a compatibility module for views that still target 1.3.0. The folder importer uses a closed manifest format. Omit that field for isolated installations.
 
 ## Styles and builds
 
