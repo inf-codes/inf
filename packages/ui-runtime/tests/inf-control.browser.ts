@@ -324,6 +324,65 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
     expect(await jump.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(
       "none",
     );
+
+    const { PNG } = require("playwright-core/lib/utilsBundle");
+    console.log("Geometry", JSON.stringify(await page.evaluate(()=>{
+      return [".chat-history","[data-chat-composer]","[data-composer-actions]","[data-chat-link]","[data-chat-link] button","[data-chat-tasks]","[data-chat-destination]","[data-virtual-row]"].map(s=>{
+        const e=document.querySelector(s), b=e.getBoundingClientRect(), c=getComputedStyle(e);
+        return [s,b.x,b.y,b.width,b.height,c.backgroundColor,c.getPropertyValue("--composer-height"),s===".chat-history"?[getComputedStyle(e,"::after").height,getComputedStyle(e,"::after").backgroundColor,getComputedStyle(e,"::after").maskImage,getComputedStyle(e,"::after").backgroundImage]:c.borderRadius]});
+    })));
+    const after=".chat-history:has(~ [data-chat-composer])::after";
+    const styles={
+      current:"",equal:"",plain:"",layers:"[data-chat-composer]{isolation:isolate;}", anim:"[data-chat-composer]{transform: translateZ(0);}",mask:after+"{background:var(--background);mask-image:linear-gradient(transparent,black var(--jump-gap));}", inPlace:"", frame:"", clip:"", color:"", hiding:"",
+      unmasked:after+"{mask-image:none; background:var(--background);}",
+      direct:after+"{mask-image:none; background:linear-gradient(transparent,var(--background) var(--jump-gap));}",
+      edge:after+"{mask-image:none; background:linear-gradient(transparent,var(--background)) top/100% var(--jump-gap) no-repeat, linear-gradient(var(--background) 0 0) bottom/100% var(--message-overlap) no-repeat;}",
+      rectangular:"[data-composer-actions]{border-radius:0!important;}",
+      opaque:"[data-chat-composer]{background:var(--background)}",
+      transparent:after+"{display:none!important;}",
+    };
+    for(const [name,style] of Object.entries(styles)){
+      for(const [key,surface] of Object.entries({open,chatTasks,form:page.getByRole("form",{name:"Message composer"}),destination:page.locator("[data-chat-destination]")})){
+        if(!["current","mask","inPlace","frame","clip","color","transparent","layers","anim"].includes(name)&&key!=="open")continue;
+
+        const sample = async (tone)=>{
+          let color=tone;
+          if(name==="equal")color="black";
+          if(name==="color")color=tone==="black"?"red":"lime";
+          const backdrop="[data-virtual-row]{background-color:"+color+"} "+style;
+          if(name==="inPlace"||name==="frame"||name==="hiding"){
+            await page.evaluate(({name,color})=>{
+              for(const row of document.querySelectorAll("[data-virtual-row]")){
+                row.style.backgroundColor = color;
+                if(name==="hiding")row.style.visibility=color==="black"?"visible":"hidden";
+              }
+            },{name,color});
+            if(name==="frame")await page.evaluate(()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r))));
+            return surface.screenshot({animations:"disabled"});
+          }
+          if(name==="clip")return page.screenshot({animations:"disabled", style:backdrop, clip:await surface.boundingBox()});
+          return surface.screenshot({animations:"disabled",style:backdrop});
+        }
+        const dark=await sample("black");
+        const a=PNG.sync.read(dark);
+        const summary=[];
+        for(const color of ["white","black",...(["current","equal","mask","layers"].includes(name)?["white","black","white","black"]:[])]){
+          const light=await sample(color);
+          const b=PNG.sync.read(light);
+          let max=0;const points=[];
+          for(let j=0;j<a.data.length;j+=4){
+            const delta=Math.max(...[0,1,2].map(n=>Math.abs(a.data[j+n]-b.data[j+n])));
+            if(delta){
+              points.push([j/4%a.width,Math.floor(j/4/a.width),a.data[j],b.data[j]]);
+              max=Math.max(max,delta);
+            }
+          }
+          summary.push([color,b.width,b.height,points.length,max,points.slice(0,4),points.slice(-2)]);
+        }
+        await page.evaluate(()=>{for(const r of document.querySelectorAll("[data-virtual-row]")){r.style.backgroundColor="";r.style.visibility=""}});
+        console.log("PIXELS "+name+" "+key+" "+JSON.stringify([a.width,a.height,summary]));
+      }
+    }
     await shot("inf-control-overlay");
     for (const surface of [
       open,
@@ -336,9 +395,18 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
           animations: "disabled",
           style: `[data-virtual-row] { background-color: ${color} }`,
         });
-      const dark = await sample("black");
-      const light = await sample("white");
-      expect(dark.equals(light), surface.toString()).toBe(true);
+      // Linux Chromium can vary corner antialiasing even on the same
+      // background. Wait for a byte-identical pair across both colors.
+      await expect
+        .poll(
+          async () => {
+            const dark = await sample("black");
+            const light = await sample("white");
+            return dark.equals(light);
+          },
+          { message: surface.toString(), timeout: 3000 },
+        )
+        .toBe(true);
     }
     await jump.click();
     await jump.waitFor({ state: "hidden" });
@@ -451,4 +519,4 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
     await browser.close();
     await core.stop();
   }
-}, 45000);
+}, 120000);

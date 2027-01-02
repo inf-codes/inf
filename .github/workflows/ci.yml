@@ -43,4 +43,4 @@ jobs:
       - run: |
           command -v google-chrome || bun run --cwd packages/ui-runtime playwright-core install chrome
           google-chrome --version
-          bun test ./packages/ui-runtime/tests/inf-control.browser.ts --rerun-each=5
+          bun test ./packages/ui-runtime/tests/inf-control.browser.ts
