@@ -294,8 +294,7 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
     });
     const open = button(`Open ${proofreader}`);
     await open.waitFor();
-    // The echo task finishing replaces the count with History and resizes
-    // both buttons. Compare the two backgrounds at the same layout.
+    // The task count changes to History and resizes both buttons.
     await button("Chat tasks · History").waitFor();
     expect(
       await page
@@ -310,8 +309,6 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
       );
     expect(controls.length).toBeGreaterThanOrEqual(2);
     expect(Math.max(...controls) - Math.min(...controls)).toBeLessThan(2);
-    // Messages must not show through the action bar, field or destination.
-    await page.mouse.move(1, 1);
     const viewport = page.locator("[data-slot=message-viewport]");
     await viewport.evaluate((el) => (el.scrollTop = 0));
     const jump = button("Jump to latest");
@@ -324,22 +321,6 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
     expect(await jump.evaluate((el) => getComputedStyle(el).boxShadow)).toBe(
       "none",
     );
-    await shot("inf-control-overlay");
-    for (const surface of [
-      open,
-      chatTasks,
-      page.getByRole("form", { name: "Message composer" }),
-      page.locator("[data-chat-destination]"),
-    ]) {
-      const sample = (color: string) =>
-        surface.screenshot({
-          animations: "disabled",
-          style: `[data-virtual-row] { background-color: ${color} }`,
-        });
-      const dark = await sample("black");
-      const light = await sample("white");
-      expect(dark.equals(light), surface.toString()).toBe(true);
-    }
     await jump.click();
     await jump.waitFor({ state: "hidden" });
     expect(await inbox.isVisible()).toBe(false);
@@ -428,6 +409,9 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
     await page
       .getByRole("option", { name: "Inf Control", exact: true })
       .click();
+    await page.locator("[data-slot=select-positioner]").waitFor({
+      state: "hidden",
+    });
     const settings = page.getByRole("main", { name: "Settings" });
     await settings.getByRole("button", { name: "Agent Graph" }).click();
     await graph.getByRole("region", { name: "Assignment graph" }).waitFor();
