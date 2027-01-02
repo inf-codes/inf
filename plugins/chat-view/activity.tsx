@@ -101,7 +101,7 @@ function Result({ turn, item, standalone }: Props & { standalone?: boolean }) {
   const status = phase(item.status, turn, item.exitCode);
   const failedConnection = status === "running" && !!error;
   const duration =
-    item.startedAt && item.endedAt
+    item.startedAt && item.endedAt && item.endedAt - item.startedAt >= 1000
       ? elapsed(item.endedAt - item.startedAt)
       : null;
   let output = item.detail ?? "";
@@ -111,13 +111,19 @@ function Result({ turn, item, standalone }: Props & { standalone?: boolean }) {
   const exit = item.exitCode;
   const exitLabel = exit === undefined ? null : "Exit code " + exit;
   return (
-    <div data-activity={item.id}>
+    <div data-activity={item.id} data-tool-row="">
       <ToolResult
         {...disclosure}
         kind={terminal ? "terminal" : "custom"}
         status={failedConnection ? "cancelled" : status}
         title={terminal ? tr("Command") : item.title}
-        tool={terminal ? command.split("\n", 1)[0] : item.tool}
+        tool={
+          terminal
+            ? command.split("\n", 1)[0]
+            : item.tool && !item.title.includes(item.tool)
+              ? item.tool
+              : null
+        }
         meta={
           duration ? (
             <span className="hidden sm:inline">{duration}</span>
@@ -138,7 +144,7 @@ function Result({ turn, item, standalone }: Props & { standalone?: boolean }) {
             ? "min-w-0 [&_[data-icon=check-circle]]:hidden"
             : "min-w-0"
         }
-        contentClassName="min-w-0 space-y-2 [overflow-wrap:anywhere]"
+        contentClassName="min-w-0 space-y-2 select-text [overflow-wrap:anywhere]"
       >
         {item.cwd && (
           <p className="font-mono text-[11px] text-dim">{item.cwd}</p>
@@ -378,7 +384,9 @@ function Agent({
       {disclosure.open && (
         <div className="ml-3 min-w-0 space-y-2 border-l border-border py-2 pl-3 text-[14px]">
           {agent.task && (
-            <p className="whitespace-pre-wrap text-dim">{agent.task}</p>
+            <p className="select-text whitespace-pre-wrap text-dim">
+              {agent.task}
+            </p>
           )}
           <StreamingResponse
             announce={false}
@@ -431,7 +439,7 @@ function Agents({
   return (
     <div
       data-agent-panel=""
-      className="ui-card w-full text-(length:--text-ui) text-muted-foreground"
+      className="w-full text-(length:--text-ui) text-muted-foreground"
     >
       <div className="flex items-center">
         <button
@@ -439,31 +447,32 @@ function Agents({
           aria-expanded={disclosure.open}
           aria-controls={id}
           onClick={() => disclosure.onOpenChange(!disclosure.open)}
-          className="group/agents @container/agents flex min-h-10 min-w-0 flex-1 cursor-pointer select-none items-center gap-2 rounded-2xl px-3 outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring md:pointer-fine:min-h-9"
+          className="group/agents @container/agents flex min-h-8 min-w-0 flex-1 cursor-pointer select-none items-center gap-2 rounded-lg outline-none hover:bg-foreground/4 focus-visible:ring-1 focus-visible:ring-ring pointer-coarse:min-h-10"
         >
-          <Icon glyph={fork} size={14} />
+          <Icon glyph={fork} size={16} />
           <span className="shrink-0 whitespace-nowrap font-medium text-foreground/85">
             {tr("Subagents ·")} {agents.length}
           </span>
-          <span
-            className={
-              summary === "running"
-                ? "shrink-0"
-                : "shrink-0 @min-[19rem]/agents:hidden"
-            }
-          >
+          <span className="ms-auto shrink-0">
             <Mark status={summary} />
           </span>
-          <span role="status" className="truncate @max-[19rem]/agents:sr-only">
+          <span
+            role="status"
+            className={
+              summary === "success"
+                ? "sr-only"
+                : "truncate @max-[19rem]/agents:sr-only"
+            }
+          >
             {running
               ? running + " running"
               : summary === "error"
                 ? tr("Failed")
                 : summary === "cancelled"
                   ? tr("Stopped")
-                  : agents.length + " completed"}
+                  : tr("Completed")}
           </span>
-          <span className="ml-auto inline-flex">
+          <span className="inline-flex">
             <Arrow open={disclosure.open} />
           </span>
         </button>
@@ -651,7 +660,7 @@ function LongCommands({ items, turn }: GroupProps) {
     <details
       data-running-commands=""
       open={disclosure.open}
-      className="group/commands @container/commands ui-card w-full text-(length:--text-ui) text-muted-foreground"
+      className="group/commands @container/commands w-full text-(length:--text-ui) text-muted-foreground"
     >
       <summary
         onClickCapture={(event) => {
@@ -709,7 +718,7 @@ function LongCommands({ items, turn }: GroupProps) {
             </div>
             {item.detail && (
               <p
-                className="font-mono max-h-36 overflow-auto whitespace-pre-wrap"
+                className="font-mono max-h-36 overflow-auto select-text whitespace-pre-wrap"
                 dir="auto"
               >
                 {item.detail}
@@ -738,7 +747,7 @@ export function ActivityWidgets({ turn }: { turn: Turn }) {
         <p
           key={index + ":" + message.slice(0, 20)}
           dir="auto"
-          className="rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap"
+          className="rounded-lg bg-muted px-3 py-2 select-text whitespace-pre-wrap"
         >
           <span className="mr-2 font-medium text-muted-foreground">
             {tr("Steered")}
@@ -771,10 +780,7 @@ export function ActivityLog({
   );
   if (!text && !main.length) return null;
   return (
-    <div
-      data-slot="turn-activity"
-      className="min-w-0 space-y-3 [overflow-wrap:anywhere]"
-    >
+    <div data-slot="turn-activity" className="min-w-0 [overflow-wrap:anywhere]">
       <Stream turn={turn} items={main} text={text} visuals={visuals} />
     </div>
   );

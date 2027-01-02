@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { chromium, type Page } from "playwright-core";
+import { chromium, type Page, webkit } from "playwright-core";
 import { newProfile, root, target } from "../../../apps/core/tests/harness";
 
-export async function desktopHarness() {
+export async function desktopHarness(engine: "chrome" | "webkit" = "chrome") {
   const home = newProfile();
   const client = join(home, "client");
   const build = Bun.spawnSync(
@@ -11,10 +11,11 @@ export async function desktopHarness() {
     { cwd: root, env: { ...process.env, INF_VIEW_DIST: client } },
   );
   if (build.exitCode) throw Error(build.stderr.toString());
-  const browser = await chromium.launchPersistentContext(
+  const browserType = engine === "webkit" ? webkit : chromium;
+  const browser = await browserType.launchPersistentContext(
     join(home, "browser"),
     {
-      channel: "chrome",
+      ...(engine === "chrome" && { channel: "chrome" }),
       headless: true,
       viewport: { width: 1200, height: 800 },
     },

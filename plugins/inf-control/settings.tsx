@@ -110,7 +110,7 @@ export function Settings() {
                       {tr(". Other chats keep running.")}
                     </p>
                   )}
-                  <div className="flex flex-wrap gap-2">
+                  <div className="settings-actions flex flex-wrap gap-2">
                     <Button
                       size="sm"
                       className="min-h-10"

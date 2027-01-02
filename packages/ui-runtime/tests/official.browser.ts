@@ -6,7 +6,7 @@ test("the launcher refreshes a visible 1.3.0 host without duplicating native che
   const { browser, connect, errors } = await desktopHarness();
   const core = start(undefined, productionCatalog);
   try {
-    for (const host of ["disabled", "native", "legacy"]) {
+    for (const host of ["disabled", "local", "native", "legacy"]) {
       const page = await browser.newPage();
       let checks = 0;
       await page.addInitScript(() => {
@@ -30,6 +30,10 @@ test("the launcher refreshes a visible 1.3.0 host without duplicating native che
                   active: 2,
                   pending: null,
                   failed: false,
+                  ...(host === "local" && {
+                    localOnly: true,
+                    refreshIntervalSeconds: 0,
+                  }),
                   ...(host === "native" && { refreshIntervalSeconds: 60 }),
                 };
         return result;

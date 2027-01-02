@@ -6,13 +6,16 @@ import {
   type PluginContext,
   PluginError,
   pollCompanion,
-  type ProviderRequest,
   requestCompanion,
   startCompanion,
   text,
 } from "@inf.codes/plugin-sdk/server";
+import { deviceRevision, proveDevice } from "./mcp/host.ts";
 import {
   type Address,
+  appearance,
+  audioSdp,
+  callId,
   type Directory,
   identifier,
   isDirectory,
@@ -21,21 +24,26 @@ import {
   record,
   type SignInPrompt,
   type Status,
+  ticket,
   uuid,
 } from "./protocol.ts";
 
 const directory = { scope: "profile", key: "directory" } as const;
-const configured = { scope: "profile", key: "configured" } as const;
+const voiceReceipts = { scope: "profile", key: "voice.receipts" } as const;
 const account = { set: "dots", key: "account" };
 const gatewayToken = { set: "dots", key: "token" };
 type Mode = "local" | "gateway";
-type Context = PluginContext & { transport: Mode };
+type Context = PluginContext & { transport: Mode; connector: boolean };
 type Linked = Directory & {
   secretRevision: number;
   selected: string;
   transport?: Mode;
+  connection?: number;
+  control?: number;
+  mcp?: number;
 };
 type Settings = {
+  connector: boolean;
   value: Linked | null;
   revision: number;
   token: boolean;
@@ -71,16 +79,6 @@ async function save(
     expectedRevision: revision,
     value,
   });
-  // The host reads only this Boolean when deciding which providers to offer.
-  const flag = await ctx.values.get(configured);
-  if ((await ctx.values.get(directory))?.revision !== result.revision) stale();
-  if (flag?.value !== !!value?.selected) {
-    await ctx.values.set({
-      ...configured,
-      value: !!value?.selected,
-      expectedRevision: flag?.revision ?? 0,
-    });
-  }
   return result.revision;
 }
 
@@ -98,6 +96,7 @@ async function settings(ctx: Context, input?: Input): Promise<Settings> {
     stale();
   const value = stored?.value;
   const state = {
+    connector: ctx.connector,
     revision,
     token: key.configured,
     secretRevision: key.revision,
@@ -118,15 +117,36 @@ async function settings(ctx: Context, input?: Input): Promise<Settings> {
   return { ...state, value: value as Linked };
 }
 
-function summary({ revision, token, secretRevision, value }: Settings): Status {
+function summary({
+  revision,
+  token,
+  secretRevision,
+  value,
+  connector,
+}: Settings): Status {
   return {
+    ...(connector && { connector: true }),
+    ...(connector && value?.control && value.mcp && { mcp: value.mcp }),
     revision,
     secretRevision,
     token,
     loaded: !!value,
+    voice: !!value && token && value.transport === "local",
+    control:
+      token &&
+      value?.transport === "local" &&
+      Number.isSafeInteger(value.control)
+        ? (value.control ?? 0)
+        : 0,
+    connection: value?.connection ?? revision,
     selected: value?.selected ?? "",
     dots:
-      value?.dots.map(({ id, name, paused }) => ({ id, name, paused })) ?? [],
+      value?.dots.map(({ id, name, paused, appearance: style }) => ({
+        id,
+        name,
+        paused,
+        appearance: appearance(style),
+      })) ?? [],
   };
 }
 
@@ -147,10 +167,7 @@ async function request(ctx: Context, state: Settings, body: Operation) {
     !state.token &&
     (ctx.transport === "gateway" || state.secretRevision !== 0)
   )
-    throw new PluginError(
-      "dots_token",
-      "Add your credentials in Settings → Dots on the host computer.",
-    );
+    throw new PluginError("dots_token", "Connect Dots on the host computer.");
   // A chat can outlive the account or token that authorized its request.
   // Check again on both sides of the network wait, including after a disconnect.
   const check = async () => {
@@ -174,12 +191,24 @@ async function request(ctx: Context, state: Settings, body: Operation) {
         : await ctx.http.request({ endpoint: "dots", body });
     if (ctx.transport === "local" && response.secretRevision !== undefined) {
       // The packaged handler only rotates a credential for the same owner.
-      if (!state.token || response.secretRevision !== state.secretRevision + 1) stale();
+      if (!state.token || response.secretRevision !== state.secretRevision + 1)
+        stale();
       state.secretRevision = response.secretRevision;
       if (state.value) {
         state.value = { ...state.value, secretRevision: state.secretRevision };
         state.revision = await save(ctx, state.revision, state.value);
       }
+    }
+    if (body.op === "voice" && response.status !== 200) {
+      const code =
+        response.status === 429
+          ? "dots_voice_limit"
+          : response.status === 409
+            ? "dots_voice_busy"
+            : [401, 403, 404].includes(response.status)
+              ? "dots_voice_denied"
+              : "dots_voice";
+      throw new PluginError(code, "Could not connect the Dot call.");
     }
     if (response.status !== 200)
       throw new PluginError(
@@ -188,6 +217,7 @@ async function request(ctx: Context, state: Settings, body: Operation) {
       );
   } catch (e) {
     if (e instanceof PluginError) {
+      if (e.code.startsWith("dots_voice")) throw e;
       if (e.code === "companion_missing")
         throw new PluginError(
           "dots_build",
@@ -202,14 +232,14 @@ async function request(ctx: Context, state: Settings, body: Operation) {
         if (e.message.endsWith(" 412"))
           throw new PluginError(
             "dots_token",
-            "Add your credentials in Settings → Dots on the host computer.",
+            "Connect Dots on the host computer.",
           );
         throw new PluginError(
           "dots_access",
           "Access was denied or the Dot changed. Check the account and reconnect.",
         );
       }
-      if (e.code === "revision_conflict" || e.code === "turn_closed") throw e;
+      if (e.code === "revision_conflict") throw e;
       if (e.code === "permission_denied")
         throw new PluginError(
           "dots_endpoint",
@@ -220,129 +250,19 @@ async function request(ctx: Context, state: Settings, body: Operation) {
       "dots_transport",
       body.op === "send"
         ? "Delivery is uncertain. Check recent messages before sending again."
-        : body.op === "wait"
-          ? "Your message was delivered. Check Settings → Dots for replies."
-          : "Could not read Dots. Check the service and connection.",
+        : "Could not read Dots. Check the service and connection.",
     );
   }
   await check();
   return response.body;
 }
 
-// Inf retries create new turns. A remote delivery may have succeeded before
-// cancellation or a lost ACK, so retries must not issue another POST.
-async function direct(ctx: PluginContext, input: ProviderRequest) {
-  const turn = await ctx.turns.get({ turnId: input.turnId });
-  if (
-    turn.status !== "running" ||
-    turn.id !== input.turnId ||
-    turn.providerId !== "inf.dots" ||
-    input.providerId !== turn.providerId ||
-    turn.chatId !== input.chatId ||
-    turn.origin ||
-    !uuid(input.turnId) ||
-    !/^(?:device:[^/]+\/)?inf\.conversation$/.test(turn.initiator ?? "")
-  ) {
-    throw new PluginError(
-      "dots_direct",
-      "Only direct messages from Inf chat can be sent to a Dot.",
-    );
-  }
-  if (turn.retryOf)
-    throw new PluginError(
-      "dots_retry",
-      "Check recent messages in Settings → Dots. Send a new message only if needed.",
-    );
-  if (
-    input.attachments?.length ||
-    turn.attachments?.length ||
-    input.text.length > 10000
-  ) {
-    throw new PluginError(
-      "dots_text",
-      "Send plain text up to 10,000 characters, without attachments.",
-    );
-  }
-}
-
-async function run(ctx: Context, input: ProviderRequest) {
-  await direct(ctx, input);
-  const state = await settings(ctx);
-  if (!state.value?.selected) missing();
-  const key = { scope: "chat", id: input.chatId, key: "room" } as const;
-  const binding = await ctx.values.get(key);
-  const room = binding?.value;
-  const model =
-    input.model ??
-    (record(room) && typeof room.dot === "string"
-      ? room.dot
-      : state.value.selected);
-  const address = target(state.value, model);
-  if (binding) {
-    if (
-      !record(room) ||
-      (room.transport ?? "gateway") !== ctx.transport ||
-      room.owner !== address.owner ||
-      room.dot !== model ||
-      room.room !== address.room
-    )
-      throw new PluginError(
-        "dots_room",
-        "This chat is linked to a different Dot or account. Start a new chat.",
-      );
-  } else {
-    await ctx.values.set({
-      ...key,
-      value: { ...address, transport: ctx.transport },
-      expectedRevision: 0,
-    });
-  }
-  const requestId = input.turnId;
-  // The current user text is the sole message payload. Remote rooms already
-  // have history. Never upload an Inf transcript, fork or hidden instructions.
-  await ctx.turn.report({ model, canSteer: false });
-  const sent = await request(ctx, state, {
-    op: "send",
-    ...address,
-    text: input.text,
-    request: requestId,
-  });
-  if (!record(sent) || sent.request !== requestId || !identifier(sent.id))
-    invalid();
-  const activity = {
-    id: "dots.delivery",
-    kind: "message",
-    status: "completed",
-    title: "Delivered to your Dot",
-  };
-  await ctx.turn.report({ activity });
-  const result = await request(ctx, state, {
-    op: "wait",
-    ...address,
-    request: requestId,
-    after: sent.id,
-  });
-  if (!record(result) || result.request !== requestId) invalid();
-  if (result.reply === null) {
-    await ctx.turn.report({
-      activity: {
-        ...activity,
-        title: "Delivered. Check Settings → Dots for later replies.",
-      },
-    });
-  } else {
-    if (
-      !isEntry(result.reply) ||
-      result.reply.mine ||
-      result.reply.id === sent.id
-    )
-      invalid();
-    await ctx.turn.delta({ text: result.reply.text });
-  }
-  return { status: "completed" } as const;
-}
-
-async function link(ctx: Context, state: Settings, data: unknown, connect: boolean) {
+async function link(
+  ctx: Context,
+  state: Settings,
+  data: unknown,
+  connect: boolean,
+) {
   if (!isDirectory(data)) invalid();
   const old = state.value;
   const previous =
@@ -354,15 +274,23 @@ async function link(ctx: Context, state: Settings, data: unknown, connect: boole
     data.dots.find(
       (d) => d.id === previous.id && d.room === previous.room && !d.paused,
     );
-  const dots = data.dots.map(({ id, name, room, paused }) => ({
-    id,
-    name,
-    room,
-    paused,
-  }));
+  const dots = data.dots.map(
+    ({ id, name, room, paused, appearance: style }) => ({
+      appearance: appearance(style),
+      id,
+      name,
+      room,
+      paused,
+    }),
+  );
   await save(ctx, state.revision, {
     dots,
     owner: data.owner,
+    connection: current
+      ? (old?.connection ?? state.revision)
+      : state.revision + 1,
+    control: current ? old?.control : undefined,
+    mcp: current ? old?.mcp : undefined,
     // Only an explicit connection may pick a default. A directory refresh
     // must never redirect an existing selection to a different room.
     selected:
@@ -377,19 +305,16 @@ async function link(ctx: Context, state: Settings, data: unknown, connect: boole
   return summary(await settings(ctx));
 }
 
-export function createProvider(transport: Mode) {
-  return definePlugin((sdk) => register({ ...sdk, transport }));
+export function createDots(transport: Mode) {
+  return definePlugin((sdk) =>
+    register({
+      ...sdk,
+      transport,
+      connector: transport === "local",
+    }),
+  );
 }
 function register(ctx: Context) {
-  ctx.providers.register({
-    run: (input) => run(ctx, input),
-    respond() {
-      throw new PluginError(
-        "dots_response",
-        "Dots accepts new text messages only.",
-      );
-    },
-  });
   ctx.rpc.handle("status", async () => summary(await settings(ctx)));
   ctx.rpc.handle("authorize", async (input) => {
     if (ctx.transport !== "local") missing();
@@ -400,39 +325,41 @@ function register(ctx: Context) {
     }
     const state = await settings(ctx, input);
     if (state.value || input.secretRevision === undefined) stale();
-    if ((action === "browser" || action === "device") && input.id === undefined) {
+    if (
+      (action === "browser" || action === "device") &&
+      input.id === undefined
+    ) {
       return startCompanion<SignInPrompt>({
         input: { op: "signIn", device: action === "device" },
         secret: { ...account, revision: state.secretRevision },
       });
     }
     if (action !== "poll" || !uuid(input.id)) invalid();
-    const result = await pollCompanion<{ status: number; body: unknown }>(input.id);
+    const result = await pollCompanion<{ status: number; body: unknown }>(
+      input.id,
+    );
     if (result.pending) return { pending: true };
     const { status, secretRevision, body } = result.value;
     if (status === 403)
-      throw new PluginError("dots_denied", "Use a personal ChatGPT account with access to Dots.");
+      throw new PluginError(
+        "dots_denied",
+        "Use a personal ChatGPT account with access to Dots.",
+      );
     if (status === 502)
-      throw new PluginError("dots_transport", "Could not load your Dots. Try again.");
+      throw new PluginError(
+        "dots_transport",
+        "Could not load your Dots. Try again.",
+      );
     if (status !== 200 || secretRevision !== state.secretRevision + 1)
       throw new PluginError("dots_login", "ChatGPT sign-in failed or expired.");
     const latest = await settings(ctx);
-    if (!latest.token || latest.secretRevision !== secretRevision || latest.revision !== state.revision) stale();
+    if (
+      !latest.token ||
+      latest.secretRevision !== secretRevision ||
+      latest.revision !== state.revision
+    )
+      stale();
     return { connected: await link(ctx, latest, body, true) };
-  });
-  ctx.rpc.handle("catalog", async () => {
-    const { value } = await settings(ctx);
-    return {
-      models: value?.selected
-        ? value.dots
-            .filter((dot) => !dot.paused)
-            .map(({ id, name }) => ({
-              id,
-              name,
-              default: id === value.selected,
-            }))
-        : [],
-    };
   });
   ctx.rpc.handle("refresh", async (input) => {
     const state = await settings(ctx, input);
@@ -454,19 +381,215 @@ function register(ctx: Context) {
   });
   ctx.rpc.handle("configure", async (input) => {
     const state = await settings(ctx, input);
-    if (input.model === "") {
+    if (input.control !== undefined) {
+      if (
+        typeof input.control !== "boolean" ||
+        !state.token ||
+        ctx.transport !== "local" ||
+        !state.value?.selected ||
+        state.value.selected !== input.dot
+      )
+        stale();
+      target(state.value, state.value.selected);
+      await save(ctx, state.revision, {
+        ...state.value,
+        connection: state.value.connection ?? state.revision,
+        control: input.control ? state.revision + 1 : undefined,
+        mcp: undefined,
+      });
+    } else if (input.dot === "") {
       await save(ctx, state.revision, null);
     } else {
       if (!state.value) missing();
-      const { dot } = target(state.value, text(input, "model"));
-      await save(ctx, state.revision, { ...state.value, selected: dot });
+      const { dot } = target(state.value, text(input, "dot"));
+      if (dot !== state.value.selected)
+        await save(ctx, state.revision, {
+          ...state.value,
+          selected: dot,
+          connection: state.revision + 1,
+          control: undefined,
+          mcp: undefined,
+        });
     }
     return summary(await settings(ctx));
+  });
+
+  if (ctx.connector)
+    ctx.rpc.handle("connector", async (input) => {
+      const state = await settings(ctx);
+      const value = state.value;
+      if (
+        ctx.transport !== "local" ||
+        !state.token ||
+        !value?.control ||
+        integer(input, "control") !== value.control ||
+        value.selected !== input.dot
+      )
+        stale();
+      const address = target(value, value.selected);
+      const action = text(input, "action");
+      if (action === "forget") {
+        if (value.mcp && integer(input, "revision") === value.mcp) {
+          await save(ctx, state.revision, { ...value, mcp: undefined });
+        } else if (value.mcp) stale();
+        return { ok: true };
+      }
+      if (action === "enroll" || action === "resume") {
+        if ((action === "resume") !== !!value.mcp) stale();
+        const proof = await proveDevice(
+          ctx,
+          input.nonce,
+          JSON.stringify([
+            address.owner,
+            address.room,
+            address.dot,
+            value.control,
+          ]),
+          value.mcp,
+        );
+        const latest = await settings(ctx);
+        if (
+          latest.value?.control !== value.control ||
+          latest.value?.mcp !== value.mcp
+        )
+          stale();
+        return proof;
+      }
+      const revision = integer(input, "revision");
+      await deviceRevision(ctx, revision);
+      if (action === "remember") {
+        if (value.mcp && value.mcp !== revision) stale();
+        if (!value.mcp)
+          await save(ctx, state.revision, { ...value, mcp: revision });
+        return { ok: true };
+      }
+      if (action !== "connect" || value.mcp || !ticket(input.pairing)) stale();
+      const result = await request(ctx, state, {
+        op: "connector",
+        ...address,
+        pairing: input.pairing,
+      });
+      if (
+        !record(result) ||
+        (result.step !== "approve" && result.step !== "manual")
+      )
+        invalid();
+      return { step: result.step };
+    });
+  ctx.rpc.handle("message", async (input) => {
+    const state = await settings(ctx, input);
+    const dot = text(input, "dot");
+    if (!state.value || state.value.selected !== dot) stale();
+    const message = text(input, "text").trim();
+    if (!uuid(input.request) || message.length > 10000 || !message) invalid();
+    if (input.control !== undefined || input.voiceKey !== undefined) {
+      if (state.value.mcp) stale();
+      if (
+        ctx.transport !== "local" ||
+        !state.token ||
+        !state.value.control ||
+        state.value.control !== integer(input, "control")
+      )
+        stale();
+    }
+    if (input.voiceKey !== undefined) {
+      if (
+        typeof input.voiceKey !== "string" ||
+        !/^[a-f0-9]{64}$/.test(input.voiceKey)
+      )
+        invalid();
+      // Reserve before POST. Competing windows and reconnects cannot both
+      // claim this utterance. Do not retry an uncertain network write.
+      const saved = await ctx.values.get(voiceReceipts);
+      const recent = saved?.value ?? [];
+      if (!Array.isArray(recent)) invalid();
+      if (recent.some((item) => record(item) && item.key === input.voiceKey))
+        return { duplicate: true };
+      await ctx.values.set({
+        ...voiceReceipts,
+        expectedRevision: saved?.revision ?? 0,
+        value: [
+          ...recent.slice(-1023),
+          { key: input.voiceKey, request: input.request },
+        ],
+      });
+    }
+    const result = await request(ctx, state, {
+      op: "send",
+      ...target(state.value, dot),
+      request: input.request,
+      text: message,
+    });
+    if (
+      !record(result) ||
+      !identifier(result.id) ||
+      result.request !== input.request
+    )
+      invalid();
+    return { id: result.id, request: input.request };
+  });
+  ctx.rpc.handle("voice", async (input) => {
+    // Rotation may update the credential revision between offer and attach.
+    // All controls remain bound to the same selection and account.
+    const state = await settings(
+      ctx,
+      input.action === "start" ? input : undefined,
+    );
+    if (
+      integer(input, "connection") !==
+      (state.value?.connection ?? state.revision)
+    )
+      stale();
+    const dot = text(input, "dot");
+    if (!state.value || state.value.selected !== dot) stale();
+    if (!state.token || ctx.transport !== "local")
+      throw new PluginError(
+        "dots_voice_denied",
+        "Sign in with ChatGPT to call this Dot.",
+      );
+    const address = target(state.value, dot);
+    const { action, offer, call } = input;
+    if (action === "start" && audioSdp(offer) && call === undefined) {
+      const result = await request(ctx, state, {
+        op: "voice",
+        ...address,
+        action,
+        offer,
+      });
+      if (
+        !record(result) ||
+        !callId(result.call) ||
+        typeof result.attach !== "boolean" ||
+        !audioSdp(result.answer)
+      )
+        invalid();
+      return {
+        answer: result.answer,
+        call: result.call,
+        attach: result.attach,
+      };
+    }
+    if (
+      (action === "attach" || action === "stop") &&
+      callId(call) &&
+      offer === undefined
+    ) {
+      const result = await request(ctx, state, {
+        op: "voice",
+        ...address,
+        action,
+        call,
+      });
+      if (!record(result) || result.ok !== true) invalid();
+      return { ok: true };
+    }
+    invalid();
   });
   ctx.rpc.handle("history", async (input) => {
     const state = await settings(ctx, input);
     if (!state.value?.selected) missing();
-    const address = target(state.value, text(input, "model"));
+    if (state.value.selected !== text(input, "dot")) stale();
+    const address = target(state.value, state.value.selected);
     const result = await request(ctx, state, { op: "history", ...address });
     if (
       !record(result) ||
@@ -479,10 +602,27 @@ function register(ctx: Context) {
       const { id, mine, text, at } = item;
       return { id, mine, text, at };
     });
+    // Older directories predate avatars. Reuse the profile fetched for this
+    // read, without changing the connection or interrupting an active call.
+    const look = appearance(result.appearance);
+    const current = state.value.dots.find((d) => d.id === address.dot);
+    if (
+      look &&
+      current &&
+      JSON.stringify(look) !== JSON.stringify(appearance(current.appearance))
+    ) {
+      await save(ctx, state.revision, {
+        ...state.value,
+        connection: state.value.connection ?? state.revision,
+        dots: state.value.dots.map((d) =>
+          d === current ? { ...d, appearance: look } : d,
+        ),
+      });
+    }
     return [...new Map(items.map((item) => [item.id, item])).values()].sort(
       (a, b) => a.at - b.at,
     );
   });
 }
 
-export default createProvider("local");
+export default createDots("local");

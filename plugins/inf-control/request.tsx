@@ -173,7 +173,7 @@ export function Review({
         <>
           <p
             dir="auto"
-            className="max-h-48 overflow-auto rounded-lg bg-muted px-3 py-2 whitespace-pre-wrap"
+            className="max-h-48 overflow-auto rounded-lg bg-muted px-3 py-2 select-text whitespace-pre-wrap"
           >
             {draft.message}
           </p>

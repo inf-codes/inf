@@ -106,7 +106,7 @@ export function DocumentPane({
       aria-label={`Edit · ${path}`}
       className="flex min-h-0 min-w-0 flex-1 flex-col bg-background"
     >
-      <div className="flex min-h-10 items-center gap-2 border-b px-2">
+      <div className="workspace-path flex min-h-10 shrink-0 items-center gap-2 border-b px-2">
         <Button
           size="icon-sm"
           variant="ghost"

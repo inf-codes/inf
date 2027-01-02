@@ -3,11 +3,16 @@ import { chromium } from "playwright-core";
 import { newProfile, root } from "../../../apps/core/tests/harness";
 
 /** Exercise the embedded Expo document and its message bridge without a server. */
-export async function mobileHarness() {
+export async function mobileHarness(publisher?: string) {
   const home = newProfile();
+  if (publisher) await Bun.write(join(home, "publisher.pub"), publisher);
   const build = Bun.spawnSync(["bun", "apps/mobile/embed.ts"], {
     cwd: root,
-    env: { ...process.env, INF_MOBILE_DIST: home },
+    env: {
+      ...process.env,
+      INF_MOBILE_DIST: home,
+      ...(publisher && { INF_VIEW_KEY_DIR: home }),
+    },
   });
   if (build.exitCode) throw Error(build.stderr.toString());
   const { html } = await Bun.file(join(home, "workbench.json")).json();

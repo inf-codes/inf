@@ -120,6 +120,8 @@ export type TreeItem = {
   row: Row;
   key: string;
   depth: number;
+  /** Sibling continuation lines for the visible levels of indentation. */
+  guides: boolean[];
   childCount: number;
   childState: Attention;
 };
@@ -129,17 +131,23 @@ export function needsYou(item: Pick<TreeItem, "row" | "childState">) {
 }
 
 export function* thread(root: Branch): Generator<TreeItem> {
-  const stack = [{ branch: root, depth: 0 }];
+  const stack = [{ branch: root, depth: 0, guides: [] as boolean[] }];
   while (stack.length) {
     const next = stack.pop();
     if (!next) break;
     const {
       branch: { row, key, children, childState },
       depth,
+      guides,
     } = next;
-    yield { row, key, depth, childCount: children.length, childState };
+    yield { row, key, depth, guides, childCount: children.length, childState };
     for (let i = children.length - 1; i >= 0; i--)
-      stack.push({ branch: children[i], depth: depth + 1 });
+      stack.push({
+        branch: children[i],
+        depth: depth + 1,
+        // Cap the visual indent so even deep threads have room for the title.
+        guides: depth < 4 ? [...guides, i < children.length - 1] : guides,
+      });
   }
 }
 

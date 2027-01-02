@@ -240,17 +240,9 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(function Input(
             <motion.p
               id={`${id}-error`}
               role="alert"
-              initial={
-                reduce
-                  ? { opacity: 0 }
-                  : { opacity: 0, y: -4, filter: "blur(4px)" }
-              }
-              animate={{ opacity: 1, y: 0, filter: "blur(0px)" }}
-              exit={
-                reduce
-                  ? { opacity: 0 }
-                  : { opacity: 0, y: -4, filter: "blur(4px)" }
-              }
+              initial={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={reduce ? { opacity: 0 } : { opacity: 0, y: -4 }}
               transition={{ duration: 0.2 }}
               className={cn(
                 "px-1 text-xs text-destructive",

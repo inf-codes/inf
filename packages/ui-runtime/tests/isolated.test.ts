@@ -117,11 +117,25 @@ test("project approved fields alone into worker state and callbacks", () => {
     insertText: () => {},
     canCompose: true,
     rightPanel: { active: "someone.else", compact: true, show: () => {} },
+    bottomPanel: { active: "someone.else", show: () => {} },
+    statusBar: { start: () => {}, end: () => {} },
     openRepository: () => {},
   };
   expect(projectContext("workbench.tools/v1", props, new Set(), id)).toEqual({
     rightPanel: { active: undefined, compact: true },
+    bottomPanel: { active: undefined },
   });
+  expect(
+    projectContext(
+      "workbench.panel.bottom/v1",
+      {
+        ...props,
+        bottomPanel: { ...props.bottomPanel, active: id },
+      },
+      new Set(),
+      id,
+    ).bottomPanel,
+  ).toEqual({ active: id });
   const grants = new Set(["chats.read", "turns.read", "composer.insertText"]);
   const state = projectState(snapshot, grants);
   expect(state.identity).toBeUndefined();

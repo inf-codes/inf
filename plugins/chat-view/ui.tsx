@@ -119,7 +119,10 @@ function Archived({ chat }: { chat: Chat }) {
     }
   }
   return (
-    <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border p-3 text-center text-[13px] text-dim">
+    <div
+      data-chat-restore=""
+      className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t px-3 py-1 text-center text-[13px] text-dim"
+    >
       <p role="status">{tr("Archived chat. Restore it to continue.")}</p>
       <Button
         size="sm"

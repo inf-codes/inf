@@ -71,7 +71,7 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     "Tap the magnifying glass in the project list. I added a test for each screen size. All **12 tests** passed.";
   const final = add("What about the phone?", reply, {
     model: "GPT-5.4",
-    usage: { used: 600, limit: 10000 },
+    usage: { used: 600, limit: 10000, input: 26961, output: 153 },
   });
   const composed: { text: string; attachments?: Attachment[] }[] = [];
   const fileRequests: object[] = [];
@@ -222,9 +222,7 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
         line: style.lineHeight,
         padding: style.padding,
         whiteSpace: style.whiteSpace,
-        corner:
-          parseFloat(style.borderEndEndRadius) <
-          parseFloat(style.borderStartEndRadius),
+        corner: style.borderRadius,
         border: style.borderTopWidth,
         background: getComputedStyle(surface).backgroundColor,
         aligned:
@@ -236,9 +234,9 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     });
     expect(geometry).toMatchObject({
       line: "24px",
-      padding: "10px 14px",
+      padding: "12px 16px",
       whiteSpace: "pre-wrap",
-      corner: true,
+      corner: "16px",
       border: "0px",
       aligned: true,
     });
@@ -293,6 +291,20 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
       await scroller.evaluate((el) => el.clientWidth >= el.scrollWidth),
     ).toBe(true);
     await page.setViewportSize({ width: 320, height: 680 });
+    const actions = log.locator('[data-slot="response-actions"]').last();
+    const compactUsage = actions.locator("[data-compact-usage]");
+    await compactUsage.waitFor();
+    expect(await compactUsage.textContent()).toBe("In 26,961 · Out 153");
+    const copyBox = await actions
+      .getByRole("button", { name: /^(Copy message|Copied)$/ })
+      .boundingBox();
+    const usageBox = await compactUsage.boundingBox();
+    if (!copyBox || !usageBox) throw Error("Missing message actions");
+    expect(
+      Math.abs(
+        copyBox.y + copyBox.height / 2 - usageBox.y - usageBox.height / 2,
+      ),
+    ).toBeLessThan(2);
     expect(
       await scroller.evaluate((el) => el.clientWidth >= el.scrollWidth),
     ).toBe(true);
@@ -737,17 +749,28 @@ test("chat history, Markdown, draft actions and image notes in the packaged WebV
     await active.getByText("12 tests passed").waitFor();
     const running = log.locator("[data-running-commands]");
     await running.waitFor();
+    // Tool calls, subagents and command groups share one inset and have no
+    // surrounding card. Expanding a group must not overlap adjacent controls.
+    for (const control of [
+      running.locator("summary"),
+      log.locator("[data-agent-panel]").getByRole("button").first(),
+      commands.getByRole("button").first(),
+      active.getByRole("button").first(),
+    ]) {
+      expect(
+        await control.evaluate((el) => {
+          const style = getComputedStyle(el);
+          return [
+            style.paddingInlineStart,
+            style.paddingInlineEnd,
+            style.minHeight,
+          ];
+        }),
+      ).toEqual(["12px", "12px", "32px"]);
+    }
     expect(
-      await running.evaluate((el) => {
-        const card = getComputedStyle(el);
-        return [
-          card.borderLeftWidth,
-          card.borderLeftStyle,
-          card.borderLeftColor ===
-            getComputedStyle(document.body).borderLeftColor,
-        ];
-      }),
-    ).toEqual(["1px", "solid", true]);
+      await running.evaluate((el) => getComputedStyle(el).borderLeftWidth),
+    ).toBe("0px");
     await running.locator("summary").click();
     await running.getByText("12 tests passed", { exact: true }).waitFor();
     expect(

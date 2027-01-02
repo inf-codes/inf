@@ -2,8 +2,10 @@
 // Keep the upstream paths here. No caller-supplied path, headers or query.
 import { createHash } from "node:crypto";
 import { type Account, validBase } from "../account.ts";
+import { connectChatGPT } from "../mcp/connector";
 import {
   type Address,
+  appearance,
   type Dot,
   type Entry,
   identifier,
@@ -13,6 +15,7 @@ import {
   record,
   roomId,
 } from "../protocol.ts";
+import { voice } from "./voice.ts";
 
 export type { Account };
 export type Transport = (url: string, init: RequestInit) => Promise<Response>;
@@ -68,6 +71,9 @@ function personal(item: unknown): Dot | null {
     name: item.display_name.trim().slice(0, 128),
     room: item.messaging_room_id,
     paused: item.is_paused === true,
+    appearance: record(item.avatar_manifest)
+      ? appearance(item.avatar_manifest.appearance)
+      : undefined,
   };
 }
 
@@ -93,13 +99,11 @@ function memberId(data: unknown, address: Address, user: string) {
   return dot.account_user_id as string;
 }
 
-// Keep non-text owner posts as boundaries for reply matching. The history
-// endpoint only returns complete text entries.
-type Message = Entry & { request?: string };
-function messages(data: unknown, user: string, member: string): Message[] {
+// Return only complete text entries owned by the two room participants.
+function messages(data: unknown, user: string, member: string): Entry[] {
   if (!record(data) || !Array.isArray(data.items) || data.items.length > 20)
     throw Error();
-  const items = new Map<string, Message>();
+  const items = new Map<string, Entry>();
   for (const raw of data.items) {
     if (
       !record(raw) ||
@@ -122,11 +126,7 @@ function messages(data: unknown, user: string, member: string): Message[] {
       text,
       at: Date.parse(raw.created_at),
     };
-    if ((item.mine && Number.isFinite(item.at)) || isEntry(item))
-      items.set(item.id, {
-        ...item,
-        request: identifier(raw.request_id) ? raw.request_id : undefined,
-      });
+    if (isEntry(item)) items.set(item.id, item);
   }
   return [...items.values()].sort((a, b) => a.at - b.at);
 }
@@ -157,6 +157,7 @@ async function json(response: Response) {
 export function dots(
   { base, access, user, account }: Account,
   transport: Transport,
+  open?: (url: string) => boolean,
 ) {
   if (
     !validBase(base) ||
@@ -170,22 +171,23 @@ export function dots(
     .digest("hex");
   return async (op: Operation, signal: AbortSignal) => {
     if (op.op !== "directory" && op.owner !== owner) throw new Changed();
-    async function call(path: string, body?: object) {
+    async function raw(path: string, method: "GET" | "POST", body?: object) {
       signal.throwIfAborted();
-      return json(
-        await transport(base + path, {
-          method: body ? "POST" : "GET",
-          redirect: "error",
-          credentials: "omit",
-          signal,
-          headers: {
-            Authorization: `Bearer ${access}`,
-            "ChatGPT-Account-Id": account,
-            ...(body ? { "Content-Type": "application/json" } : {}),
-          },
-          body: body ? JSON.stringify(body) : undefined,
-        }),
-      );
+      return transport(base + path, {
+        method,
+        redirect: "error",
+        credentials: "omit",
+        signal,
+        headers: {
+          Authorization: `Bearer ${access}`,
+          "ChatGPT-Account-Id": account,
+          ...(body && { "Content-Type": "application/json" }),
+        },
+        body: body ? JSON.stringify(body) : undefined,
+      });
+    }
+    async function call(path: string, body?: object) {
+      return json(await raw(path, body ? "POST" : "GET", body));
     }
     verify(await call("wham/accounts/check"), account);
     if (op.op === "directory") {
@@ -216,65 +218,48 @@ export function dots(
       if (!isDirectory(result)) throw Error();
       return result;
     }
-    const dot = personal(await call(`tbo/${op.dot}`));
+    const profile = await call(`tbo/${op.dot}`);
+    const dot = personal(profile);
     if (
       !dot ||
       dot.id !== op.dot ||
       dot.room !== op.room ||
-      (dot.paused && op.op === "send")
+      (dot.paused &&
+        op.op !== "history" &&
+        !(op.op === "voice" && op.action === "stop"))
     )
       throw new Changed();
     const room = `messaging/rooms/${op.room}`;
     const member = memberId(await call(room), op, user);
-    const getMessages = async () =>
-      messages(await call(`${room}/messages?limit=20`), user, member);
-    if (op.op === "history") {
-      const items = (await getMessages())
-        .filter(isEntry)
-        .map(({ id, mine, text, at }) => ({
-          id,
-          mine,
-          text,
-          at,
-        }));
-      return { items };
+    if (op.op === "connector") {
+      if (!open || base !== "https://chatgpt.com/backend-api/")
+        throw new Denied();
+      return connectChatGPT(call, open, op.pairing);
     }
-    if (op.op === "send") {
-      const ack = await call(`${room}/messages`, {
-        content: { text: op.text, attachments: [] },
-        request_id: op.request,
-        idempotency_token: op.request,
-      });
-      if (
-        !identifier(ack.id) ||
-        ack.request_id !== op.request ||
-        ack.account_user_id !== user ||
-        ack.role !== "user" ||
-        ack.deleted_at
-      )
-        throw Error();
-      return { id: ack.id, request: op.request };
-    }
-    // A second owner message breaks attribution. Never attach an old or
-    // unrelated Dot response to this Inf turn, even on a busy remote room.
-    const until = Date.now() + 60000;
-    do {
-      const latest = await getMessages();
-      const index = latest.findIndex(
-        (row) => row.id === op.after && row.mine && row.request === op.request,
+    if (op.op === "voice") {
+      return voice(op, profile.active_root_thread_id, (path, body) =>
+        raw(`tbo/${op.dot}/voice/calls${path}`, "POST", body),
       );
-      if (index !== -1) {
-        const next = latest[index + 1];
-        if (next?.mine) break;
-        if (next) {
-          if (memberId(await call(room), op, user) !== member)
-            throw new Changed();
-          const { id, mine, text, at } = next;
-          return { request: op.request, reply: { id, mine, text, at } };
-        }
-      }
-      await Bun.sleep(2000);
-    } while (Date.now() < until);
-    return { request: op.request, reply: null };
+    }
+    if (op.op === "history") {
+      return {
+        items: messages(await call(`${room}/messages?limit=20`), user, member),
+        ...(dot.appearance && { appearance: dot.appearance }),
+      };
+    }
+    const ack = await call(`${room}/messages`, {
+      content: { text: op.text, attachments: [] },
+      request_id: op.request,
+      idempotency_token: op.request,
+    });
+    if (
+      !identifier(ack.id) ||
+      ack.request_id !== op.request ||
+      ack.account_user_id !== user ||
+      ack.role !== "user" ||
+      ack.deleted_at
+    )
+      throw Error();
+    return { id: ack.id, request: op.request };
   };
 }

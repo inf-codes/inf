@@ -140,9 +140,7 @@ impl Core {
             "market.refresh" => self.0.official.refresh(self),
             "market.list" => {
                 let mut list = self.marketplace(method, params)?;
-                if let Some(status) = self.0.official.status() {
-                    list["official"] = status;
-                }
+                list["official"] = self.0.official.status();
                 Ok(list)
             }
             "market.install" | "market.enable" | "market.rollback" => {

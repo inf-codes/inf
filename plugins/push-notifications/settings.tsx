@@ -124,8 +124,8 @@ export function ChatLevel({
       : data?.settings.defaultLevel) ?? "all";
   const level = own === "inherit" ? fallback : own;
   const label = data
-    ? `Chat notifications · ${levels[level]}`
-    : "Chat notifications";
+    ? `${tr("Chat notifications")} · ${tr(levels[level])}`
+    : tr("Chat notifications");
   return (
     <Popover open={open} onOpenChange={toggle}>
       <PopoverTrigger
@@ -135,7 +135,8 @@ export function ChatLevel({
             variant="ghost"
             size="icon-sm"
             title={label}
-            aria-label={label}
+            aria-label={tr("Chat notifications")}
+            aria-description={data ? tr(levels[level]) : undefined}
             className="text-dim max-[721px]:size-9"
           />
         }
@@ -148,8 +149,11 @@ export function ChatLevel({
         {data ? (
           <div className="grid gap-1">
             {[
-              { value: "inherit", label: `Default · ${levels[fallback]}` },
-              ...options,
+              {
+                value: "inherit",
+                label: `${tr("Default")} · ${tr(levels[fallback])}`,
+              },
+              ...options.map((item) => ({ ...item, label: tr(item.label) })),
             ].map((item) => (
               <Button
                 type="button"
@@ -222,6 +226,8 @@ function LevelField({
   save: (value: string) => void;
   inherit?: boolean;
 }) {
+  const { t: tr } = useI18n("ui");
+  const choices = options.map((item) => ({ ...item, label: tr(item.label) }));
   const id = useId();
   return (
     <div className="ui-row">
@@ -236,8 +242,8 @@ function LevelField({
         value={value}
         items={
           inherit
-            ? [{ value: "inherit", label: "Same as default" }, ...options]
-            : options
+            ? [{ value: "inherit", label: tr("Same as default") }, ...choices]
+            : choices
         }
         onValueChange={save}
       />
@@ -324,7 +330,7 @@ export function Settings({
           {(["desktop", "web", "mobile"] as const).map((item) => (
             <Toggle
               key={item}
-              title={`${labels[item]} notifications`}
+              title={tr(`${labels[item]} notifications`)}
               checked={settings[`${item}Enabled`]}
               busy={disabled}
               save={(value) => save(`${item}Enabled`, value)}
@@ -353,7 +359,9 @@ export function Settings({
         </h3>
         <p className="ui-hint my-2" role="status">
           {!enabled
-            ? `Turn on ${labels[channel].toLowerCase()} notifications above to receive alerts here.`
+            ? tr(
+                `Turn on ${labels[channel].toLowerCase()} notifications above to receive alerts here.`,
+              )
             : !access
               ? tr("Checking permission…")
               : access === "unavailable"
@@ -384,7 +392,7 @@ export function Settings({
             <Button
               type="button"
               variant="outline"
-              className="min-h-10"
+              className="settings-action min-h-10"
               disabled={disabled}
               onClick={async () => {
                 setMessage("");
@@ -407,7 +415,7 @@ export function Settings({
           ) : (
             <Button
               type="button"
-              className="min-h-10"
+              className="settings-action min-h-10"
               disabled={disabled}
               onClick={allow}
             >

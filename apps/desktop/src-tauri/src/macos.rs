@@ -7,6 +7,20 @@ use std::{
     process::Command,
 };
 
+const LOCAL_CONTENTS: &str = "local/inf.codes.app/Contents";
+
+// Cargo puts the seed and signed catalog next to the executable. Keep the
+// wrapper for LaunchServices only. Core deliberately ignores symlinked catalogs.
+pub(super) fn plugin_resources(resources: &Path) -> &Path {
+    if let Some(target) = resources.ancestors().nth(4)
+        && resources == target.join(LOCAL_CONTENTS).join("Resources")
+        && target.join(".cargo-lock").is_file()
+    {
+        return target;
+    }
+    resources
+}
+
 // Keep the binary and voice helper next to each other. Tauri rejects symlinked
 // executables, and replacing a link lets a running build keep its original inode.
 fn link(source: &Path, dest: &Path) -> io::Result<()> {
@@ -30,7 +44,7 @@ pub(super) fn launch_local_app() -> io::Result<()> {
     let Some(target) = exe.parent().filter(|dir| dir.join(".cargo-lock").is_file()) else {
         return Ok(());
     };
-    let contents = target.join("local/inf.codes.app/Contents");
+    let contents = target.join(LOCAL_CONTENTS);
     let bin = contents.join("MacOS");
     let resources = contents.join("Resources");
     fs::create_dir_all(&bin)?;
@@ -43,12 +57,6 @@ pub(super) fn launch_local_app() -> io::Result<()> {
         resources.join("icon.icns"),
         include_bytes!("../icons/icon.icns"),
     )?;
-    for name in ["plugins.json", "catalog"] {
-        let dest = resources.join(name);
-        if !dest.is_symlink() {
-            std::os::unix::fs::symlink(target.join(name), dest)?;
-        }
-    }
     let voice = target.join("inf-voice");
     if voice.is_file() {
         link(&voice, &bin.join("inf-voice"))?;
@@ -57,4 +65,15 @@ pub(super) fn launch_local_app() -> io::Result<()> {
     link(&exe, &app)?;
     // Keep the original PID, standard streams and profile hand-off.
     Err(Command::new(app).args(env::args_os().skip(1)).exec())
+}
+
+#[test]
+fn only_the_local_cargo_wrapper_uses_the_target_resources() {
+    let target = Path::new(env!("OUT_DIR")).join("test-target");
+    fs::create_dir_all(&target).unwrap();
+    fs::write(target.join(".cargo-lock"), b"").unwrap();
+    let local = target.join(LOCAL_CONTENTS).join("Resources");
+    assert_eq!(plugin_resources(&local), target);
+    let bundled = target.join("bundle/inf.codes.app/Contents/Resources");
+    assert_eq!(plugin_resources(&bundled), bundled);
 }

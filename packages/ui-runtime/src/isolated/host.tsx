@@ -97,15 +97,17 @@ export function startIsolated(options: Options): Promise<ActiveWorker> {
       clearInterval(ping);
       signal.removeEventListener("abort", stop);
       port.close();
-      for (const { context } of mounts.values()) {
-        const panel = context.rightPanel;
-        if (
-          record(panel) &&
-          panel.active === owner &&
-          typeof panel.show === "function"
-        ) {
-          panel.show();
-          break;
+      for (const key of ["rightPanel", "bottomPanel"]) {
+        for (const { context } of mounts.values()) {
+          const panel = context[key];
+          if (
+            record(panel) &&
+            panel.active === owner &&
+            typeof panel.show === "function"
+          ) {
+            panel.show();
+            break;
+          }
         }
       }
       mounts.clear();
@@ -230,6 +232,11 @@ export function startIsolated(options: Options): Promise<ActiveWorker> {
             ? (props as Selection).rightPanel
             : undefined;
         if (name === "workbench.right/v1" && panel?.active !== owner)
+          return null;
+        if (
+          name === "workbench.panel.bottom/v1" &&
+          (props as Selection).bottomPanel?.active !== owner
+        )
           return null;
         return (
           <Surface
@@ -390,15 +397,19 @@ export function startIsolated(options: Options): Promise<ActiveWorker> {
         typeof ctx.insertText === "function"
       )
         ctx.insertText(value);
-      if (
-        name === "panel" &&
-        registered.has("workbench.right/v1") &&
-        record(ctx.rightPanel) &&
-        typeof ctx.rightPanel.show === "function" &&
-        (value === owner ||
-          (value === undefined && ctx.rightPanel.active === owner))
-      )
-        ctx.rightPanel.show(value);
+      if (name === "panel" || name === "bottomPanel") {
+        const bottom = name === "bottomPanel";
+        const panel = bottom ? ctx.bottomPanel : ctx.rightPanel;
+        if (
+          registered.has(
+            bottom ? "workbench.panel.bottom/v1" : "workbench.right/v1",
+          ) &&
+          record(panel) &&
+          typeof panel.show === "function" &&
+          (value === owner || (value === undefined && panel.active === owner))
+        )
+          panel.show(value);
+      }
     }
 
     function rpc({ request, method, params }: RecordValue) {

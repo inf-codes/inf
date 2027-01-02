@@ -269,9 +269,11 @@ export function ToolResult({
               <ActionSwapRollText value={metaKey}>{meta}</ActionSwapRollText>
             </span>
           ) : null}
-          <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground/55">
-            <ActionSwapRollText value={toolKey}>{tool}</ActionSwapRollText>
-          </span>
+          {tool && (
+            <span className="min-w-0 truncate font-mono text-[11px] text-muted-foreground/55">
+              <ActionSwapRollText value={toolKey}>{tool}</ActionSwapRollText>
+            </span>
+          )}
         </span>
         <span
           className={cn(
@@ -282,7 +284,11 @@ export function ToolResult({
           <IconSwap id={status}>
             <StatusIcon status={status} />
           </IconSwap>
-          <ActionSwapRollText value={status}>{statusLabel}</ActionSwapRollText>
+          <span data-slot="tool-status-label">
+            <ActionSwapRollText value={status}>
+              {statusLabel}
+            </ActionSwapRollText>
+          </span>
         </span>
         <motion.span
           aria-hidden="true"

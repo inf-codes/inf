@@ -50,14 +50,13 @@
   min-width: 0;
   height: 100%;
   font-size: 13px;
-  --gh-line: color-mix(in srgb, var(--foreground) 8%, transparent);
+  --gh-line: var(--separator, var(--border));
 }
 .gh-top,
 .gh-controls,
 .gh-tools,
 .gh-tabs,
 .gh-out,
-.gh-chips,
 .gh-pages,
 .gh-search,
 .gh-project-search,
@@ -71,9 +70,8 @@
 }
 .gh-top,
 .gh-controls,
-.gh-chips,
 .gh-project-row {
-  padding: 9px 22px;
+  padding: var(--panel-gutter, 8px) var(--board-inset, 20px);
   border-bottom: 1px solid var(--gh-line);
 }
 .gh-current {
@@ -128,15 +126,9 @@
 .gh-option + .gh-option {
   border-top: 1px solid var(--border);
 }
-.gh-option > span:first-child {
+.gh-option > span:where(:first-child) {
   width: 16px;
   flex-shrink: 0;
-}
-.gh-option:hover,
-.gh-option:focus-visible,
-.gh-project-row:hover,
-.gh-project-row:focus-visible {
-  background: var(--muted);
 }
 .gh-project-row {
   display: grid;
@@ -148,6 +140,12 @@
   padding-block: 14px;
   cursor: pointer;
 }
+.gh-option:hover,
+.gh-option:focus-visible,
+.gh-project-row:hover,
+.gh-project-row:focus-visible {
+  background: var(--muted);
+}
 .gh-controls {
   padding-block: 0;
   justify-content: space-between;
@@ -156,7 +154,7 @@
 }
 .gh-tabs {
   align-self: stretch;
-  gap: 21px;
+  gap: 20px;
 }
 .gh-tabs button {
   position: relative;
@@ -165,14 +163,13 @@
   min-height: 44px;
   cursor: pointer;
 }
-.gh-tabs button[aria-pressed="true"],
-.gh-tabs button:hover {
+.gh-tabs button:where([aria-pressed="true"], :hover) {
   color: var(--foreground);
 }
 .gh-tabs button[aria-pressed="true"]::after {
   content: "";
   position: absolute;
-  inset: auto 0 -1px;
+  inset: auto 0 0;
   height: 2px;
   background: currentColor;
   border-radius: 10px;
@@ -182,7 +179,7 @@
   max-width: 100%;
 }
 .gh-search {
-  height: 31px;
+  height: var(--bar-action, 32px);
   border: 1px solid var(--input);
   border-radius: var(--radius-lg);
   padding: 0 9px;
@@ -199,24 +196,9 @@
   outline: none;
   color: var(--foreground);
 }
-.gh-search button,
-.gh-chips button {
+.gh-search button {
   cursor: pointer;
   color: var(--muted-foreground);
-}
-.gh-chips button {
-  max-width: 100%;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  font-size: 12px;
-  background: var(--muted);
-  padding: 3px 8px;
-  border-radius: 8px;
-}
-.gh-chips strong {
-  font-weight: 500;
-  color: var(--foreground);
 }
 .gh-results {
   min-height: 0;
@@ -253,7 +235,7 @@
 }
 .gh-table td:first-child,
 .gh-table th:first-child {
-  padding-left: 22px;
+  padding-inline-start: var(--board-inset, 20px);
 }
 .gh-id {
   width: 100px;
@@ -275,7 +257,7 @@
   text-align: right;
 }
 .gh-table .gh-start {
-  padding-right: 22px;
+  padding-inline-end: var(--board-inset, 20px);
 }
 .gh-start button {
   color: var(--foreground);
@@ -294,7 +276,7 @@
   font-weight: 500;
   color: var(--foreground);
 }
-.gh-subject:hover > span:first-child {
+.gh-subject:where(:hover) > span:where(:first-child) {
   text-decoration: underline;
   text-underline-offset: 2px;
 }
@@ -383,12 +365,6 @@
     display: flex;
     flex: none;
   }
-  .gh-top,
-  .gh-controls,
-  .gh-chips,
-  .gh-project-row {
-    padding-inline: 14px;
-  }
 }
 @container github (max-width: 580px) {
   .gh-controls {
@@ -414,7 +390,7 @@
     grid-template-columns: 1fr auto;
     align-items: center;
     gap: 3px 8px;
-    padding: 12px 14px;
+    padding: 12px var(--board-inset, 20px);
     border-bottom: 1px solid var(--gh-line);
   }
   .gh-table tbody tr td {
@@ -424,9 +400,6 @@
   }
   .gh-table tbody tr td:is(:first-child, :last-child) {
     padding-inline: 0;
-  }
-  .gh-board .gh-chips button {
-    min-height: 32px;
   }
   .gh-table .gh-heading {
     grid-column: 1 / 3;
@@ -482,14 +455,14 @@
   container: gh-detail / inline-size;
   min-width: 0;
   font-size: 13px;
-  --gh-line: color-mix(in srgb, var(--foreground) 9%, transparent);
+  --gh-line: var(--separator, var(--border));
   --gh-surface: color-mix(in srgb, var(--foreground) 3%, var(--background));
 }
 .gh-detail-page > :not(.gh-item) {
   margin: 20px;
 }
 .gh-item {
-  --gutter: 24px;
+  --gutter: var(--board-inset, 20px);
 }
 .gh-info {
   padding: 8px var(--gutter) 0;
@@ -502,7 +475,7 @@
 .gh-merge-info,
 .gh-post > header,
 .gh-check-list > header,
-.gh-check-list li > *,
+.gh-check-list :where(li) > *,
 .gh-open-checks {
   display: flex;
   align-items: center;
@@ -516,11 +489,6 @@
 .gh-crumb strong {
   color: var(--foreground);
   font-weight: 500;
-}
-.gh-crumb:hover,
-.gh-open-checks:hover {
-  color: var(--foreground);
-  text-decoration: underline;
 }
 .gh-crumb svg {
   flex: none;
@@ -593,11 +561,11 @@
 .gh-info .gh-tabs button {
   flex: none;
 }
-.gh-info .gh-tabs svg {
+.gh-info :where(.gh-tabs) svg {
   width: 16px;
   height: 16px;
 }
-.gh-info .gh-tabs span {
+.gh-info :where(.gh-tabs) span {
   background: color-mix(in srgb, var(--foreground) 10%, transparent);
   border-radius: 99px;
   padding: 0 7px;
@@ -734,6 +702,11 @@
   gap: 2px;
   font-size: 12px;
 }
+.gh-crumb:hover,
+.gh-open-checks:hover {
+  color: var(--foreground);
+  text-decoration: underline;
+}
 .gh-check-list li > * {
   min-height: 34px;
   padding: 6px 12px;
@@ -745,9 +718,6 @@
   flex: none;
 }
 @container gh-detail (max-width: 790px) {
-  .gh-item {
-    --gutter: 14px;
-  }
   .gh-columns:not([hidden]) {
     grid-template-columns: minmax(0, 1fr);
   }

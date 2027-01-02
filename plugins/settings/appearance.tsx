@@ -27,6 +27,8 @@ import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
 import {
@@ -120,6 +122,63 @@ export function useAppearance() {
 }
 
 type Draft = { id?: string; initial: NamedTheme };
+
+export function ThemeShortcut() {
+  const { t: tr } = useI18n("ui");
+  const { selected, select, themes } = useThemes();
+  const [failed, fail] = useState(false);
+  const preferred = useSyncExternalStore(onModeChange, systemMode);
+  const Icon =
+    (selected === "system" ? preferred : selected) === "light" ? Moon : Sun;
+  const choices = [
+    { id: "system", name: tr("Follow system") },
+    ...Object.entries(modes).map(([id, name]) => ({ id, name: tr(name) })),
+    ...themes,
+  ];
+  return (
+    <DropdownMenu>
+      <DropdownMenuTrigger
+        render={
+          <Button
+            data-status-theme=""
+            size="icon-sm"
+            variant="ghost"
+            className="size-6"
+            aria-label={tr("Theme")}
+            title={tr("Theme")}
+          />
+        }
+      >
+        <Icon className="size-3.5" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        side="top"
+        align="end"
+        sideOffset={6}
+        className="max-h-[min(60vh,var(--available-height))] max-w-64 overflow-y-auto"
+      >
+        <DropdownMenuRadioGroup
+          value={selected}
+          onValueChange={(id) => {
+            try {
+              select(id);
+              fail(false);
+            } catch {
+              fail(true);
+            }
+          }}
+        >
+          {choices.map(({ id, name }) => (
+            <DropdownMenuRadioItem key={id} value={id} closeOnClick>
+              <span className="truncate">{name}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+      {failed && <span role="alert">{tr("Could not save your changes.")}</span>}
+    </DropdownMenu>
+  );
+}
 
 export function Appearance() {
   const { t: tr } = useI18n("ui");

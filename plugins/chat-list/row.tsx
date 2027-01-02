@@ -19,6 +19,7 @@ import {
   Bot,
   Folder,
   MessageCirclePlus,
+  MessageSquare,
   Monitor,
   PencilLine,
   Pin,
@@ -111,6 +112,7 @@ export function ChatRow({
   showComputer,
   showLocation,
   compact,
+  condensed,
   withBadges,
   current,
   dialogOpen,
@@ -127,6 +129,7 @@ export function ChatRow({
   showComputer: boolean;
   showLocation: boolean;
   compact: boolean;
+  condensed: boolean;
   withBadges: boolean;
   current: boolean;
   dialogOpen: boolean;
@@ -190,7 +193,7 @@ export function ChatRow({
     <bdi
       className={`col-span-full min-w-0 truncate text-foreground/90 leading-5 ${compact ? "flex-1 text-sm md:pointer-fine:text-[0.8125rem]" : "text-[0.9375rem] md:pointer-fine:text-sm"}`}
       dir="auto"
-      title={chat.title}
+      title={condensed ? [chat.title, description].join("\n") : chat.title}
     >
       {chat.title}
     </bdi>
@@ -289,6 +292,7 @@ export function ChatRow({
           aria-current={current ? "page" : undefined}
           aria-label={chat.title}
           data-chat-result=""
+          data-condensed={condensed || undefined}
           disabled={source.offline}
           onClick={open}
         >
@@ -298,7 +302,19 @@ export function ChatRow({
             {current && (
               <Selection group="current-chat" className="chat-highlight" />
             )}
-            {compact ? (
+            {condensed ? (
+              <>
+                {turn && lastAgent ? (
+                  <LastAgent label={lastAgent} providerId={turn.providerId} />
+                ) : (
+                  <MessageSquare
+                    aria-hidden="true"
+                    className="size-3.5 shrink-0"
+                  />
+                )}
+                {title}
+              </>
+            ) : compact ? (
               <>
                 <AgentIcon provider={turn?.providerId} />
                 {title}
@@ -327,7 +343,7 @@ export function ChatRow({
             ) : null}
           </span>
           {!compact && showLocation && title}
-          {(!compact || withBadges) && (
+          {((!compact && !condensed) || tree || withBadges) && (
             <>
               <span className="col-start-1 flex min-h-4 min-w-0 items-center gap-1.5 leading-4">
                 {!showLocation && worktree}
@@ -352,7 +368,7 @@ export function ChatRow({
                     </bdi>
                   )}
               </span>
-              {!compact && (
+              {!compact && !condensed && (
                 <span className="col-start-4 flex items-center gap-1.5 ps-1.5 text-muted-foreground/80">
                   <span title={source.name}>
                     <Monitor className="size-3.5" />

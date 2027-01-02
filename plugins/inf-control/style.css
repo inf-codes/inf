@@ -1,2 +1,71 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind compiles the utilities for this view. */
 @tailwind utilities;
+
+.chat-task-strip {
+  height: 38px;
+  border-color: var(--border);
+}
+@media (pointer: coarse) {
+  .chat-task-strip {
+    height: 46px;
+  }
+  [data-chat-link] > button:last-child {
+    width: 36px;
+    height: 36px;
+  }
+}
+
+[data-composer-actions] > [data-chat-link] {
+  order: -1;
+  flex: 1;
+  gap: 0;
+}
+[data-composer-actions] > [data-chat-tasks]:not(:only-child) {
+  flex: none;
+}
+[data-chat-tasks]:not(:only-child) > button > bdi,
+[data-chat-tasks]:not(:only-child) > button > svg:last-child {
+  display: none;
+}
+@container composer-actions (width < 36rem) {
+  [data-chat-tasks]:not(:only-child) .chat-task-label {
+    display: none;
+  }
+  .chat-task-strip > button:first-child {
+    gap: 6px;
+    padding-inline: var(--panel-gutter, 8px);
+  }
+}
+@container composer-actions (width < 25rem) {
+  [data-chat-link] > button:first-child > svg {
+    display: none;
+  }
+  [data-chat-link] > button:first-child {
+    padding-inline-end: 0;
+  }
+}
+
+.task-location {
+  min-height: var(--panel-row, 49px);
+  padding-inline: var(--panel-inset, 20px);
+  border-color: var(--separator, var(--border));
+}
+.task-scroll {
+  padding: 0 var(--panel-gutter, 8px) 12px;
+}
+.task-threads > li + li {
+  border-top: 1px solid var(--separator, var(--border));
+}
+.task-threads p {
+  font-size: 13px;
+  line-height: 20px;
+}
+.task-threads button[aria-expanded] {
+  flex-shrink: 0;
+}
+@media (pointer: coarse) {
+  .task-threads p {
+    font-size: 14px;
+    line-height: 22px;
+  }
+}

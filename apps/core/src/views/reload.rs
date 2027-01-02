@@ -5,6 +5,35 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 
 impl Core {
+    // The local compiler can change a UI-only version without rebuilding
+    // the offline seed. Peers still need a separately signed, matching file.
+    pub fn reload_bundled_view(&self, id: &str, version: &str) -> Result<()> {
+        if self.0.official.configured() {
+            return Ok(());
+        }
+        let next = semver::Version::parse(version).map_err(|_| super::invalid())?;
+        if !next.pre.is_empty() || !next.build.is_empty() {
+            return Err(super::invalid());
+        }
+        let mut views = self.0.views.write().unwrap();
+        let base = views
+            .bundled
+            .get(id)
+            .filter(|b| !b.unified)
+            .ok_or_else(super::invalid)?;
+        if base.version == version {
+            return Ok(());
+        }
+        let db = self.0.db.read()?;
+        if market_owns(&db, id)? || pending(&db, id)? || views.selection(&db, id)?.active.is_some()
+        {
+            return Ok(());
+        }
+        emit(&db, "view.changed", json!({"id":id}))?;
+        views.bundled.get_mut(id).unwrap().version = version.to_owned();
+        Ok(())
+    }
+
     pub fn reload_bundled_server(&self, id: &str, data: &Value) -> Result<()> {
         let busy = || Error::new("plugin_busy", "Waiting for active plugin work");
         let restart = || {
@@ -13,7 +42,7 @@ impl Core {
                 "Rebuild the desktop for this manifest change",
             )
         };
-        if self.0.official.status().is_some() {
+        if self.0.official.configured() {
             return Err(Error::new(
                 "official_plugins",
                 "Set INF_OFFICIAL_CATALOG=off for local server edits",

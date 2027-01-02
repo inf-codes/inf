@@ -63,6 +63,7 @@ export function SubagentRows({
       />
       <ul
         id={listId}
+        data-agent-branch=""
         hidden={collapsed}
         aria-label={tr("Subagents")}
         className="col-span-full row-start-2 m-0 ms-4 mt-1 list-none p-0"
@@ -72,7 +73,7 @@ export function SubagentRows({
             agent.name || agent.task || ["Agent", index + 1].join(" ");
           const status = agentStatus(row, agent.status);
           return (
-            <li key={agent.id} className="min-w-0">
+            <li key={agent.id} className="relative min-w-0">
               <Button
                 type="button"
                 variant="ghost"

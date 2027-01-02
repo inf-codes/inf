@@ -21,14 +21,12 @@ export function gateway(
     if (req.headers.get("content-type")?.split(";")[0] !== "application/json")
       return denied(415);
     const op: unknown = await req.json().catch(() => null);
-    if (!isOperation(op)) return denied(400);
+    if (!isOperation(op) || op.op === "voice" || op.op === "connector")
+      return denied(400);
     try {
       const result = await run(
         op,
-        AbortSignal.any([
-          req.signal,
-          AbortSignal.timeout(op.op === "wait" ? 78000 : 9000),
-        ]),
+        AbortSignal.any([req.signal, AbortSignal.timeout(9000)]),
       );
       const body = JSON.stringify(result);
       if (

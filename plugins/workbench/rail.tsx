@@ -106,7 +106,13 @@ interface Drag {
   y: number;
 }
 
-export function ToolRail({ children }: { children: ReactNode }) {
+export function ToolRail({
+  children,
+  desktop,
+}: {
+  children: ReactNode;
+  desktop: boolean;
+}) {
   const { t: tr } = useI18n("ui");
   const { rail, tools } = useTools();
   const [prefs, setPrefs] = useState(saved);
@@ -119,8 +125,15 @@ export function ToolRail({ children }: { children: ReactNode }) {
   const moved = useRef(false);
 
   // Retain the positions of disabled plugins when rearranging other tools.
+  const initial = desktop
+    ? [...tools].sort(
+        (a, b) =>
+          Number(a.button.dataset.railGroup === "bottom") -
+          Number(b.button.dataset.railGroup === "bottom"),
+      )
+    : tools;
   const order = Array.from(
-    new Set([...prefs.order, ...tools.map((tool) => tool.id)]),
+    new Set([...prefs.order, ...initial.map((tool) => tool.id)]),
   );
   const sorted = [...tools].sort(
     (a, b) => order.indexOf(a.id) - order.indexOf(b.id),
@@ -135,6 +148,12 @@ export function ToolRail({ children }: { children: ReactNode }) {
       button.setAttribute("aria-keyshortcuts", "Alt+ArrowUp Alt+ArrowDown");
       button.toggleAttribute("data-rail-hidden", !visible.includes(tool));
       button.toggleAttribute("data-rail-first", tool === visible[0]);
+      button.toggleAttribute(
+        "data-rail-bottom",
+        desktop &&
+          button.dataset.railGroup === "bottom" &&
+          tool === visible.at(-1),
+      );
       // Keep customization, update notices and Settings at the end.
       button.style.order = String(index - sorted.length - 1);
     }

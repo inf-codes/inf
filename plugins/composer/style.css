@@ -1,18 +1,6 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind v4 utilities are compiled per plugin. */
 @tailwind utilities;
 
-/* Resolve the theme colors on the parent before tinting the widget slot.
-   The same cards in the timeline and in dialogs keep their normal fill. */
-[data-chat-composer]:not([data-new-chat]) {
-  --widget-background: color-mix(in srgb, var(--background) 45%, transparent);
-  --widget-card: color-mix(in srgb, var(--card) 55%, transparent);
-
-  & > [data-chat-widgets] {
-    --background: var(--widget-background);
-    --card: var(--widget-card);
-  }
-}
-
 [data-prompt-body]:has([data-composer-prediction]) textarea {
   touch-action: pan-y pinch-zoom;
 }
@@ -84,5 +72,108 @@
   [data-chat-composer] [data-chat-destination] button {
     min-height: 1.5rem;
     height: 1.5rem;
+  }
+}
+
+[data-chat-composer] :is([data-chat-widgets], [data-chat-field]) {
+  max-width: var(--column, 48rem);
+}
+[data-chat-field] form {
+  border-radius: 16px;
+  border-color: var(--border);
+}
+[data-chat-field] form:focus-within {
+  border-color: color-mix(in srgb, var(--foreground) 7%, var(--border));
+}
+@media (min-width: 768px) {
+  [data-chat-destination] {
+    margin-top: 2px;
+  }
+  [data-chat-destination] button {
+    gap: 6px;
+    border-radius: var(--bar-radius, 8px);
+  }
+  [data-chat-destination] [data-device-status] {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--danger);
+  }
+  [data-chat-destination] [data-device-status="online"] {
+    background: var(--positive, var(--online));
+  }
+  [data-chat-destination] [data-device-status] > * {
+    display: none;
+  }
+}
+.workspace-status [data-context-meter] {
+  order: -2;
+}
+.workspace-status [data-context-meter] [inert],
+.workspace-status [data-context-meter] button[aria-expanded="false"] {
+  height: 24px;
+  padding-inline: 6px;
+  background: transparent;
+  border-color: transparent;
+  color: var(--muted-foreground);
+}
+.workspace-status [data-context-meter] button[aria-expanded="false"]:hover {
+  background: var(--accent);
+}
+.workspace-status [data-meter-panel] {
+  bottom: 6px;
+  box-shadow: var(--shadow);
+}
+[data-context-meter] [data-meter-panel] button[aria-expanded="true"] {
+  border-top: 1px solid var(--border);
+  padding-inline: 16px;
+}
+
+/* Related controls from independently mounted plugins share a single row.
+   Expanded details and approval forms stay outside this compact target. */
+[data-composer-actions] {
+  container: composer-actions / inline-size;
+  display: flex;
+  align-items: center;
+  height: 38px;
+  min-width: 0;
+  overflow: clip;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--card);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+[data-composer-actions]:empty {
+  display: none;
+}
+[data-composer-actions] > * {
+  position: relative;
+  height: 100%;
+  min-width: 0;
+  width: auto;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+}
+[data-composer-actions] > :only-child {
+  flex: 1;
+}
+[data-composer-actions] > *::before {
+  content: "";
+  position: absolute;
+  inset-inline-start: -1px;
+  height: 16px;
+  width: 1px;
+  background: var(--border);
+  pointer-events: none;
+}
+[data-chat-composer] [data-composer-actions] button {
+  border-radius: var(--bar-radius, 8px);
+  outline-offset: -2px;
+}
+@media (pointer: coarse) {
+  [data-composer-actions] {
+    height: 46px;
   }
 }

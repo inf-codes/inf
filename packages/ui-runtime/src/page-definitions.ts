@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import type { Selection } from "./index";
 export type Params = Readonly<Record<string, string | number>>;
 export interface Route {
   page: string;
@@ -7,6 +8,8 @@ export interface Route {
 export interface PageProps {
   params: Params;
   active: boolean;
+  /** Existing settings slot used to mount an overlay on Inf 1.3.0. */
+  legacyOverlay?: Selection;
 }
 interface Page {
   id: string;
@@ -25,6 +28,8 @@ interface MenuItem {
   icon?: { body: string; width?: number; height?: number };
   page: string;
   order?: number;
+  /** A 1.3.0 view cannot add a slot on replacement. Reuse its settings page. */
+  legacyOverlay?: boolean;
 }
 export interface NavigationAPI {
   pages: {

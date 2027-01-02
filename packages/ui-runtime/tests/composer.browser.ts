@@ -96,10 +96,10 @@ test("composer keeps drafts, previews attachments and queues a message with expl
         search: getComputedStyle(search).borderTopWidth,
       };
     });
-    const divider = "1px solid rgb(45, 45, 45)";
+    const divider = "1px solid rgb(45, 47, 50)";
     expect(borders).toEqual({
       separators: [divider, divider, divider],
-      panel: compact ? divider : "1px solid rgba(255, 255, 255, 0.12)",
+      panel: compact ? divider : "1px solid rgb(74, 77, 82)",
       inline: "1px solid rgb(11, 22, 33)",
       search: "0px",
     });

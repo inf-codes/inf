@@ -137,6 +137,7 @@ export type PluginRequirement = Pick<
 };
 export type OfficialStatus = {
   active: number;
+  localOnly?: boolean;
   refreshIntervalSeconds?: number;
   pending: number | null;
   failed: boolean;

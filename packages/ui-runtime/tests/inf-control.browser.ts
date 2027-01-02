@@ -45,7 +45,9 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
       });
     };
     const chatTasks = page.getByRole("button", { name: /^Chat tasks/ });
-    const inbox = page.getByRole("dialog", { name: "Chat tasks" });
+    const inbox = page
+      .getByRole("dialog", { name: "Chat tasks" })
+      .or(page.getByRole("complementary", { name: "Chat tasks" }));
     const graph = page.getByRole("main", { name: "Agent Graph" });
 
     await button("Settings").click();
@@ -109,9 +111,23 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
     expect(assignment.chatId).toBe(worker.id);
     await chatTasks.click();
     await inbox.getByText(task, { exact: true }).waitFor();
-    expect(await inbox.getAttribute("data-side")).toBe("right");
+    await inbox
+      .getByRole("tab", { name: "Chat tasks", selected: true })
+      .waitFor();
+    expect(await page.getByRole("dialog", { name: "Chat tasks" }).count()).toBe(
+      0,
+    );
+    const pane = await page.locator("[data-chat-pane]").boundingBox();
+    const dock = await inbox.boundingBox();
+    if (!pane || !dock) throw Error("Missing adjacent chat and task views");
+    expect(pane.x + pane.width).toBe(dock.x);
+    expect(dock.y).toBe(pane.y);
+    expect(dock.height).toBe(pane.height);
+    await inbox.getByRole("tab", { name: "Files" }).click();
+    await page.getByRole("tab", { name: "Chat tasks" }).click();
+    await inbox.getByText(task, { exact: true }).waitFor();
     await inbox.getByText("Task sent", { exact: true }).waitFor();
-    const checkTaskSheet = async (gap: number) => {
+    const checkTaskSheet = async () => {
       await expect
         .poll(() =>
           inbox.evaluate((el) => {
@@ -123,13 +139,18 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
             ];
           }),
         )
-        .toEqual([gap, gap, gap]);
+        .toEqual([0, 0, 0]);
       expect(await inbox.locator('[data-slot="sheet-footer"]').count()).toBe(0);
       expect(
-        await inbox.evaluate((el) => getComputedStyle(el).backdropFilter),
-      ).toContain("blur(");
+        await inbox.evaluate((el) => {
+          const panel = getComputedStyle(el);
+          return [
+            panel.backdropFilter,
+            panel.backgroundColor.startsWith("rgb("),
+          ];
+        }),
+      ).toEqual(["none", true]);
     };
-    await checkTaskSheet(12);
     expect(await inbox.evaluate((el) => el.clientWidth < innerWidth / 2)).toBe(
       true,
     );
@@ -225,8 +246,8 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
         taskId: delivery.taskId,
       }),
     );
-    await checkTaskSheet(8);
-    expect((await inbox.boundingBox())?.x).toBe(8);
+    await checkTaskSheet();
+    expect((await inbox.boundingBox())?.x).toBe(0);
     await shot("inf-control-tasks-mobile");
     await page.setViewportSize({ width: 1200, height: 800 });
     await shot("inf-control-thread-desktop");
@@ -278,8 +299,15 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
         .locator("[data-chat-widgets]")
         .evaluate((el) => el.scrollWidth <= el.clientWidth),
     ).toBe(true);
-    // Probe the painted result. A viewport can extend under the entire
-    // composer while a mask or clip still hides every message behind it.
+    const toolbar = page.locator("[data-composer-actions]");
+    const controls = await toolbar
+      .locator(":scope > *")
+      .evaluateAll((items) =>
+        items.map((item) => item.getBoundingClientRect().y),
+      );
+    expect(controls.length).toBeGreaterThanOrEqual(2);
+    expect(Math.max(...controls) - Math.min(...controls)).toBeLessThan(2);
+    // Messages must not show through the action bar, field or destination.
     await page.mouse.move(1, 1);
     const viewport = page.locator("[data-slot=message-viewport]");
     await viewport.evaluate((el) => (el.scrollTop = 0));
@@ -307,7 +335,7 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
         });
       const dark = await sample("black");
       const light = await sample("white");
-      expect(dark.equals(light), surface.toString()).toBe(false);
+      expect(dark.equals(light), surface.toString()).toBe(true);
     }
     await jump.click();
     await jump.waitFor({ state: "hidden" });

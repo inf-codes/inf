@@ -3,7 +3,9 @@ import { createHash, generateKeyPairSync, sign } from "node:crypto";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
 import { newProfile, root } from "../../../apps/core/tests/harness";
+import { version as clientVersion } from "../../../package.json";
 import { Client, LocalViews, Registry, verifyRelease } from "../src";
+import { mobileHarness } from "./mobile-harness";
 
 const id = "studio.panel";
 const permissions = ["chats.read"];
@@ -17,6 +19,7 @@ function release(
   version: string,
   serverDigest?: string,
   minAppVersion?: string,
+  slot = "workbench.tools/v1",
 ) {
   const manifest = {
     id,
@@ -25,11 +28,11 @@ function release(
     minAppVersion,
     permissions,
     ...(serverDigest !== undefined ? { unified: true, serverPermissions } : {}),
-    requires: { uiApi: "^1.0.0", slots: ["workbench.tools/v1"] },
+    requires: { uiApi: "^1.0.0", slots: [slot] },
   };
   const payload = JSON.stringify({
     manifest,
-    js: `window.__INF_UI__.stage(${JSON.stringify(manifest)}, ui => ui.slots.add("workbench.tools/v1", () => "${id}@${version}"))`,
+    js: `window.__INF_UI__.stage(${JSON.stringify(manifest)}, ui => ui.slots.add("${slot}", () => "${id}@${version}"))`,
     css: `:root { --${id.replaceAll(".", "-")}-version: "${version}"; }`,
     serverDigest,
   });
@@ -130,6 +133,121 @@ test("a delayed view catalog from a previous node cannot alter the current works
   expect(views.notice).toBe("");
   stop();
 });
+
+test("Update on the phone retries the selected computer's signed interface without installing a server", async () => {
+  const { browser, page, errors, connect } = await mobileHarness(key);
+  const id = "inf.theme-assist";
+  const version = "9.0.0";
+  const envelope = release(
+    id,
+    version,
+    digest("server"),
+    "1.3.0",
+    "chat.widgets/v1",
+  );
+  const official = { active: 0, localOnly: true, refreshIntervalSeconds: 0 };
+  const calls: string[] = [];
+  let checks = 0;
+  try {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await connect(async (method, params) => {
+      if (method === "network.list")
+        return {
+          mobile: true,
+          configured: true,
+          deviceId: "phone",
+          peers: [{ deviceId: "desktop", role: "node", online: true }],
+        };
+      if (method !== "network.call") return null;
+      const request = params as {
+        peer: string;
+        method: string;
+        params: object;
+      };
+      if (request.peer !== "desktop") throw Error("Wrong computer");
+      switch (request.method) {
+        case "state.snapshot":
+          return {
+            identity: { nodeId: "desktop" },
+            projects: [],
+            workspaces: [],
+            chats: [],
+            messages: [],
+            turns: [],
+            plugins: [
+              {
+                id,
+                version,
+                enabled: true,
+                unified: true,
+                permissions: serverPermissions,
+              },
+            ],
+            viewsRevision: 1,
+            cursor: 1,
+            official,
+          };
+        case "market.list":
+          return { revision: 1, plugins: [], official };
+        case "market.refresh":
+          checks++;
+          calls.push(request.method);
+          return official;
+        case "views.list":
+          expect(request.params).toEqual({ clientVersion });
+          return {
+            revision: 1,
+            views: [
+              {
+                id,
+                enabled: true,
+                unified: true,
+                bundled: true,
+                bundledVersion: version,
+                ...(checks >= 2 && {
+                  version,
+                  permissions,
+                  serverPermissions,
+                  digest: digest(envelope),
+                }),
+              },
+            ],
+          };
+        case "views.get":
+          calls.push(request.method);
+          expect(request.params).toEqual({
+            id,
+            version,
+            unified: true,
+            clientVersion,
+          });
+          return { envelope };
+        default:
+          if (/^(views|market|plugins)\./.test(request.method))
+            calls.push(request.method);
+          return [];
+      }
+    });
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    await button("Plugins").click();
+    await page
+      .getByText(/Plugin versions don't match: Theme suggestions/)
+      .waitFor();
+    await button("Update").click();
+    await page
+      .getByText(/matching signed plugin files in its local catalog/)
+      .waitFor();
+    expect(calls).toEqual(["market.refresh"]);
+    await button("Update").click();
+    await page.getByText("Plugin interfaces updated.").waitFor();
+    expect(await page.getByRole("alert").count()).toBe(0);
+    expect(calls).toEqual(["market.refresh", "market.refresh", "views.get"]);
+    expect(errors).toEqual([]);
+  } finally {
+    await browser.close();
+  }
+}, 25000);
 
 test(
   "phone installs, disables and rolls back server and signed UI plugins on the selected node",

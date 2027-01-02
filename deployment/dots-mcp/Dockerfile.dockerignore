@@ -1,0 +1,10 @@
+**
+!plugins/dots/protocol.ts
+!plugins/dots/control/commands.ts
+!plugins/dots/control/tools.ts
+!plugins/dots/mcp/device.ts
+!plugins/dots/mcp/oauth.ts
+!plugins/dots/mcp/pages.ts
+!plugins/dots/mcp/protocol.ts
+!plugins/dots/mcp/server.ts
+!plugins/dots/mcp/store.ts

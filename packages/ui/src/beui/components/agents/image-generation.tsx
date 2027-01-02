@@ -25,7 +25,7 @@ export interface ImageGenerationProps {
   children?: ReactNode;
   /** Accessible controls over the media, outside the animated image layer. */
   mediaAction?: ReactNode;
-  /** Generation stage. Sets the dither overlay, media blur and status line. Default: "generating" */
+  /** Generation stage. Sets the dither overlay and status line. Default: "generating" */
   status?: ImageGenerationStatus;
   /** Accessible description. Defaults to a description derived from prompt. */
   label?: string;
@@ -73,15 +73,15 @@ const MEDIA_STATE: Record<
   ImageGenerationStatus,
   { filter: string; opacity: number; scale: number }
 > = {
-  queued: { filter: "blur(4px) saturate(0.75)", opacity: 0, scale: 1.02 },
-  generating: { filter: "blur(3px) saturate(0.85)", opacity: 0, scale: 1.015 },
+  queued: { filter: "saturate(0.75)", opacity: 0, scale: 1.02 },
+  generating: { filter: "saturate(0.85)", opacity: 0, scale: 1.015 },
   refining: {
-    filter: "blur(1.5px) saturate(0.95)",
+    filter: "saturate(0.95)",
     opacity: 0.62,
     scale: 1.005,
   },
-  complete: { filter: "blur(0px) saturate(1)", opacity: 1, scale: 1 },
-  error: { filter: "blur(2px) saturate(0.5)", opacity: 0.28, scale: 1 },
+  complete: { filter: "saturate(1)", opacity: 1, scale: 1 },
+  error: { filter: "saturate(0.5)", opacity: 0.28, scale: 1 },
 };
 
 const OVERLAY_OPACITY: Record<ImageGenerationStatus, number> = {

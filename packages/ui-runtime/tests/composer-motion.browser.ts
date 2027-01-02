@@ -135,7 +135,17 @@ test("the prompt menu and context meter animate in both directions and respect r
     for (const width of [1150, 320]) {
       await page.setViewportSize({ width, height: 780 });
       await plus.waitFor();
-      await meter.waitFor();
+      // Wait for the responsive layout to move the meter to its new host.
+      await page
+        .locator(
+          width === 320
+            ? "[data-chat-composer] [data-context-meter]"
+            : ".workspace-status [data-context-meter]",
+        )
+        .waitFor();
+      const closedWidth = (await meter.boundingBox())?.width;
+      if (width === 320) expect(closedWidth).toBe(32);
+      else expect(closedWidth).toBeGreaterThan(48);
       const opening = await sample("plus", `plus-in-${width}`, 460);
       expect(opening.some((row) => row.rotation > 0 && row.rotation < 45)).toBe(
         true,
@@ -187,10 +197,30 @@ test("the prompt menu and context meter animate in both directions and respect r
           return box.x >= 0 && box.right <= innerWidth;
         }),
       ).toBe(true);
+      if (width > 768) {
+        const panel = page.locator("[data-meter-panel]");
+        expect(
+          await panel.evaluate((node) => {
+            const card = node.getBoundingClientRect();
+            const content = node.querySelector("p")?.getBoundingClientRect();
+            const footer = node
+              .querySelector("button")
+              ?.getBoundingClientRect();
+            return (
+              !!content &&
+              !!footer &&
+              content.left - card.left >= 16 &&
+              content.top - card.top >= 16 &&
+              footer.height >= 36 &&
+              innerHeight - card.bottom >= 6
+            );
+          }),
+        ).toBeTrue();
+      }
       await shot(`context-${width}`);
       const fold = await sample("close", `context-out-${width}`, 600);
       expect(fold.some((row) => row.width > 40 && row.width < 270)).toBe(true);
-      expect(fold.at(-1)?.width).toBe(32);
+      expect(fold.at(-1)?.width).toBe(Math.round(closedWidth ?? 0));
       await meter.waitFor();
     }
     await plus.press("ArrowDown");
@@ -254,10 +284,11 @@ test("the historical editor keeps typed text, queues concurrent attachment reads
   const { home, browser, errors, connect } = await desktopHarness();
   const page = browser.pages()[0];
   const id = "inf.provider-codex";
+  const path = `/Users/demo/Library/Application Support/${"atlas-".repeat(12)}/scratch`;
   const state: Snapshot = {
     identity: { nodeId: "local", deviceId: "Mac", networkId: "network" },
-    projects: [{ id: "repo", path: "/repo", name: "Atlas" }],
-    workspaces: [{ id: "ws", path: "/repo", projectId: "repo" }],
+    projects: [{ id: "repo", path, name: "Atlas" }],
+    workspaces: [{ id: "ws", path, projectId: "repo" }],
     chats: [
       {
         id: "chat",
@@ -350,6 +381,27 @@ test("the historical editor keeps typed text, queues concurrent attachment reads
     await button("Workspace write").waitFor();
     await button("Working folder · Atlas · Mac").click();
     await page.getByText("Working folder on Mac", { exact: true }).waitFor();
+    const folder = page.getByRole("dialog", { name: "Atlas" });
+    const location = folder.locator("code");
+    expect(await location.textContent()).toBe(path);
+    expect(
+      await location.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await page.evaluate(() => {
+      Object.defineProperty(navigator, "clipboard", {
+        configurable: true,
+        value: {
+          writeText: async (text: string) => {
+            document.documentElement.dataset.folder = text;
+          },
+        },
+      });
+    });
+    await button("Copy path").click();
+    await button("Path copied").waitFor();
+    expect(
+      await page.evaluate(() => document.documentElement.dataset.folder),
+    ).toBe(path);
     await page.keyboard.press("Escape");
     await input.focus();
     await input.evaluate((el) => {
@@ -401,6 +453,14 @@ test("the historical editor keeps typed text, queues concurrent attachment reads
     await screenshot("attachments");
     await page.setViewportSize({ width: 320, height: 680 });
     await screenshot("attachments-320");
+    await button("Working folder · Atlas · Mac").click();
+    await expect.poll(async () => (await folder.boundingBox())?.x).toBe(12);
+    expect((await folder.boundingBox())?.width).toBe(296);
+    expect(await location.textContent()).toBe(path);
+    expect(
+      await location.evaluate((el) => el.scrollWidth <= el.clientWidth),
+    ).toBe(true);
+    await page.keyboard.press("Escape");
     expect(await input.evaluate((el) => el.clientHeight)).toBeGreaterThan(36);
     await input.press("ControlOrMeta+a");
     await input.press("Backspace");

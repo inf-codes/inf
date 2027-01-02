@@ -42,7 +42,7 @@ export const ActivityButton = memo(function ActivityButton({
             disabled={disabled}
             onClick={onClick}
           >
-            {active && (
+            {active && !compact && (
               <span
                 aria-hidden="true"
                 className="ui-pop pointer-events-none absolute inset-0 -z-10 rounded-[inherit] bg-primary"

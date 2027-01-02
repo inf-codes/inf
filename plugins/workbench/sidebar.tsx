@@ -1,10 +1,24 @@
 import { validPreference } from "@inf.codes/plugin-preferences/contract";
+import {
+  Sheet,
+  SheetContent,
+  SheetTitle,
+} from "@inf.codes/ui/components/sheet";
 import { onPreference, savePreference } from "@inf.codes/ui/lib/preferences";
 import { type Selection, Slot, useI18n } from "@inf.codes/ui-runtime";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-const leftWidth = "inf.workbench.sidebar-width";
-const rightWidth = "inf.workbench.right-width";
+import type { RightPane } from "./panels";
+
+const keys = {
+  left: "inf.workbench.sidebar-width",
+  right: "inf.workbench.right-width",
+  bottom: "inf.workbench.panel-height",
+};
+type Side = keyof typeof keys;
+const limit = (value: number, min: number, max: number) =>
+  Math.round(Math.min(max, Math.max(min, value)));
+
 function measure() {
   const root =
     typeof document === "undefined" ? undefined : document.documentElement;
@@ -13,34 +27,34 @@ function measure() {
   const bar = root?.dataset.verticalBar;
   const read = (key: string) =>
     Number.parseFloat(root?.style.getPropertyValue(`--bar-${key}`) ?? "") || 0;
-  const available = viewport - (bar ? read("inset") : 56);
+  const available = viewport - (bar ? read("inset") : viewport < 768 ? 0 : 64);
   const division = bar ? read("division") : 0;
   const gap = read("gap");
-  const sheetGap = root
-    ? Number.parseFloat(
-        getComputedStyle(root).getPropertyValue("--sheet-gap"),
-      ) || 0
-    : 0;
-  // Only align a real two-pane layout. Never squeeze chat into a sliver in
-  // a narrow window while UIKit moves the app between displays.
   const folded = division >= 224 && division + gap + 336 <= available;
-  const auto = mobile
-    ? Math.max(228, Math.min(296, Math.round(available * 0.28)))
-    : Math.max(264, Math.min(324, Math.round(viewport * 0.24)));
-  const max = Math.min(480, Math.max(224, available - 354));
   return {
     viewport,
-    sheetGap,
+    desktop: viewport >= 768 && !mobile && !bar,
     sheetWidth: Math.floor(viewport - (bar ? read("inset") : 0)),
-    auto,
-    max,
+    auto: mobile
+      ? limit(available * 0.28, 228, 296)
+      : limit(viewport * 0.225, 260, 344),
+    max: limit(available - 340, 224, 480),
     fold: folded ? { division, gap } : null,
   };
 }
 
-function useSavedWidth(key: string) {
-  const parse = (value: string | null) =>
-    value !== "auto" && validPreference(key, value) ? Number(value) : undefined;
+export function usePanelSize(side: Side) {
+  const key = keys[side];
+  function parse(value: string | null) {
+    // Height follows this display. Widths retain their existing synced limits.
+    if (!value || value === "auto") return;
+    if (
+      side === "bottom"
+        ? /^[1-9]\d{2,4}$/.test(value)
+        : validPreference(key, value)
+    )
+      return Number(value);
+  }
   const [custom, set] = useState(() => {
     try {
       return parse(localStorage.getItem(key));
@@ -48,66 +62,100 @@ function useSavedWidth(key: string) {
       return undefined;
     }
   });
+  const [preview, resize] = useState<number>();
   useLayoutEffect(() => onPreference(key, (value) => set(parse(value))), [key]);
-  return custom;
+  return {
+    custom: preview ?? custom,
+    resize,
+    commit(value?: number) {
+      resize(undefined);
+      savePreference(key, value === undefined ? "auto" : String(value));
+    },
+  };
 }
 
-function Divider({
+export function Divider({
   side,
-  width,
+  size,
   min,
   max,
+  target,
 }: {
-  side: "left" | "right";
-  width: number;
+  side: Side;
+  size: number;
   min: number;
   max: number;
+  target: ReturnType<typeof usePanelSize>;
 }) {
   const { t: tr } = useI18n("ui");
-  const drag = useRef<{ start: number; width: number } | null>(null);
-  const direction = side === "right" ? -1 : 1;
-  function change(value?: number) {
-    savePreference(
-      side === "right" ? rightWidth : leftWidth,
-      value === undefined
-        ? "auto"
-        : String(Math.round(Math.min(Math.max(value, min), max))),
-    );
-  }
+  const drag = useRef<{
+    pointer: number;
+    start: number;
+    size: number;
+    next?: number;
+  } | null>(null);
+  const bottom = side === "bottom";
+  const direction = side === "left" ? 1 : -1;
+  const label = bottom
+    ? tr("Resize bottom panel")
+    : side === "right"
+      ? tr("Resize right panel")
+      : tr("Resize sidebar");
+  const back = bottom ? "ArrowUp" : "ArrowLeft";
+  const forward = bottom ? "ArrowDown" : "ArrowRight";
   return (
     <hr
-      aria-label={
-        side === "right" ? tr("Resize right panel") : tr("Resize sidebar")
-      }
-      aria-orientation="vertical"
+      aria-label={label}
+      aria-orientation={bottom ? "horizontal" : "vertical"}
       aria-valuemin={min}
       aria-valuemax={max}
-      aria-valuenow={width}
-      aria-valuetext={`${width} px`}
+      aria-valuenow={size}
+      aria-valuetext={`${size} px`}
       tabIndex={0}
       title={tr("Drag to resize · Double-click to reset")}
-      className={side === "right" ? "right-panel-grip" : "sidebar-grip"}
-      onDoubleClick={() => change()}
+      className={side === "left" ? "sidebar-grip" : `${side}-panel-grip`}
+      data-divider={side}
+      onDoubleClick={() => target.commit()}
       onPointerDown={(event) => {
-        if (event.button !== 0 || !event.isPrimary) return;
+        if (event.button !== 0 || !event.isPrimary || drag.current) return;
         event.preventDefault();
         event.currentTarget.setPointerCapture(event.pointerId);
-        drag.current = { start: event.clientX, width };
+        drag.current = {
+          pointer: event.pointerId,
+          start: bottom ? event.clientY : event.clientX,
+          size,
+        };
       }}
       onPointerMove={(event) => {
         const from = drag.current;
-        if (from && event.currentTarget.hasPointerCapture(event.pointerId))
-          change(from.width + direction * (event.clientX - from.start));
+        if (!from || event.pointerId !== from.pointer) return;
+        const position = bottom ? event.clientY : event.clientX;
+        from.next = limit(
+          from.size + direction * (position - from.start),
+          min,
+          max,
+        );
+        target.resize(from.next);
       }}
-      onLostPointerCapture={() => {
+      onPointerUp={(event) => {
+        if (drag.current?.pointer !== event.pointerId) return;
+        const { next } = drag.current;
         drag.current = null;
+        if (next !== undefined) target.commit(next);
+      }}
+      onLostPointerCapture={(event) => {
+        if (drag.current?.pointer !== event.pointerId) return;
+        drag.current = null;
+        target.resize(undefined);
       }}
       onKeyDown={(event) => {
-        if (event.key === "Enter") change();
-        else if (event.key === "ArrowLeft") change(width - direction * 12);
-        else if (event.key === "ArrowRight") change(width + direction * 12);
-        else if (event.key === "Home") change(min);
-        else if (event.key === "End") change(max);
+        if (event.key === "Enter") target.commit();
+        else if (event.key === back)
+          target.commit(limit(size - direction * 12, min, max));
+        else if (event.key === forward)
+          target.commit(limit(size + direction * 12, min, max));
+        else if (event.key === "Home") target.commit(min);
+        else if (event.key === "End") target.commit(max);
         else return;
         event.preventDefault();
       }}
@@ -116,36 +164,35 @@ function Divider({
 }
 
 export function usePanelWidth(hasPanel: boolean, frameWidth?: number) {
-  const custom = useSavedWidth(leftWidth);
+  const target = usePanelSize("left");
   const [
-    { viewport, auto, max: listLimit, fold, sheetWidth, sheetGap },
+    { viewport, desktop, auto, max: listLimit, fold, sheetWidth },
     resize,
   ] = useState(measure);
   useLayoutEffect(() => {
     const update = () => resize(measure());
     window.addEventListener("resize", update);
-    // The WebView can receive its initial UIKit geometry during React's mount.
     update();
     return () => window.removeEventListener("resize", update);
   }, []);
   const narrow = viewport < 768;
   const splitSpace = (frameWidth ?? sheetWidth) - (fold?.gap ?? 0);
-  // Keep the chat and its tools side by side on tablets. Hide the pinned
-  // list only when three columns cannot fit, or the fold separates two panes.
   const drawer = narrow || (hasPanel && (!!fold || splitSpace < 224 + 700));
   const max =
     hasPanel && !drawer ? Math.min(listLimit, splitSpace - 700) : listLimit;
-  const width = fold?.division ?? Math.min(custom ?? auto, max);
+  const width = fold?.division ?? Math.min(target.custom ?? auto, max);
   const divider = fold ? null : (
-    <Divider side="left" width={width} min={224} max={max} />
+    <Divider side="left" size={width} min={224} max={max} target={target} />
   );
   return {
     width,
+    viewport,
+    desktop,
     gap: fold?.gap ?? 0,
     divider,
     narrow,
     drawer,
-    sheetWidth: sheetWidth - 2 * sheetGap,
+    sheetWidth,
     splitSpace,
   };
 }
@@ -156,45 +203,85 @@ export function RightPanel({
   sheetWidth,
   gap,
   division,
+  viewport,
+  right,
 }: {
   context: Selection;
   available: number;
   sheetWidth: number;
   gap: number;
   division?: number;
+  viewport?: number;
+  right: RightPane;
 }) {
-  const custom = useSavedWidth(rightWidth);
+  const target = usePanelSize("right");
   const panel = context.rightPanel;
   const split = panel?.active && !panel.compact;
   const min = 320;
-  // A compact sheet is portalled to the viewport. The split pane must leave
-  // room for the chat and never include the chat list or the display fold.
   const max = split ? available - 340 : sheetWidth;
   const auto = split
     ? division
       ? available - division
-      : Math.round(available / 2)
+      : Math.round(viewport ? viewport * 0.289 : available / 2)
     : sheetWidth < 640
       ? max
       : Math.min(Math.round(max * 0.9), 640);
-  // Clamping for a smaller window must never overwrite the preferred width.
-  const width = Math.min(max, Math.max(min, custom ?? auto));
-  const divider = max > min && (
-    <Divider side="right" width={width} min={min} max={max} />
+  // Clamping and maximizing never overwrite the user's preferred size.
+  const width =
+    split && right.expanded
+      ? available
+      : limit(target.custom ?? auto, min, max);
+  const divider = max > min && !(split && right.expanded) && (
+    <Divider side="right" size={width} min={min} max={max} target={target} />
   );
   const sheet =
     panel?.compact && panel.active && max > 0
-      ? {
-          style: { width, maxWidth: "var(--sheet-limit)" },
-          divider,
-        }
+      ? { style: { width, maxWidth: "var(--sheet-limit)" }, divider }
       : undefined;
+  const widget = right.widget;
+  const body = widget && (
+    <>
+      {panel?.header?.(widget.closeLabel)}
+      <div
+        className="workspace-panel-content"
+        data-panel-widget={widget.id}
+        ref={right.setMount}
+      />
+    </>
+  );
   return (
     <div
       className={split ? "workspace-right" : "contents"}
       style={split ? { width, marginInlineStart: gap } : undefined}
     >
       {split && divider}
+      {widget &&
+        (split ? (
+          <aside
+            aria-label={widget.name}
+            className="relative flex min-h-0 flex-col"
+          >
+            {body}
+          </aside>
+        ) : (
+          <Sheet
+            open
+            onOpenChange={(open) => {
+              if (!open) right.show();
+            }}
+          >
+            <SheetContent
+              side="right"
+              showCloseButton={false}
+              style={sheet?.style}
+              className="min-w-0 gap-0 bg-sidebar"
+            >
+              {sheet?.divider}
+              <SheetTitle className="sr-only">{widget.name}</SheetTitle>
+              {body}
+            </SheetContent>
+          </Sheet>
+        ))}
       <Slot
         name="workbench.right/v1"
         context={

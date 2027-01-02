@@ -37,9 +37,10 @@ import {
   useI18n,
   useLanguage,
   useViews,
+  type Selection as WorkspaceSelection,
 } from "@inf.codes/ui-runtime";
 import { useEffect, useLayoutEffect, useMemo, useState } from "react";
-import { Appearance, useAppearance } from "./appearance";
+import { Appearance, ThemeShortcut, useAppearance } from "./appearance";
 import {
   UpdateIndicator,
   UpdateSettings,
@@ -359,7 +360,11 @@ function Settings({ active }: PageProps) {
           {t("settings")}
         </h1>
       </header>
-      <main aria-label={t("settings")} className="workspace-panels">
+      <main
+        aria-label={t("settings")}
+        data-settings=""
+        className="workspace-panels"
+      >
         <nav
           aria-label={t("pages")}
           className="workspace-sidebar gap-1 overflow-y-auto p-3 max-md:hidden"
@@ -412,7 +417,10 @@ function Settings({ active }: PageProps) {
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
             data-list-viewport=""
           >
-            <div className="mx-auto mb-2 flex w-full max-w-3xl flex-col gap-5 p-4 pb-8 text-sm [overflow-wrap:anywhere] sm:p-6 sm:pb-4 md:gap-6 lg:p-10 lg:pb-8">
+            <div
+              data-settings-content=""
+              className="mx-auto flex w-full flex-col text-sm [overflow-wrap:anywhere]"
+            >
               <h2 className="ui-title max-md:sr-only">{current?.label}</h2>
               <PageOutlet area={area} visible={active} />
             </div>
@@ -453,7 +461,10 @@ export default defineView((ui) => {
     id: "settings",
     render: Settings,
   });
-  ui.slots.add("workbench.tools/v1", () => (
-    <SettingsButton page={screen} general={page} />
+  ui.slots.add<WorkspaceSelection>("workbench.tools/v1", ({ statusBar }) => (
+    <>
+      <SettingsButton page={screen} general={page} />
+      {statusBar?.end(<ThemeShortcut />)}
+    </>
   ));
 });

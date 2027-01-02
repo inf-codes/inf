@@ -118,7 +118,7 @@ test("GitHub and Dots require credentials before requesting data", async () => {
       token: false,
       loaded: false,
     });
-    expect(await core.plugin("inf.dots", "catalog")).toEqual({ models: [] });
+    await expect(core.plugin("inf.dots", "catalog")).rejects.toThrow();
     expect(
       await core.plugin("inf.dots", "refresh", {
         expectedRevision: 0,

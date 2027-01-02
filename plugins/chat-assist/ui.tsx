@@ -321,7 +321,7 @@ function PreferencesForm() {
               </span>
             )}
             <Button
-              className="pointer-coarse:h-11"
+              className="settings-action pointer-coarse:h-11"
               type="submit"
               disabled={busy || invalid || conflict || !dirty}
             >

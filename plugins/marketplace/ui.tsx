@@ -190,11 +190,17 @@ function NodePackages({ active }: PageProps) {
   const warning = missing
     ? viewNotice.replace(
         / Update and restart Inf on (?:both devices|this computer)\./,
-        unavailable === viewNotice
-          ? " Matching signed versions aren’t available on this computer yet."
-          : "",
+        "",
       )
     : viewNotice;
+  const missingHint =
+    missing && unavailable === viewNotice
+      ? catalog?.official?.localOnly
+        ? tr(
+            "This computer needs matching signed plugin files in its local catalog.",
+          )
+        : tr("Matching signed versions aren’t available on this computer yet.")
+      : "";
   const categories = [...new Set(all.map((item) => item.category))].sort();
   const groups = search(all, filters);
   function open(entry: Pick<Entry, "id">) {
@@ -223,21 +229,28 @@ function NodePackages({ active }: PageProps) {
     tabs(rest);
     if (id === selectedId) select(rest[index] ?? rest.at(-1) ?? "");
   }
+  async function refreshCatalog() {
+    if (!catalog?.official) return "";
+    try {
+      await call("market.refresh", {});
+      return "";
+    } catch (reason) {
+      // The selected computer may still have the signed copy we need offline.
+      if (catalog.official.localOnly) return errorMessage(reason);
+      return tr(
+        "Could not check official plugins. Current versions remain available.",
+      );
+    }
+  }
   async function check(report = false) {
     if (!mounted.current || !state) return;
+    let refreshError = "";
     if (report) {
       loadDirectory(true);
-      if (catalog?.official) {
-        try {
-          await call("market.refresh", {});
-        } catch {
-          setError(
-            tr(
-              "Could not check official plugins. Current versions remain available.",
-            ),
-          );
-        }
-      }
+      // The listing and scan below already read both local catalogs.
+      if (!catalog?.official?.localOnly) refreshError = await refreshCatalog();
+      if (!mounted.current) return;
+      setError(refreshError);
     }
     const [remote, local] = await Promise.allSettled([
       readCatalog(),
@@ -248,7 +261,7 @@ function NodePackages({ active }: PageProps) {
     setSyncError("");
     const { feed } = remote.value;
     if (local.status === "rejected") throw local.reason;
-    if (!report) return;
+    if (!report || refreshError) return;
     const available = entries(
       views?.list() ?? [],
       state?.plugins ?? [],
@@ -272,11 +285,11 @@ function NodePackages({ active }: PageProps) {
     const status = available
       ? tr("updateCount", { count: available })
       : tr("No updates available.");
+    const localOnly = !feed.official || feed.official.localOnly;
     setNotice(
-      status +
-        (!feed.official && feed.configured === false
-          ? " " + tr("No server package feed configured.")
-          : ""),
+      localOnly && feed.configured === false
+        ? `${status} ${tr("No server package feed configured.")}`
+        : status,
     );
   }
   async function run(action: () => Promise<void> | void) {
@@ -301,12 +314,16 @@ function NodePackages({ active }: PageProps) {
     if (!views) return;
     void run(async () => {
       setUpdating(true);
+      let refreshError = "";
       try {
+        refreshError = await refreshCatalog();
+        if (!mounted.current) return;
         // scan applies the selected computer's signed, active versions in
         // place. Newer offers still need permission review on their cards.
         await views.scan();
         setNotice(tr("Plugin interfaces updated."));
       } catch (reason) {
+        if (refreshError) setError(refreshError);
         setUnavailable(views.notice);
         throw reason;
       } finally {
@@ -521,7 +538,9 @@ function NodePackages({ active }: PageProps) {
               role="alert"
               className="min-w-0 flex-1 text-danger wrap-anywhere"
             >
-              {[error || syncError, warning].filter(Boolean).join(" · ")}
+              {[error || syncError, warning, missingHint]
+                .filter(Boolean)
+                .join(" · ")}
             </p>
             {(canUpdate || updating) && (
               <Button

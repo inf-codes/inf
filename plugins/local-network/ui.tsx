@@ -187,7 +187,7 @@ export function NetworkPanel({
       {openDevices && (report?.access === "create" || (owner && ready)) && (
         <Button
           type="button"
-          className="justify-self-start pointer-coarse:h-11"
+          className="settings-action justify-self-start pointer-coarse:h-11"
           disabled={saving}
           onClick={openDevices}
         >

@@ -1,17 +1,11 @@
 import { afterEach, expect, test } from "bun:test";
 import dots from "../gateway/server";
-import manifest from "../plugin.json";
+
 import type { Operation } from "../protocol.ts";
 import local from "../server";
 
 const room = "1".repeat(32);
-const turnId = "22222222-2222-4222-8222-222222222222";
-const prompt = {
-  turnId,
-  chatId: "local",
-  providerId: manifest.id,
-  text: "Can you help?",
-};
+const requestId = "22222222-2222-4222-8222-222222222222";
 const first = { id: "one", name: "Robin", room, paused: false };
 const second = { id: "two", name: "Kai", room: "2".repeat(32), paused: false };
 const paused = { id: "three", name: "Ash", room: "3".repeat(32), paused: true };
@@ -28,20 +22,11 @@ afterEach(() => {
 function setup() {
   const values = new Map<string, { value: unknown; revision: number }>();
   const requests: Operation[] = [];
-  const reports: unknown[] = [];
-  const deltas: string[] = [];
   const token = { configured: true, revision: 1 };
-  const turn: Record<string, unknown> = {
-    id: turnId,
-    chatId: "local",
-    providerId: manifest.id,
-    status: "running",
-    initiator: "inf.conversation",
-  };
   const gateway: Record<string, unknown> = {
     directory,
-    send: { id: "sent", request: turnId },
-    wait: { request: turnId, reply },
+    send: { id: "sent", request: requestId },
+
     history: { items: [reply] },
   };
   const errors: Record<string, string> = {};
@@ -68,16 +53,6 @@ function setup() {
         values.set(key, entry);
         return ok(entry);
       }
-      case "turns.get":
-        return ok(turn);
-      case "turn.report":
-        if (turn.status !== "running") return fail("turn_closed");
-        reports.push(input);
-        return ok(null);
-      case "turn.delta":
-        if (turn.status !== "running") return fail("turn_closed");
-        deltas.push(input.text);
-        return ok(null);
       case "companion.request": {
         expect(Object.keys(input).sort()).toEqual(["input", "secret"]);
         expect(input.secret).toEqual({
@@ -111,67 +86,15 @@ function setup() {
   return {
     values,
     requests,
-    reports,
-    deltas,
     token,
-    turn,
     gateway,
     errors,
     bindings,
     hook(fn: typeof afterRequest) {
       afterRequest = fn;
     },
-    async connect() {
-      await dots("refresh", { expectedRevision: 0 });
-      await dots("configure", { expectedRevision: 1, model: first.id });
-    },
-    configured: () => values.get("profile//configured")?.value,
   };
 }
-
-test("one explicit click connects the first active Dot and preserves the room across transport changes", async () => {
-  const s = setup();
-  s.token.configured = false;
-  s.token.revision = 0;
-  s.gateway.directory = { ...directory, dots: [paused, first, second] };
-  expect(await local("catalog", {})).toEqual({ models: [] });
-  expect(await local("status", {})).toMatchObject({
-    token: false,
-    loaded: false,
-    secretRevision: 0,
-  });
-  expect(s.bindings).toEqual([]);
-  expect(
-    await local("refresh", {
-      expectedRevision: 0,
-      secretRevision: 0,
-      connect: true,
-    }),
-  ).toMatchObject({
-    revision: 1,
-    selected: first.id,
-    loaded: true,
-  });
-  expect(s.configured()).toBe(true);
-  expect(await local("catalog", {})).toEqual({
-    models: [
-      { id: "one", name: "Robin", default: true },
-      { id: "two", name: "Kai", default: false },
-    ],
-  });
-  expect(s.requests).toEqual([{ op: "directory" }]);
-  expect(s.bindings).toHaveLength(1);
-  expect(await local("provider.run", prompt)).toEqual({ status: "completed" });
-  expect(s.requests.map((x) => x.op)).toEqual(["directory", "send", "wait"]);
-  expect(s.deltas).toEqual(["Ready."]);
-  s.token.configured = true;
-  s.token.revision = 1;
-  expect(await dots("catalog", {})).toEqual({ models: [] });
-  await dots("refresh", { expectedRevision: 2, connect: true });
-  await expect(dots("provider.run", prompt)).rejects.toMatchObject({
-    code: "dots_room",
-  });
-});
 
 test("missing credentials prompt for setup without retrying or falling back to HTTP", async () => {
   const s = setup();
@@ -198,305 +121,221 @@ test("missing credentials prompt for setup without retrying or falling back to H
     loaded: false,
     revision: 2,
   });
-  expect(s.configured()).toBe(false);
+
   expect(
     await local("refresh", { expectedRevision: 2, connect: true }),
   ).toMatchObject({ needsAccount: true });
   expect(s.requests).toHaveLength(2);
 });
 
-test("empty or paused directories cannot become configured and a refresh preserves the chosen room", async () => {
-  const s = setup();
-  const connect = (expectedRevision: number) =>
-    local("refresh", { expectedRevision, connect: true });
-  for (const [revision, entries] of [[], [paused]].entries()) {
-    s.gateway.directory = { ...directory, dots: entries };
-    expect(await connect(revision)).toMatchObject({
-      loaded: true,
-      selected: "",
-    });
-    expect(s.configured()).toBe(false);
-  }
-  s.gateway.directory = directory;
-  expect(await connect(2)).toMatchObject({ selected: first.id });
-  await local("configure", { expectedRevision: 3, model: second.id });
-  expect(await connect(4)).toMatchObject({ selected: second.id });
-  s.gateway.directory = {
-    ...directory,
-    dots: [first, { ...second, room: "4".repeat(32) }],
-  };
-  expect(await connect(5)).toMatchObject({ selected: "" });
-  expect(s.configured()).toBe(false);
-  expect(s.requests.every((r) => r.op === "directory")).toBe(true);
-});
+const connect = (expectedRevision = 0) =>
+  local("refresh", { expectedRevision, connect: true });
+const message = {
+  dot: "one",
+  text: "Hello",
+  request: requestId,
+  expectedRevision: 1,
+};
+const offer =
+  "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n";
+const start = {
+  dot: "one",
+  action: "start",
+  offer,
+  expectedRevision: 1,
+  connection: 1,
+};
 
-test("a local credential change during discovery invalidates the response", async () => {
+test("a voice receipt survives redelivery, a fresh request UUID, and an uncertain POST", async () => {
   const s = setup();
-  s.hook(() => s.token.revision++);
+  await connect();
+  const key = "a".repeat(64);
+  const voice = { ...message, voiceKey: key, control: 2, expectedRevision: 2 };
   await expect(
-    local("refresh", { expectedRevision: 0, connect: true }),
+    local("message", { ...voice, expectedRevision: 1 }),
   ).rejects.toMatchObject({ code: "revision_conflict" });
-  expect(s.values.size).toBe(0);
-});
-
-test("unconfigured providers never perform discovery on navigation or start a turn", async () => {
-  const s = setup();
-  s.token.configured = false;
-  expect(await dots("status", {})).toEqual({
-    token: false,
-    loaded: false,
-    dots: [],
-    selected: "",
-    revision: 0,
-    secretRevision: 1,
-  });
-  expect(await dots("catalog", {})).toEqual({ models: [] });
-  await expect(dots("refresh", { expectedRevision: 0 })).rejects.toMatchObject({
-    code: "dots_token",
-  });
-  await expect(dots("provider.run", prompt)).rejects.toMatchObject({
-    code: "dots_setup",
-  });
-  expect(s.requests).toEqual([]);
-});
-
-test("explicit directory, selection, stale device edits, model picker and disconnect", async () => {
-  const s = setup();
-  const loaded = await dots("refresh", { expectedRevision: 0 });
-  expect(loaded).toMatchObject({ loaded: true, selected: "", revision: 1 });
-  expect(JSON.stringify(loaded)).not.toContain(room);
-  expect(s.configured()).toBe(false);
-  expect(await dots("catalog", {})).toEqual({ models: [] });
+  await local("configure", { expectedRevision: 1, dot: "one", control: true });
   await expect(
-    dots("configure", { expectedRevision: 0, model: first.id }),
-  ).rejects.toMatchObject({ code: "revision_conflict" });
-  for (const model of [paused.id, "missing"]) {
-    await expect(
-      dots("configure", { expectedRevision: 1, model }),
-    ).rejects.toMatchObject({ code: "dots_unavailable" });
-  }
-  await dots("configure", { expectedRevision: 1, model: second.id });
-  expect(s.configured()).toBe(true);
-  expect(await dots("catalog", {})).toEqual({
-    models: [
-      { id: "one", name: "Robin", default: false },
-      { id: "two", name: "Kai", default: true },
-    ],
+    local("message", { ...voice, voiceKey: "invalid" }),
+  ).rejects.toThrow();
+  s.errors.send = "502";
+  await expect(local("message", voice)).rejects.toMatchObject({
+    code: "dots_transport",
   });
-  await dots("configure", { expectedRevision: 2, model: "" });
-  expect(s.configured()).toBe(false);
-  expect(await dots("catalog", {})).toEqual({ models: [] });
-  expect(s.requests).toEqual([{ op: "directory" }]);
-});
-
-test("a paired direct turn sends only original text, once, then waits for its own receipt", async () => {
-  const s = setup();
-  await s.connect();
-  s.turn.initiator = "device:mobile-1/inf.conversation";
   expect(
-    await dots("provider.run", {
-      ...prompt,
-      model: "two",
-      history: [{ role: "user", text: "private fork" }],
-    }),
-  ).toEqual({ status: "completed" });
-  const target = {
-    owner: "personal",
-    dot: "two",
-    room: second.room,
-    request: turnId,
-  };
-  expect(s.requests).toEqual([
-    { op: "directory" },
-    { op: "send", ...target, text: prompt.text },
-    { op: "wait", ...target, after: "sent" },
-  ]);
-  expect(s.reports).toMatchObject([
-    { model: "two", canSteer: false },
-    { activity: { status: "completed" } },
-  ]);
-  expect(s.deltas).toEqual(["Ready."]);
-  expect(JSON.stringify([...s.values])).not.toContain(prompt.text);
-  // A different default must not silently relink the existing room.
+    await local("message", { ...voice, request: crypto.randomUUID() }),
+  ).toEqual({ duplicate: true });
+  expect(s.requests.filter((r) => r.op === "send")).toHaveLength(1);
+  expect(JSON.stringify([...s.values])).not.toContain(message.text);
+  await local("configure", { expectedRevision: 2, dot: "one", control: false });
   await expect(
-    dots("provider.run", { ...prompt, model: "one" }),
-  ).rejects.toMatchObject({ code: "dots_room" });
-  expect(s.requests.length).toBe(3);
-});
-
-test("room bindings survive account changes, blocking cross-account delivery", async () => {
-  const s = setup();
-  await s.connect();
-  await dots("provider.run", prompt);
-  s.gateway.directory = { ...directory, owner: "other" };
-  await dots("refresh", { expectedRevision: 2 });
-  expect(s.configured()).toBe(false);
-  await dots("configure", { model: "one", expectedRevision: 3 });
-  await expect(dots("provider.run", prompt)).rejects.toMatchObject({
-    code: "dots_room",
-  });
+    local("message", {
+      ...voice,
+      expectedRevision: 3,
+      voiceKey: "b".repeat(64),
+    }),
+  ).rejects.toThrow();
   expect(s.requests.filter((r) => r.op === "send")).toHaveLength(1);
 });
 
-test("history is explicit, chronological, deduplicated and never persisted", async () => {
+test("the first active Dot opens directly without a workspace, turn or model catalog", async () => {
   const s = setup();
-  await s.connect();
-  const mine = { id: "out", at: 12, mine: true, text: "prior" };
-  s.gateway.history = {
-    items: [reply, mine, { ...reply, private: "hide me" }],
-  };
-  expect(await dots("history", { model: "two", expectedRevision: 2 })).toEqual([
-    mine,
+  s.gateway.directory = { ...directory, dots: [paused, first, second] };
+  expect(await local("status", {})).toMatchObject({ loaded: false });
+  expect(s.requests).toEqual([]);
+  const data = await connect();
+  expect(data).toMatchObject({ selected: first.id, loaded: true, voice: true });
+  expect(JSON.stringify(data)).not.toContain(room);
+  expect(JSON.stringify(data)).not.toContain(directory.owner);
+  expect(await local("message", message)).toEqual({
+    id: "sent",
+    request: requestId,
+  });
+  expect(s.requests).toEqual([
+    { op: "directory" },
+    {
+      op: "send",
+      owner: directory.owner,
+      dot: first.id,
+      room,
+      request: requestId,
+      text: "Hello",
+    },
+  ]);
+  expect(await local("history", { dot: "one", expectedRevision: 1 })).toEqual([
     reply,
   ]);
-  expect(s.requests.at(-1)).toEqual({
-    op: "history",
-    owner: "personal",
-    dot: second.id,
-    room: second.room,
-  });
-  expect(JSON.stringify([...s.values])).not.toContain("prior");
-  s.gateway.history = { items: [{ ...mine, mine: "false" }] };
-  await expect(
-    dots("history", { model: "one", expectedRevision: 2 }),
-  ).rejects.toMatchObject({ code: "dots_response" });
+  expect(s.requests.map((x) => x.op)).toEqual(["directory", "send", "history"]);
+  expect(new Set(s.values.keys())).toEqual(new Set(["profile//directory"]));
+  for (const method of ["catalog", "provider.run", "provider.respond"])
+    await expect(local(method, {})).rejects.toThrow();
 });
 
-test("missing, rotated and denied credentials clear the configured flag", async () => {
-  for (const mode of ["missing", "rotation", "403", "401", "409"]) {
-    const s = setup();
-    await s.connect();
-    if (mode === "missing") s.token.configured = false;
-    else if (mode === "rotation") s.token.revision++;
-    else s.errors.send = `HTTPS endpoint returned ${mode}`;
-    await expect(dots("provider.run", prompt)).rejects.toThrow();
-    expect(s.configured()).toBe(false);
-    expect(await dots("catalog", {})).toEqual({ models: [] });
-    expect(s.deltas).toEqual([]);
-  }
-});
-
-test("reject nested plugin, forwarded, closed, retry, attachment and oversized turns before delivery", async () => {
+test("empty and paused directories cannot receive messages, and refreshing keeps the chosen room", async () => {
   const s = setup();
-  await s.connect();
-  const initial = { ...s.turn };
-  for (const changes of [
-    { initiator: "device:mobile/inf.automation/inf.conversation" },
-    { initiator: "inf.conversation/inf.inf-control" },
-    { initiator: null },
-    { origin: {} },
-    { status: "cancelled" },
-    { retryOf: "original" },
-  ]) {
-    Object.assign(s.turn, changes);
-    await expect(dots("provider.run", prompt)).rejects.toThrow();
-    for (const key of Object.keys(changes)) s.turn[key] = initial[key];
+  for (const [rev, dots] of [[], [paused]].entries()) {
+    s.gateway.directory = { ...directory, dots };
+    expect(await connect(rev)).toMatchObject({ selected: "", loaded: true });
+    await expect(
+      local("message", { ...message, expectedRevision: rev + 1 }),
+    ).rejects.toMatchObject({ code: "revision_conflict" });
   }
+  s.gateway.directory = directory;
+  expect(await connect(2)).toMatchObject({ selected: "one" });
+  const changed = await local("configure", { expectedRevision: 3, dot: "two" });
+  expect(changed).toMatchObject({ selected: "two", connection: 4 });
+  expect(await connect(4)).toMatchObject({ selected: "two", connection: 4 });
+  s.gateway.directory = {
+    ...directory,
+    dots: [first, { ...second, room: "9".repeat(32) }],
+  };
+  expect(await connect(5)).toMatchObject({ selected: "" });
+  expect(s.requests.every((op) => op.op === "directory")).toBe(true);
+});
+
+test("a stale floating window cannot send to a different Dot or account", async () => {
+  const s = setup();
+  await connect();
   for (const change of [
-    { attachments: [{ mime: "text/plain", content: "file" }] },
-    { text: "a".repeat(10001) },
-    { model: paused.id },
+    { request: "invalid" },
+    { text: " " },
+    { text: "x".repeat(10001) },
+    { dot: "two" },
+    { expectedRevision: 0 },
   ]) {
-    await expect(
-      dots("provider.run", { ...prompt, ...change }),
-    ).rejects.toThrow();
+    await expect(local("message", { ...message, ...change })).rejects.toThrow();
   }
-  await expect(
-    dots("provider.respond", { ...prompt, answer: "yes" }),
-  ).rejects.toMatchObject({ code: "dots_response" });
-  expect(s.requests).toEqual([{ op: "directory" }]);
-});
-
-test("an uncertain or mismatched ACK never retries, emits a delta or exposes a transport error", async () => {
-  for (const ack of [null, { id: "sent", request: "different" }]) {
-    const s = setup();
-    await s.connect();
-    if (ack === null) s.errors.send = "confidential transport context";
-    s.gateway.send = ack;
-    await expect(dots("provider.run", prompt)).rejects.toThrow(
-      /Check .*messages/,
-    );
-    expect(s.requests.map((r) => r.op)).toEqual(["directory", "send"]);
-    expect(s.deltas).toEqual([]);
-  }
-});
-
-test("cancel after ACK suppresses polling and cancellation during a wait suppresses output", async () => {
-  for (const at of ["send", "wait"] as const) {
-    const s = setup();
-    await s.connect();
-    s.hook((body) => {
-      if (body.op === at) s.turn.status = "cancelled";
-    });
-    await expect(dots("provider.run", prompt)).rejects.toMatchObject({
-      code: "turn_closed",
-    });
-    expect(s.requests.at(-1)?.op).toBe(at);
-    expect(s.deltas).toEqual([]);
-  }
-});
-
-test("delivery without a quick reply completes with a receipt, never a fake assistant message", async () => {
-  const s = setup();
-  await s.connect();
-  s.gateway.wait = { request: turnId, reply: null };
-  expect(await dots("provider.run", prompt)).toEqual({ status: "completed" });
-  expect(s.deltas).toEqual([]);
-  expect(s.reports.at(-1)).toMatchObject({
-    activity: { title: expect.stringContaining("later replies") },
+  s.token.revision = 2;
+  await expect(local("message", message)).rejects.toMatchObject({
+    code: "revision_conflict",
   });
+  expect(s.requests).toEqual([{ op: "directory" }]);
+  expect(await local("status", {})).toMatchObject({ loaded: false });
 });
 
-test("a disconnect or credential rotation during delivery cannot release a late reply", async () => {
-  for (const change of ["directory", "token"]) {
-    const s = setup();
-    await s.connect();
-    s.hook((body) => {
-      if (body.op !== "wait") return;
-      if (change === "directory") {
-        s.values.set("profile//directory", { revision: 3, value: null });
-        s.values.set("profile//configured", { revision: 3, value: false });
-      } else s.token.revision++;
-    });
-    await expect(dots("provider.run", prompt)).rejects.toMatchObject({
-      code: "revision_conflict",
-    });
-    expect(s.deltas).toEqual([]);
-    expect(s.configured()).toBe(false);
-  }
-});
-
-test("a gateway that repeats room or Dot IDs cannot replace the last valid directory", async () => {
+test("a missing acknowledgement is never replayed and a rejected account disconnects", async () => {
   const s = setup();
-  await s.connect();
-  for (const bad of [
-    { ...second, id: first.id },
-    { ...second, room: first.room },
-  ]) {
-    s.gateway.directory = { owner: "personal", dots: [first, bad] };
-    await expect(
-      dots("refresh", { expectedRevision: 2 }),
-    ).rejects.toMatchObject({ code: "dots_response" });
-    expect(await dots("status", {})).toMatchObject({
-      revision: 2,
-      selected: first.id,
-    });
-  }
+  await connect();
+  s.gateway.send = { request: crypto.randomUUID(), id: "wrong" };
+  await expect(local("message", message)).rejects.toMatchObject({
+    code: "dots_response",
+  });
+  expect(s.requests.filter((x) => x.op === "send")).toHaveLength(1);
+  s.errors.history = "403";
+  await expect(
+    local("history", { dot: "one", expectedRevision: 1 }),
+  ).rejects.toMatchObject({ code: "dots_access" });
+  expect(await local("status", {})).toMatchObject({ loaded: false });
 });
 
-test("a mismatched, self-authored or malformed reply cannot become assistant output", async () => {
-  for (const wait of [
-    { request: "stale", reply },
-    { request: turnId, reply: { ...reply, mine: true } },
-    { request: turnId, reply: { ...reply, id: "sent" } },
-    { request: turnId, reply: { ...reply, text: "" } },
+test("call signaling rejects video and stale controls without disconnecting the text room", async () => {
+  const s = setup();
+  await connect();
+  for (const change of [
+    { offer: `${offer}m=video 9 RTP/AVP 96\r\n` },
+    { dot: "two" },
+    { connection: 0 },
+    { offer: "" },
+    { call: "rtc_other" },
   ]) {
-    const s = setup();
-    await s.connect();
-    s.gateway.wait = wait;
-    await expect(dots("provider.run", prompt)).rejects.toMatchObject({
-      code: "dots_response",
-    });
-    expect(s.deltas).toEqual([]);
+    await expect(local("voice", { ...start, ...change })).rejects.toThrow();
   }
+  expect(s.requests).toHaveLength(1);
+  for (const [status, code] of [
+    ["403", "dots_voice_denied"],
+    ["409", "dots_voice_busy"],
+    ["429", "dots_voice_limit"],
+  ]) {
+    s.errors.voice = status;
+    await expect(local("voice", start)).rejects.toMatchObject({ code });
+    expect(await local("status", {})).toMatchObject({ selected: "one" });
+  }
+  s.errors.voice = "200";
+  s.gateway.voice = {
+    call: "rtc_fake",
+    attach: true,
+    answer: offer,
+    extra: "redacted",
+  };
+  expect(await local("voice", start)).toEqual({
+    call: "rtc_fake",
+    attach: true,
+    answer: offer,
+  });
+  s.gateway.voice = { ok: true };
+  for (const action of ["attach", "stop"]) {
+    expect(
+      await local("voice", {
+        dot: "one",
+        connection: 1,
+        expectedRevision: 1,
+        action,
+        call: "rtc_fake",
+      }),
+    ).toEqual({ ok: true });
+  }
+  expect(JSON.stringify([...s.values])).not.toContain("rtc_fake");
+});
+
+test("an operator-pinned gateway only supports text and never receives a call or another token", async () => {
+  const s = setup();
+  expect(
+    await dots("refresh", { expectedRevision: 0, connect: true }),
+  ).toMatchObject({ voice: false, selected: "one" });
+  await expect(dots("voice", start)).rejects.toMatchObject({
+    code: "dots_voice_denied",
+  });
+  await expect(
+    dots("authorize", {
+      expectedRevision: 1,
+      action: "browser",
+      secretRevision: 1,
+    }),
+  ).rejects.toThrow();
+  expect(await dots("message", message)).toEqual({
+    id: "sent",
+    request: requestId,
+  });
+  expect(s.requests.map((x) => x.op)).toEqual(["directory", "send"]);
+  expect(s.bindings).toEqual([]);
 });

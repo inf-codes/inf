@@ -60,17 +60,20 @@ export function Counts({ files }: { files: Change[] }) {
   const partial = counted < total;
   return (
     <span
-      className="inline-flex shrink-0 gap-1 font-mono text-xs tabular-nums"
+      className="git-counts inline-flex shrink-0 gap-1 font-mono text-xs tabular-nums"
       title={
         partial
-          ? `Line counts available for ${counted} of ${total} files`
+          ? tr("Line counts available for {counted} of {total} files", {
+              counted,
+              total,
+            })
           : tr("Lines added and removed")
       }
     >
-      <span className="text-emerald-700 dark:text-emerald-300">+{added}</span>
-      <span className="text-destructive">−{removed}</span>
+      <span className="git-additions">+{added}</span>
+      <span className="text-danger">−{removed}</span>
       {partial && (
-        <span className="text-muted-foreground">
+        <span className="git-partial text-muted-foreground">
           ({counted}/{total})
         </span>
       )}
@@ -92,7 +95,10 @@ export function FileRow({
   open(): void;
 }) {
   const { t: tr } = useI18n("ui");
-  const label = statusLabel(file.status, local);
+  const label = statusLabel(file.status, local)
+    .split(" · ")
+    .map((part) => tr(part))
+    .join(" · ");
   const kind = changeKind(file.status);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   const cancel = useCallback(() => clearTimeout(timer.current), []);
@@ -101,10 +107,10 @@ export function FileRow({
     <Button
       type="button"
       variant="ghost"
-      className="h-9 w-full min-w-0 justify-start gap-2 px-2 font-normal pointer-coarse:min-h-11"
+      className="git-file-row h-9 w-full min-w-0 justify-start gap-2 border-0 font-normal pointer-coarse:min-h-11"
       title={`${file.path} · ${label}`}
       aria-label={`Diff ${file.path}`}
-      aria-description={viewed ? `${label} · Viewed` : label}
+      aria-description={viewed ? `${label} · ${tr("Viewed")}` : label}
       onPointerEnter={(event) => {
         if (preload && event.pointerType !== "touch") {
           cancel();
@@ -123,10 +129,7 @@ export function FileRow({
       }}
     >
       {viewed && (
-        <span
-          className="flex text-emerald-700 dark:text-emerald-300"
-          title={tr("Viewed")}
-        >
+        <span className="git-additions flex" title={tr("Viewed")}>
           <Icon glyph={check} size={16} />
         </span>
       )}
@@ -136,7 +139,7 @@ export function FileRow({
       <Counts files={[file]} />
       <Badge
         variant="outline"
-        className={`shrink-0 text-[11px] font-normal ${kind === "Deleted" || kind === "Conflict" ? "text-destructive" : kind === "New" || kind === "Added" ? "text-emerald-700 dark:text-emerald-300" : "text-muted-foreground"}`}
+        className={`max-w-[35%] truncate text-[11px] font-normal ${kind === "Deleted" || kind === "Conflict" ? "text-danger" : kind === "New" || kind === "Added" ? "git-additions" : "text-muted-foreground"}`}
       >
         {label}
       </Badge>
@@ -283,7 +286,7 @@ function Filters({
             </NativeSelectOption>
             {kinds.map((item) => (
               <NativeSelectOption key={item} value={item}>
-                {item}
+                {tr(item)}
               </NativeSelectOption>
             ))}
           </NativeSelect>
@@ -376,12 +379,15 @@ function Changes({
     );
   return (
     <>
-      <div className="flex flex-col gap-2 border-b px-3 py-2">
+      <div className="git-panel-controls flex flex-col gap-2 border-b">
         <Filters files={files} filters={filters} set={set} />
         <div className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
           <span>
-            {visible.length !== files.length && `${visible.length} of `}
-            {files.length} {files.length === 1 ? tr("file") : tr("files")}
+            {visible.length !== files.length &&
+              tr("{shown} of ", { shown: visible.length })}
+            {tr(files.length === 1 ? "{count} file" : "{count} files", {
+              count: files.length,
+            })}
           </span>
           <Counts files={visible} />
           <span className="ml-auto">
@@ -389,7 +395,7 @@ function Changes({
           </span>
         </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-1.5">
+      <div className="git-file-list min-h-0 flex-1 overflow-y-auto overscroll-contain">
         {visible.map((file) => (
           <FileRow
             key={file.path}
@@ -493,9 +499,12 @@ export function Panel({ review, panel }: PaneProps) {
   }, [review, connection]);
   const content = (
     <>
-      <header className="flex min-w-0 items-center gap-2 border-b bg-sidebar py-2 ps-3 pe-2">
+      {panel.header?.(tr("Close Git changes"))}
+      <header className="git-panel-heading flex min-w-0 shrink-0 items-center gap-2 border-b bg-sidebar">
         <div className="min-w-0 flex-1">
-          <h2 className="font-medium">{tr("Changes")}</h2>
+          {(!panel.header || !status) && (
+            <h2 className="font-medium">{tr("Changes")}</h2>
+          )}
           {status && (
             <span className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground">
               <Icon glyph={branch} size={14} />
@@ -520,18 +529,20 @@ export function Panel({ review, panel }: PaneProps) {
         >
           <Icon glyph={reload} />
         </Button>
-        <Button
-          type="button"
-          size="icon"
-          variant="ghost"
-          title={tr("Close Git changes")}
-          aria-label={tr("Close Git changes")}
-          onClick={() => panel.show()}
-        >
-          <Icon glyph={close} />
-        </Button>
+        {!panel.header && (
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            title={tr("Close Git changes")}
+            aria-label={tr("Close Git changes")}
+            onClick={() => panel.show()}
+          >
+            <Icon glyph={close} />
+          </Button>
+        )}
       </header>
-      <div className="flex items-center gap-2 border-b px-3 py-2">
+      <div className="git-panel-controls flex items-center gap-2 border-b">
         <TargetPicker
           review={review}
           current={status?.branch}

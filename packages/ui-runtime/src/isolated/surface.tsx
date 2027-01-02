@@ -209,6 +209,7 @@ function DocumentSurface({
   const full =
     area === "workbench.pages/v1" ||
     area === "workbench.sidebar.pages/v1" ||
+    name === "workbench.panel.bottom/v1" ||
     name === "workbench.right/v1";
   const inline = !area && !full;
   useLayoutEffect(() => {
@@ -351,9 +352,16 @@ export function Surface(props: SurfaceProps) {
             if (!open) dismiss();
           }}
         >
-          <SheetContent side="right" style={panel.sheet?.style}>
+          <SheetContent
+            side="right"
+            style={panel.sheet?.style}
+            showCloseButton={!panel.header}
+          >
             {panel.sheet?.divider}
-            <SheetTitle style={{ padding: 12 }}>{owner}</SheetTitle>
+            <SheetTitle className={panel.header ? "sr-only" : undefined}>
+              {owner}
+            </SheetTitle>
+            {panel.header?.(`Close ${owner}`)}
             {frame}
           </SheetContent>
         </Sheet>
@@ -369,9 +377,11 @@ export function Surface(props: SurfaceProps) {
           flex: 1,
         }}
       >
-        <Button type="button" size="sm" variant="ghost" onClick={dismiss}>
-          Close {owner}
-        </Button>
+        {panel.header?.(`Close ${owner}`) ?? (
+          <Button type="button" size="sm" variant="ghost" onClick={dismiss}>
+            Close {owner}
+          </Button>
+        )}
         {frame}
       </aside>
     );

@@ -1,3 +1,4 @@
+import chatsIcon from "@iconify-icons/ph/chats";
 import { MessageJumpSlot } from "@inf.codes/ui/agents/message";
 import { Button } from "@inf.codes/ui/components/button";
 import {
@@ -27,6 +28,7 @@ import {
 } from "@inf.codes/ui/components/sheet";
 import {
   type Chat,
+  type ComposerActions,
   type Selection,
   Slot,
   useArea,
@@ -36,6 +38,7 @@ import {
 import { useLayoutEffect, useRef, useState } from "react";
 import {
   active,
+  backend,
   type Delivery,
   deliveryLabel,
   type NamedChat,
@@ -203,14 +206,14 @@ function TaskThread({
         : CircleCheck;
   const title = other?.label || "Unavailable chat";
   return (
-    <li className="min-w-0 rounded-xl border border-input bg-background/60">
+    <li className="min-w-0">
       <div className="flex min-w-0 items-center gap-1 ps-3 pe-1.5 pt-1.5">
         {other ? (
           <Button
             variant="link"
             aria-label={`Open ${title}`}
             title={title}
-            className="h-10 min-w-0 shrink justify-start gap-1 px-0 text-sm font-semibold text-foreground"
+            className="h-9 min-w-0 shrink justify-start gap-1 px-0 font-medium text-foreground"
             onClick={() => {
               close();
               onOpen(other.id);
@@ -263,7 +266,7 @@ function TaskThread({
               target={last.to === chatId ? last.from : last.to}
             />
           </div>
-          <div className="flex flex-wrap items-center gap-1 border-t px-2 py-1.5 text-muted-foreground empty:hidden">
+          <div className="flex flex-wrap items-center gap-1 px-2 pb-2 text-muted-foreground empty:hidden">
             {!closed && (
               <Button
                 variant="secondary"
@@ -321,7 +324,9 @@ function TaskThread({
 export function ChatTasks({
   chat,
   openChat,
-}: {
+  renderAction = (item) => item,
+  rightPanel,
+}: ComposerActions & {
   chat: Chat;
   openChat: Selection["openChat"];
 }) {
@@ -331,7 +336,17 @@ export function ChatTasks({
   const visible = !useArea("workbench.pages/v1").activeId;
   const session = useSession(visible);
   const { busy, data, submit } = session;
-  const [open, setOpen] = useState(false);
+  const [legacyOpen, setOpen] = useState(false);
+  const attach = rightPanel?.attach;
+  const open = attach ? rightPanel?.active === backend : legacyOpen;
+  const name = tr("Chat tasks");
+  const closeLabel = tr("Close chat tasks");
+  const tasks = groupTasks(data?.deliveries ?? [], chat.id);
+  const attached = enabled && visible && online && tasks.length > 0;
+  useLayoutEffect(() => {
+    if (attached && attach)
+      return attach({ id: backend, name, closeLabel, icon: chatsIcon });
+  }, [attach, attached, name, closeLabel]);
   const [stopping, stop] = useState<Delivery>();
   const [reply, respond] = useState<Delivery>();
   const [offset, setOffset] = useState(0);
@@ -339,19 +354,25 @@ export function ChatTasks({
   const popup = useRef<HTMLDivElement>(null);
   const cancelStop = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
+    if (!open) {
+      stop(undefined);
+      respond(undefined);
+      setOffset(0);
+      return;
+    }
     if (popup.current) popup.current.scrollTop = 0;
     if (stopping) cancelStop.current?.focus({ preventScroll: true });
   }, [offset, open, stopping]);
   function close() {
     session.dismiss();
-    setOpen(false);
+    if (attach) rightPanel?.show();
+    else setOpen(false);
     stop(undefined);
     respond(undefined);
     setOffset(0);
   }
   if (!enabled || !visible || !online) return null;
   if (!data) return session.loadError ? <Notice session={session} /> : null;
-  const tasks = groupTasks(data.deliveries, chat.id);
   const proposals = data.proposals.filter((item) => item.chatId === chat.id);
   const link =
     data.open?.sourceChatId === chat.id && data.open.id !== dismissed
@@ -359,6 +380,7 @@ export function ChatTasks({
       : undefined;
   if (!tasks.length && !proposals.length && !link && !open) return null;
   const chats = namedChats(state?.chats ?? []);
+  const linkedChat = link && chats.get(link.chatId);
   const target = (row: Delivery) => (row.to === chat.id ? row.from : row.to);
   const activeTasks = tasks.filter((rows) =>
     rows.some((row) => !row.stopped && active(row.status)),
@@ -368,204 +390,257 @@ export function ChatTasks({
       .filter((row) => row.chainId === stopping?.chainId)
       .flatMap((row) => [row.from, row.to]),
   );
+  const body = open && (
+    <div data-task-panel="" className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {attach && (
+        <div className="task-location flex min-w-0 items-center gap-2 border-b text-xs text-muted-foreground">
+          {stopping ? (
+            <strong>{tr("Stop chain")}</strong>
+          ) : (
+            <>
+              <Monitor aria-hidden="true" className="size-3.5 shrink-0" />
+              <bdi className="truncate">{device}</bdi>
+              <span aria-hidden="true">/</span>
+              <bdi className="min-w-0 truncate">{chat.title}</bdi>
+            </>
+          )}
+        </div>
+      )}
+      <div
+        className="task-scroll min-h-0 flex-1 overflow-y-auto overscroll-contain"
+        ref={popup}
+      >
+        <Notice session={session} />
+        {stopping ? (
+          <>
+            <p className="mb-4 text-sm leading-relaxed wrap-anywhere">
+              {tr("Only tasks and replies for this request on")}{" "}
+              <bdi>{device}</bdi> {tr("will stop. Their history will be kept.")}
+            </p>
+            <ul
+              aria-label={tr("Affected chats")}
+              className="divide-y rounded-xl border border-input bg-background/60 px-3"
+            >
+              {[...affected].map((id) => (
+                <li
+                  key={id}
+                  className="flex items-center gap-2 py-3 text-sm wrap-anywhere"
+                >
+                  <MessageSquareText
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-muted-foreground"
+                  />
+                  <bdi>{chats.get(id)?.label || tr("Unavailable chat")}</bdi>
+                </li>
+              ))}
+            </ul>
+          </>
+        ) : (
+          <>
+            <ul
+              className="task-threads grid min-w-0 grid-cols-1"
+              aria-label={tr("Tasks")}
+            >
+              {tasks.slice(offset, offset + 12).map((rows, index) => (
+                <TaskThread
+                  key={rows[0].taskId}
+                  rows={rows}
+                  chatId={chat.id}
+                  other={chats.get(target(rows[0]))}
+                  initial={
+                    index === 0 || rows.some((row) => active(row.status))
+                  }
+                  busy={busy}
+                  onOpen={openChat}
+                  close={close}
+                  onReply={respond}
+                  onStop={stop}
+                />
+              ))}
+            </ul>
+            {!tasks.length && (
+              <p className="ui-hint text-center">
+                {tr("No recent tasks in this chat.")}
+              </p>
+            )}
+            {(offset > 0 || offset + 12 < tasks.length) && (
+              <div className="mt-4 flex items-center justify-between gap-2">
+                <Button
+                  variant="outline"
+                  className="min-h-10"
+                  disabled={!offset}
+                  onClick={() => setOffset(offset - 12)}
+                >
+                  {tr("Newer")}
+                </Button>
+                <Button
+                  variant="outline"
+                  className="min-h-10"
+                  disabled={offset + 12 >= tasks.length}
+                  onClick={() => setOffset(offset + 12)}
+                >
+                  {tr("Older")}
+                </Button>
+              </div>
+            )}
+          </>
+        )}
+      </div>
+      {stopping && (
+        <SheetFooter className="shrink-0 flex-row justify-end gap-2 border-t px-4 py-3">
+          <Button
+            ref={cancelStop}
+            className="min-h-10"
+            variant="outline"
+            disabled={busy}
+            onClick={() => stop(undefined)}
+          >
+            {tr("Back")}
+          </Button>
+          <Button
+            className="min-h-10"
+            variant="destructive"
+            disabled={busy}
+            onClick={() => submit("stop", { taskId: stopping.taskId }, close)}
+          >
+            {tr("Stop")}
+          </Button>
+        </SheetFooter>
+      )}
+    </div>
+  );
   return (
     <>
       {proposals.map((draft) => (
         <ReviewPrompt key={draft.id} draft={draft} session={session} />
       ))}
-      {link && chats.has(link.chatId) && (
-        <div className="flex min-w-0 items-center gap-2">
-          <Button
-            className="min-h-10 min-w-0 shrink hover:bg-muted/70"
-            variant="outline"
-            onClick={() => {
-              dismiss(link.id);
-              openChat(link.chatId);
-            }}
+      {link &&
+        linkedChat &&
+        renderAction(
+          <div
+            data-chat-link=""
+            className="chat-task-strip flex min-w-0 items-center gap-1 rounded-xl border bg-card"
           >
-            <span className="truncate">
-              {tr("Open")} {chats.get(link.chatId)?.label}
-            </span>
-            <ArrowUpRight />
-          </Button>
-          <Button
-            variant="ghost"
-            className="bg-background hover:bg-muted/70"
-            onClick={() => dismiss(link.id)}
-          >
-            {tr("Dismiss")}
-          </Button>
-        </div>
-      )}
+            <Button
+              type="button"
+              variant="ghost"
+              className="h-full min-w-0 flex-1 justify-start gap-2 rounded-[11px] border-0 px-3 text-xs hover:bg-muted/70"
+              aria-label={tr("Open {name}", { name: linkedChat.label })}
+              title={linkedChat.label}
+              onClick={() => {
+                dismiss(link.id);
+                openChat(link.chatId);
+              }}
+            >
+              <MessageSquareText
+                aria-hidden
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+              <bdi dir="auto" className="flex-1 truncate text-start">
+                {linkedChat.label}
+              </bdi>
+              <ArrowUpRight
+                aria-hidden
+                className="size-3.5 shrink-0 text-muted-foreground"
+              />
+            </Button>
+            <Button
+              type="button"
+              size="icon-sm"
+              variant="ghost"
+              className="me-1 shrink-0 text-muted-foreground"
+              aria-label={tr("Dismiss")}
+              title={tr("Dismiss")}
+              onClick={() => dismiss(link.id)}
+            >
+              <X aria-hidden className="size-3.5" />
+            </Button>
+          </div>,
+        )}
       {!open && <Notice session={session} />}
-      {tasks.length > 0 && (
-        <div className="flex h-10 w-full min-w-0 items-center rounded-xl border border-border bg-background">
-          <Button
-            className="h-full min-w-0 flex-1 justify-start gap-2 rounded-[11px] px-3 text-sm hover:bg-muted/70"
-            variant="ghost"
-            aria-haspopup="dialog"
-            onClick={() => setOpen(true)}
+      {tasks.length > 0 &&
+        renderAction(
+          <div
+            data-chat-tasks=""
+            className="chat-task-strip flex w-full min-w-0 items-center rounded-xl border bg-card"
           >
-            <MessagesSquare aria-hidden="true" className="size-4 shrink-0" />
-            <span className="shrink-0">{tr("Chat tasks")}</span>
-            <bdi className="min-w-0 flex-1 truncate text-start text-xs font-normal text-muted-foreground">
-              {activeTasks[0] && chats.get(target(activeTasks[0][0]))?.label}
-            </bdi>
-            <span className="flex items-center gap-1 text-xs text-muted-foreground">
-              {activeTasks.length
-                ? `${activeTasks.length} active`
-                : tr("History")}
-            </span>
-            <ChevronRight className="size-4" aria-hidden="true" />
-          </Button>
-          {MessageJumpSlot && <MessageJumpSlot />}
-        </div>
-      )}
-      <Sheet
-        open={open && !reply}
-        onOpenChange={(next) => {
-          if (!next && !busy) close();
-        }}
-      >
-        <SheetContent
-          side="right"
-          showCloseButton={false}
-          className="isolate min-w-0 gap-0 border-border bg-popover data-[side=right]:w-full data-[side=right]:sm:max-w-[28rem]"
-        >
-          <SheetHeader className="shrink-0 flex-row items-start justify-between gap-2 border-b p-4 pe-3">
-            <div className="grid min-w-0 gap-1">
-              <SheetTitle className="text-lg font-semibold">
-                {stopping ? tr("Stop chain") : tr("Chat tasks")}
-              </SheetTitle>
-              <SheetDescription className="flex min-w-0 items-center gap-1.5 text-xs">
-                <Monitor aria-hidden="true" className="size-3.5 shrink-0" />
-                <bdi className="truncate">{device}</bdi>
-                <span aria-hidden="true">/</span>
-                <bdi className="min-w-0 truncate">{chat.title}</bdi>
-              </SheetDescription>
-            </div>
-            <SheetClose
-              aria-label={tr("Close chat tasks")}
-              render={
-                <Button
-                  disabled={busy}
-                  variant="ghost"
-                  size="icon"
-                  className="size-10 text-muted-foreground"
-                />
+            <Button
+              className="h-full min-w-0 flex-1 justify-start gap-2 rounded-[11px] border-0 px-3 text-xs hover:bg-muted/70"
+              variant="ghost"
+              aria-haspopup={
+                attach && !rightPanel?.compact ? undefined : "dialog"
+              }
+              aria-expanded={open}
+              aria-label={[
+                tr("Chat tasks"),
+                activeTasks.length || tr("History"),
+              ].join(" · ")}
+              title={tr("Chat tasks")}
+              onClick={() =>
+                attach
+                  ? rightPanel?.show(open ? undefined : backend)
+                  : setOpen(true)
               }
             >
-              <X />
-            </SheetClose>
-          </SheetHeader>
-          <div
-            className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-3 sm:p-4"
-            ref={popup}
+              <MessagesSquare aria-hidden="true" className="size-4 shrink-0" />
+              <span className="chat-task-label shrink-0">
+                {tr("Chat tasks")}
+              </span>
+              <bdi className="min-w-0 flex-1 truncate text-start text-xs font-normal text-muted-foreground">
+                {activeTasks[0] && chats.get(target(activeTasks[0][0]))?.label}
+              </bdi>
+              <span className="flex items-center gap-1 text-xs text-muted-foreground">
+                {activeTasks.length ? activeTasks.length : tr("History")}
+              </span>
+              <ChevronRight className="size-4" aria-hidden="true" />
+            </Button>
+            {MessageJumpSlot && <MessageJumpSlot />}
+          </div>,
+        )}
+      {attach ? (
+        rightPanel?.render?.(backend, body)
+      ) : (
+        <Sheet
+          open={open && !reply}
+          onOpenChange={(next) => {
+            if (!next && !busy) close();
+          }}
+        >
+          <SheetContent
+            side="right"
+            showCloseButton={false}
+            className="isolate min-w-0 gap-0 border-border bg-popover data-[side=right]:w-full data-[side=right]:sm:max-w-[28rem]"
           >
-            <Notice session={session} />
-            {stopping ? (
-              <>
-                <p className="mb-4 text-sm leading-relaxed wrap-anywhere">
-                  {tr("Only tasks and replies for this request on")}{" "}
-                  <bdi>{device}</bdi>{" "}
-                  {tr("will stop. Their history will be kept.")}
-                </p>
-                <ul
-                  aria-label={tr("Affected chats")}
-                  className="divide-y rounded-xl border border-input bg-background/60 px-3"
-                >
-                  {[...affected].map((id) => (
-                    <li
-                      key={id}
-                      className="flex items-center gap-2 py-3 text-sm wrap-anywhere"
-                    >
-                      <MessageSquareText
-                        aria-hidden="true"
-                        className="size-4 shrink-0 text-muted-foreground"
-                      />
-                      <bdi>
-                        {chats.get(id)?.label || tr("Unavailable chat")}
-                      </bdi>
-                    </li>
-                  ))}
-                </ul>
-              </>
-            ) : (
-              <>
-                <ul
-                  className="grid min-w-0 grid-cols-1 gap-3"
-                  aria-label={tr("Tasks")}
-                >
-                  {tasks.slice(offset, offset + 12).map((rows, index) => (
-                    <TaskThread
-                      key={rows[0].taskId}
-                      rows={rows}
-                      chatId={chat.id}
-                      other={chats.get(target(rows[0]))}
-                      initial={
-                        index === 0 || rows.some((row) => active(row.status))
-                      }
-                      busy={busy}
-                      onOpen={openChat}
-                      close={close}
-                      onReply={respond}
-                      onStop={stop}
-                    />
-                  ))}
-                </ul>
-                {!tasks.length && (
-                  <p className="ui-hint text-center">
-                    {tr("No recent tasks in this chat.")}
-                  </p>
-                )}
-                {(offset > 0 || offset + 12 < tasks.length) && (
-                  <div className="mt-4 flex items-center justify-between gap-2">
-                    <Button
-                      variant="outline"
-                      className="min-h-10"
-                      disabled={!offset}
-                      onClick={() => setOffset(offset - 12)}
-                    >
-                      {tr("Newer")}
-                    </Button>
-                    <Button
-                      variant="outline"
-                      className="min-h-10"
-                      disabled={offset + 12 >= tasks.length}
-                      onClick={() => setOffset(offset + 12)}
-                    >
-                      {tr("Older")}
-                    </Button>
-                  </div>
-                )}
-              </>
-            )}
-          </div>
-          {stopping && (
-            <SheetFooter className="shrink-0 flex-row justify-end gap-2 border-t px-4 py-3">
-              <Button
-                ref={cancelStop}
-                className="min-h-10"
-                variant="outline"
-                disabled={busy}
-                onClick={() => stop(undefined)}
-              >
-                {tr("Back")}
-              </Button>
-              <Button
-                className="min-h-10"
-                variant="destructive"
-                disabled={busy}
-                onClick={() =>
-                  submit("stop", { taskId: stopping.taskId }, close)
+            <SheetHeader className="shrink-0 flex-row items-start justify-between gap-2 border-b p-4 pe-3">
+              <div className="grid min-w-0 gap-1">
+                <SheetTitle className="text-lg font-semibold">
+                  {stopping ? tr("Stop chain") : tr("Chat tasks")}
+                </SheetTitle>
+                <SheetDescription className="flex min-w-0 items-center gap-1.5 text-xs">
+                  <Monitor aria-hidden="true" className="size-3.5 shrink-0" />
+                  <bdi className="truncate">{device}</bdi>
+                  <span aria-hidden="true">/</span>
+                  <bdi className="min-w-0 truncate">{chat.title}</bdi>
+                </SheetDescription>
+              </div>
+              <SheetClose
+                aria-label={tr("Close chat tasks")}
+                render={
+                  <Button
+                    disabled={busy}
+                    variant="ghost"
+                    size="icon"
+                    className="size-10 text-muted-foreground"
+                  />
                 }
               >
-                {tr("Stop")}
-              </Button>
-            </SheetFooter>
-          )}
-        </SheetContent>
-      </Sheet>
+                <X />
+              </SheetClose>
+            </SheetHeader>
+            {body}
+          </SheetContent>
+        </Sheet>
+      )}
       {reply && (
         <ReplyForm
           source={chat}

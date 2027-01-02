@@ -1,39 +1,59 @@
 # Dots for Inf
 
-Dots (`inf.dots`) is an optional Inf V1 text provider for a personal Dot with an existing messaging room. Each model choice identifies a Dot. The Dot manages its underlying model.
-
-This adaptation follows the [bb Dots reference](https://github.com/get-bb/bb/tree/main/plugins/dots) at `ac5d625`. The reference describes an experimental, undocumented protocol. **You need an authorized Dots-compatible service and a dedicated credential for your personal account.** A regular model API key or Chat Completions endpoint cannot provide Dot rooms. Never copy browser cookies, session files or credentials from another app.
+[Dots](plugin.json) opens a floating conversation with your personal ChatGPT Dot. It uses the Dot’s existing room. Opening it does not create an Inf chat or change the model in an existing one.
 
 ## Connect
 
-1. Enable **Dots** in **Plugins**. Open **Settings → Dots** and choose **Connect Dots**. Inf reads the list of personal Dots and selects the first active one. Connecting sends no messages. If all Dots are paused or none have a room, activate a Dot in your service and refresh the directory.
-2. On first use, enter your service credentials on the host computer and choose **Save and connect**. You can paste the account JSON into any field to fill all four fields. If your operator supplies a gateway, check the displayed URL and enter its separate gateway token instead. Your token stays on the host when you use a paired device.
-3. Dots is now available in the composer. Change **Default Dot** and choose **Save default** to override the automatic selection. **Refresh directory** preserves that choice while the same Dot and room remain available. Opening Settings or the model picker never contacts the Dots service.
+Use Inf with Core 1.4.0 or later and its matching packaged helper. This integration follows the experimental protocol in [bb Dots](https://github.com/get-bb/bb/tree/847235442a7e9b74685cd1d3a9deafe012a101b0/plugins/dots). See the [license](../BB-LICENSE.md). Availability depends on your ChatGPT account and the service can change independently of Inf.
 
-A service can provide the following JSON with its own values. The base URL must use HTTPS. The manual form adds the final slash if necessary.
+1. On your computer, open **Settings → Dots → Sign in with ChatGPT** and confirm in your browser. **Use a device code** is also available. Connecting sends no chat message. The helper manages the account credential on that computer.
+2. Inf selects the first active personal Dot with an existing room. Use **Default Dot** to choose another. **Refresh directory** updates names, availability and appearance. Inf draws a simplified avatar from each profile’s appearance. Missing traits use local defaults.
+3. Click the avatar or **Open chat**. Drag the avatar or the chat header to move it. Resize from any edge or corner. Double-click the top-left handle to reset the size. Minimizing keeps the draft in this window. Inf loads text from the most recent 20 room messages.
 
-```json
-{
-  "base": "https://your-service.example/",
-  "account": "PERSONAL_ACCOUNT_ID",
-  "user": "ACCOUNT_USER_ID",
-  "access": "SERVICE_ACCESS_TOKEN"
-}
-```
+**Disconnect** clears the selection and control grant. It leaves the account credential available for **Connect Dots** and does not erase remote history. Use **Switch account** to sign in again. Paired clients with access to the computer can use its connected room. Use a private profile and trusted devices.
 
-Inf stores new credentials in the host's local vault under `dots/account` or `dots/token` for a pinned gateway. A trusted plugin with permission for the same binding may also use it. If the account binding has never been set, the built-in companion can still read an existing owner-only `~/.config/inf/dots.json` (regular file with mode `0600` and no links). Removing a saved account prevents fallback to that file.
+## Calls
 
-Use a macOS or Linux host with Core 1.4.0 or later and its matching packaged helper. Inf ships the [TypeScript integration](service.ts) with the app. A plugin update alone cannot add the helper to an older installation. No CLI installation or restart is needed to connect an account.
+Click the phone in the chat header to request microphone access. A compact call bar replaces the chat. Click the avatar to reopen the conversation without hanging up. The microphone button mutes your outgoing audio. Use the red phone to hang up. Dialing can play a short local cue only while the window has focus. Hiding or leaving the window silences the cue.
 
-## Use Dots
+The [WebRTC client](call.ts) carries audio and call events. ChatGPT can request Inf tools separately through an authorized MCP connection. Voice and tool availability depend on your ChatGPT account, device and network.
 
-Send plain text in a private chat. A Dot can take actions through its own connected services. Only send intended instructions. Each Inf chat stays bound to its first Dot, account and room. Use another chat to switch Dots. Two chats using the same Dot share its existing remote history.
+## Manage Inf
 
-In **Settings → Dots**, select a Dot and choose **Load history** to see text from the most recent 20 room messages. History is read on demand and held in the open settings view.
+**Settings → Dots → Manage Inf → Allow full access** authorizes the selected Dot to act on this computer without confirmation for each action. The grant survives reload and restart. **Revoke access**, disconnecting and changing Dots stop new actions. Requests already sent and agents already running may continue.
 
-Paired clients can manage the connection and see the same chats and recent messages. Use a private Inf profile with trusted devices. Inf has no per-chat owner check equivalent to bb's thread readership check.
+An authorized Dot can create chats, read histories and notes, manage tasks and delegate work to available agents. Agents can run commands, edit files outside a project and incur costs. Inf shows activity and links to confirmed results. Review this scope before granting access.
 
-**Disconnect** clears the directory and default. It leaves local chats, room bindings, credentials and remote messages intact. Revoke credentials at their issuers as needed. Choose **Connect Dots** to reconnect. To switch accounts, disconnect and choose **Edit credentials**.
+### Connect ChatGPT for calls
+
+1. On the host computer, choose **Settings → Dots → Manage Inf → Connect ChatGPT** after enabling full access. The button appears when the [Inf broker](../../deployment/dots-mcp/README.md) is available and the local desktop build supports it. The button starts an [experimental handoff](mcp/connector.ts) based on [bb Dots](https://github.com/get-bb/bb/tree/847235442a7e9b74685cd1d3a9deafe012a101b0/plugins/dots). No personal API key is needed.
+2. The browser visits `relay.inf.codes` to pair this computer for five minutes and opens [ChatGPT plugins](https://chatgpt.com/plugins). In the same browser and account, select **Plugins → Inf → Connect**. Confirm on `relay.inf.codes` only if you started the request. Wait for **Connected** in Inf.
+3. Keep the paired Inf window open. The **MCP** call badge indicates an active link between Inf and the server. Try “Создай чат в Personal и напиши в нём привет и пока”. ChatGPT chooses whether to call a tool or request on-screen confirmation. The tool asks ChatGPT to speak the confirmed outcome in your language. Inf cannot force the Dot to use tools or to speak.
+4. **Disconnect ChatGPT** removes the local pairing and requests revocation on a live link. Use **Revoke access** to stop both local orchestration and the paired connector. You can also remove the plugin in ChatGPT.
+
+If you selected **Connect** in ChatGPT first, keep that consent tab open. Start the connection from Inf and switch back to that tab. If you are using another browser or have blocked cookies, expand **Private connection code** in Inf and enter it on `relay.inf.codes` only. Never send it in chat. If ChatGPT says the OAuth callback data is missing, start a new connection and use **Connect** in the browser. Skip creating another plugin if Inf is already listed with the correct URL.
+
+If automatic creation is unavailable and your ChatGPT account supports custom plugins, add the OAuth MCP server `https://relay.inf.codes/dots/mcp` to ChatGPT manually. The plugin catalog can list `search`, `read` and `run` before connecting. All tool calls require authorization.
+
+This grants access to the **ChatGPT account**, including other chats and Dots allowed to use its plugins. The Inf server relays tool arguments and results. The [companion](mcp/device.ts) signs a one-use challenge with a device key held locally. The server sees the public key. It never needs the account's ChatGPT token or the computer's private key.
+
+While paired, Inf sends no control envelopes or voice transcripts into the text room and starts no local transcription for Dots. **MCP offline** leaves the call active while Inf tries to reconnect. If the grant expires, reconnect from Settings. ChatGPT may maintain its own call history.
+
+The [MCP tools](control/tools.ts) expose `search`, `read` and `run` over [OAuth](https://developers.openai.com/plugins/build/auth). Every action uses the same validated Inf dispatcher and live grant checks. For a new chat with an initial message, `run` with `action=start` returns the actual `chatId` and `turnId`. The latter confirms submission. Use `read` with `action=wait` to check the agent's result. Each write needs a unique `operationId`. Repeat deliveries with the same ID are blocked for that grant across reconnects and restarts. A new ID is a separate request. Inspect the chat after an uncertain result.
+
+### Control through the text room
+
+Without a paired connector, full access uses the personal Dot room for control requests and results. Other clients can display the underlying messages, including JSON. During a call in this mode, Inf forwards finalized user speech as text to that room. This includes ordinary conversation. Inf can use final input captions when supplied by the call, or an installed local speech model on the calling computer. The local path uses the existing microphone track, without downloading a model or using cloud transcription. The first transcript source to deliver a final utterance owns that call.
+
+- **Inf via chat** means spoken requests can use the text bridge. **Text result only** means the result appears in Inf and is not injected into the audio stream. The voice reply alone does not confirm execution.
+- **Voice only** means there is no active transcript path yet. If captions are unavailable, install a compatible local speech model in Inf on the computer and start another call. Without a grant you can still chat and call normally.
+- To try delegation, say “Создай чат в Personal и напиши в нём привет и пока”. Check the result link, then open the Personal chat to verify the message. A live Dot may respond conversationally instead of requesting tools.
+
+### How Inf checks actions
+
+The [voice bridge](control/voice.ts) accepts completed user input only. It ignores partial and assistant transcripts. Each utterance gets a new request UUID. The [room client](room.ts) binds the call and utterance IDs to the connection and chosen Dot. The [plugin server](server.ts) reserves a digest and request ID before posting. The most recent 1,024 claims are persisted without the audio or transcript. A repeated delivery with the same IDs is skipped across reconnects. A newly spoken command with a new utterance ID is a new request.
+
+The [orchestrator](control/orchestrator.ts) serializes spoken requests in the same room as text. It checks the acknowledged owner message, exact request, expiry, command schema, current grant and [available actions](control/actions.ts). A step accepts at most six actions. Each follow-up sends actual results with a fresh UUID, up to 16 steps. Returned chat and turn IDs come from Inf. Old room history never authorizes a new action. Uncertain writes are not retried automatically. Check Inf before repeating a command if a response was lost.
 
 ## Optional HTTP deployment
 
@@ -41,7 +61,7 @@ The [Bun gateway](gateway/index.ts) runs separately from Inf. Provide the follow
 
 | Variable                          | Value                                                                                   |
 | --------------------------------- | --------------------------------------------------------------------------------------- |
-| `DOTS_API_BASE`                   | Explicit authorized HTTPS base URL ending in `/` for the upstream protocol below        |
+| `DOTS_API_BASE`                   | Explicit authorized HTTPS base URL ending in `/` for the upstream Dots protocol         |
 | `DOTS_ACCOUNT_ID`, `DOTS_USER_ID` | Fixed personal account and its owner, supplied by the service                           |
 | `DOTS_ACCESS_TOKEN`               | Operator-supplied bearer credential scoped to that account and authorized for Dots      |
 | `DOTS_GATEWAY_TOKEN`              | Separate high-entropy secret for Inf, 32–256 characters from letters, digits and `._~-` |
@@ -55,16 +75,18 @@ Before building the trusted Inf catalog, set `DOTS_GATEWAY_URL` to that exact HT
 bun plugins/dots/gateway/pin.ts "$DOTS_GATEWAY_URL"
 ```
 
-This updates only the copy's [plugin.json](plugin.json). It selects the HTTP server entry, removes the local companion and account permissions and adds the fixed `http.dots` POST declaration bound to `dots/token`. Review the manifest and rebuild the trusted base catalog and matching combined plugin. The host checks endpoint identity against its base catalog. A signed view update alone cannot change it. URLs with credentials, ports, queries, fragments or IP literals are rejected. The plugin never takes a URL or headers from RPC or model input. Both variants use one fixed transport, with no automatic fallback or replay. Open a new chat when switching between variants.
+This updates only the copy's [plugin.json](plugin.json). It selects the HTTP server entry, removes the local companion and account permissions and adds the fixed `http.dots` POST declaration bound to `dots/token`. Review the manifest and rebuild the trusted base catalog and matching combined plugin. The host checks endpoint identity against its base catalog. A signed view update alone cannot change it. URLs with credentials, ports, queries, fragments or IP literals are rejected. The plugin never takes a URL or headers from RPC or model input. Both variants use one fixed transport, with no automatic fallback or replay. Reconnect after switching distributions. The HTTP variant supports floating text chat only.
 
-## Transport and limitations
+## Verification
 
-- The [adapter](gateway/dots.ts) expects the reference account inventory at `wham/accounts/check`, personal profiles at `tbo` and `tbo/{dot}`, active two-member rooms at `messaging/rooms/{room}`, and GET/POST on their `messages` resource. It pins the account header, checks both participants and refuses redirects. Directory reads are bounded to four pages and 100 Dots.
-- Only a direct Inf conversation turn sends a message, limited to 10,000 UTF-16 code units. The turn UUID supplies both `request_id` and `idempotency_token`. The gateway checks the acknowledgement, then polls for the first complete Dot text after that exact owner message for about a minute. A later owner post stops matching. This is chronological matching, so simultaneous conversations can be ambiguous. Check history for delayed or additional replies.
-- The provider never uploads local history, fork transcripts, tools or attachments. Core stores normal user and assistant messages. Plugin values hold the directory, account fingerprint, default, token revision, configured flag and room bindings. The provider clears its selection on detected credential loss or rejected room access.
-- Cancelling in Inf cannot retract a delivered message or stop remote actions. No automatic replay or retry delivery. If delivery is uncertain, check history before sending a new message.
-- No sign-in or token refresh, shared Dots, workspace accounts, automatic history import, background sync, streaming, voice, portraits, reactions, tools, connectors or file attachments. Protocol changes can break the adapter.
+Run `bun test ./plugins/dots/tests` for the adapters, voice event filters, control protocol, simulated dialing, OAuth and multi-user broker. After `bun run build:core`, run `bun test ./apps/core/tests/dots.test.ts ./packages/ui-runtime/tests/dots.browser.ts` with Chrome installed. The [browser test](../../packages/ui-runtime/tests/dots.browser.ts) uses an isolated Core profile, a simulated Dot, a local echo provider and two WebRTC peers. It blocks speaker output and replaces the microphone before dialing.
 
-## Offline verification
+The native MCP case exercises the button, the browser consent form, a real loopback broker, the live dispatcher and the confirmed Personal chat and message. Only ChatGPT's tool decisions and the call participants are simulated. The test replays the operation ID, interrupts the link and reloads the desktop. It checks that no extra text messages or local speech requests occurred.
 
-Run `bun test ./plugins/dots/tests` for the provider and adapter tests. After `bun run build:core`, run `bun test ./apps/core/tests/dots.test.ts ./apps/core/tests/plugin-bridges.test.ts ./packages/ui-runtime/tests/dots.browser.ts` for Core and Chrome coverage. These tests use isolated profiles and synthetic service responses. They require no account or live Dots service.
+The text bridge case injects a final input caption. To exercise local speech detection and transcription, set `INF_DOTS_SPEECH` to a test directory with a synthetic Russian recording of the example above in `speech.m4a` and an installed `speech-models/parakeet-tdt-0.6b-v3-int8.gguf`. Set `INF_DOTS_CAPTURE` to an existing output directory to write the test receipts and screenshots. With Playwright WebKit installed, run the same case on WebKit using
+
+```sh
+INF_DOTS_WEBKIT=1 bun test ./packages/ui-runtime/tests/dots.browser.ts -t 'native MCP|floating Dot bridges'
+```
+
+In the WebKit test only, both peers use a single bundled loopback transport. These checks cover actual chat creation and message delivery in Inf, including duplicate replay. They do not contact a personal Dot.

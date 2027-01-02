@@ -1,13 +1,13 @@
 {
   "id": "inf.workbench",
-  "version": "1.4.5",
+  "version": "1.4.6",
   "minAppVersion": "1.3.0",
   "name": "Workbench",
   "description": "Host the application layout, navigation and extension slots.",
   "author": "inf.codes",
   "category": "Workspace",
   "icon": "ph:desktop",
-  "usage": "Drag shortcuts or press Alt + ↑ or ↓ to reorder them. Right-click the bar or open Customize sidebar to hide and restore shortcuts. Drag either panel edge to resize it or double-click to reset its width.",
+  "usage": "Drag shortcuts or press Alt + ↑ or ↓ to reorder them. Right-click the bar or open Customize sidebar to hide and restore shortcuts. Drag a divider to resize a panel or double-click to reset its size. Use Cmd/Ctrl + B for chats, Cmd/Ctrl + Shift + B for the right panel and Cmd/Ctrl + J for the bottom panel when tabs are available.",
   "requires": { "uiApi": "^1.0.0", "slots": ["app.root/v1"] },
   "entries": { "view": "ui.tsx", "style": "style.css" },
   "permissions": [

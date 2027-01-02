@@ -61,14 +61,21 @@ pub(super) fn start(core: Core, catalog: &Path) -> io::Result<Sender<Message>> {
         }
         eprintln!("[plugins] Compiler exited: {:?}", child.wait());
     });
-    thread::spawn(move || run(receiver, |id, data| core.reload_bundled_server(id, data)));
+    thread::spawn(move || {
+        run(receiver, |id, edit| {
+            if let Some(server) = edit.get("server") {
+                core.reload_bundled_server(id, server)
+            } else if let Some(version) = edit.get("viewVersion").and_then(Value::as_str) {
+                core.reload_bundled_view(id, version)
+            } else {
+                Ok(())
+            }
+        });
+    });
     Ok(sender)
 }
 
-fn run(
-    receiver: Receiver<Message>,
-    mut activate: impl FnMut(&str, &Value) -> inf_core::Result<()>,
-) {
+fn run(receiver: Receiver<Message>, mut activate: impl FnMut(&str, &Edit) -> inf_core::Result<()>) {
     let mut channel = None;
     let mut views = BTreeMap::<String, Value>::new();
     let mut pending = BTreeMap::<String, Edit>::new();
@@ -104,9 +111,7 @@ fn run(
         };
         for id in ids {
             let edit = &pending[&id];
-            if let Some(server) = edit.get("server")
-                && let Err(error) = activate(&id, server)
-            {
+            if let Err(error) = activate(&id, edit) {
                 // Keep all parts of an edit together. New saves replace the
                 // pending bytes without blocking other plugins.
                 if error.code == "plugin_busy" {
@@ -155,13 +160,17 @@ mod tests {
         let (input, receiver) = mpsc::channel();
         let worker = thread::spawn(move || {
             let mut attempts = 0;
-            run(receiver, |id, data| {
+            run(receiver, |id, edit| {
+                if id == "other" {
+                    assert_eq!(edit["viewVersion"], "1.1.0");
+                    return Ok(());
+                }
                 assert_eq!(id, "combined");
                 attempts += 1;
                 if attempts < 3 {
                     return Err(inf_core::Error::new("plugin_busy", "busy"));
                 }
-                assert_eq!(data, "latest");
+                assert_eq!(edit["server"], "latest");
                 Ok(())
             });
         });
@@ -169,7 +178,7 @@ mod tests {
         for edit in [
             json!({"id":"combined","server":"first","css":"styles","js":"old"}),
             json!({"id":"combined","server":"latest","js":"edited"}),
-            json!({"id":"other","css":"independent"}),
+            json!({"id":"other","css":"independent","viewVersion":"1.1.0"}),
         ] {
             input
                 .send(Message::Build(edit.as_object().unwrap().clone()))

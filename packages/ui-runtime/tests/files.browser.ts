@@ -100,7 +100,10 @@ test.skipIf(process.platform === "win32")(
       expect(await selector.inputValue()).toBe(first.id);
       await button("Close files").click();
       await button("Review release notes").click();
-      await changes.getByText("4", { exact: true }).waitFor();
+      await expect
+        .poll(() => changes.getAttribute("aria-description"))
+        .toBe("4 changed files");
+      await changes.getByTitle("Lines added and removed").waitFor();
       const summary = button("Review working tree changes");
       await summary.getByText("feature/editor", { exact: true }).waitFor();
       await summary.click();
@@ -229,7 +232,7 @@ test.skipIf(process.platform === "win32")(
       await button("Diff example.txt").click();
       await review.locator('[data-change="added"]').waitFor();
       await button("Close file").click();
-      await open.click();
+      await review.getByRole("tab", { name: "Files" }).click();
       await lines.getByText("Unsaved text", { exact: true }).waitFor();
       await button("Design notes").click();
       await panel.waitFor({ state: "hidden" });
@@ -300,21 +303,22 @@ test.skipIf(process.platform === "win32")(
       const sheet = page.getByRole("dialog", { name: "Git changes" });
       await expect
         .poll(() => sheet.boundingBox())
-        .toEqual({ x: 8, y: 8, width: 374, height: 828 });
-      expect(await divider.getAttribute("aria-valuemax")).toBe("374");
+        .toEqual({ x: 0, y: 0, width: 390, height: 844 });
+      expect(await divider.getAttribute("aria-valuemax")).toBe("390");
       await divider.press("ArrowRight");
       await expect
         .poll(async () => (await sheet.boundingBox())?.width)
-        .toBe(362);
+        .toBe(378);
       await divider.press("End");
       await expect
         .poll(async () => (await sheet.boundingBox())?.width)
-        .toBe(374);
+        .toBe(390);
       await shot("files-mobile");
       await button("Close file").click();
       await button("Close Git changes").click();
       expect(await button("Files").count()).toBe(0);
-      await open.click();
+      await button("More chat actions").click();
+      await button("Open chat files").click();
       await page
         .getByRole("dialog")
         .getByRole("button", { name: "Refresh files", exact: true })

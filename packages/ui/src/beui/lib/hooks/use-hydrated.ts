@@ -27,7 +27,7 @@ export function useHydrated() {
  * itself: use `useReducedMotion` there, so nothing moves in the first frame.
  * Motion only replaces the values it is given, so the reduced branch states
  * the resting value of everything the full branch moves (`y: 0`, `scale: 1`,
- * `filter: "blur(0px)"`), or the server's starting value stays.
+ * `opacity: 1`), or the server's starting value stays.
  */
 export function useHydratedReducedMotion() {
   const reduce = useReducedMotion() ?? false;

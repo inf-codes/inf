@@ -39,7 +39,13 @@ For this folder example set ID `example.overview`, grant `chats.read` and declar
 
 <include meta="[ui.tsx]">../../../examples/recipes/panel.tsx</include>
 
-In trusted views, `Selection` includes the current `project`, `workspace`, `chat`, an optional `draft` and actions such as `openChat(id)`. Check optional fields before use. In wide layouts, fill the allocated column with one element. In compact trusted panels apply `rightPanel.sheet?.style` and render `rightPanel.sheet?.divider`. [Isolated components](/en/ui/isolation) receive a smaller context.
+In trusted views, `Selection` includes the current `project`, `workspace`, `chat`, an optional `draft` and actions such as `openChat(id)`. Render `rightPanel.header?.(closeLabel)` first in your panel. Keep your own close button as a fallback for older hosts. In wide layouts, fill the allocated column with one element. In compact panels apply `rightPanel.sheet?.style` and render `rightPanel.sheet?.divider`. The host supplies the tab bar and container for [isolated components](/en/ui/isolation).
+
+## Bottom panel and status bar [#bottom-panel]
+
+To add a tab below the chat, declare and register `workbench.panel.bottom/v1`. The host uses your manifest name and icon, mounts only the selected tab and remembers the panel height. With no tabs, the panel toggle disappears. The existing `workbench.bottom/v1` slot remains available for persistent content such as connection information.
+
+From a button handler, call `bottomPanel?.show(pluginId)` to open your tab and `bottomPanel?.show()` to close it. Isolated plugins can control only their own tab in response to a user action. On desktop, **Cmd/Ctrl + J** toggles the panel. Use `workbench.status/v1` for compact indicators at the bottom of the window.
 
 ## Extension point map [#map]
 
@@ -48,7 +54,9 @@ In trusted views, `Selection` includes the current `project`, `workspace`, `chat
 | `workbench.tools/v1` | Launcher rail. A single button gets host styling and the manifest icon |
 | `workbench.node/v1` | Node selector with actions to open and close the drawer |
 | `workbench.sidebar/v1`, `workbench.blank/v1` | Sidebar and empty state, `Selection` |
-| `workbench.main/v1`, `workbench.bottom/v1` | Main content and bottom region, `Selection` |
+| `workbench.main/v1`, `workbench.bottom/v1` | Main content and persistent bottom region, `Selection` |
+| `workbench.panel.bottom/v1` | Tab in the resizable bottom panel, `Selection` |
+| `workbench.status/v1` | Desktop status bar, `Selection` |
 | `workbench.header.actions/v1`, `workbench.header.trailing/v1` | Header and trailing actions, `Selection` |
 | `workbench.right/v1`, `workbench.overlay/v1` | Right panel and overlay available even in settings |
 | `chat-list.row.actions/v1` | Row actions, `{ chat }` |

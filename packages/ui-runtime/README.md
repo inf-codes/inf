@@ -95,6 +95,10 @@ Run `bun run test:views` with Chrome installed to exercise a signed replacement 
 
 Publish a new version for each JavaScript or CSS change. A connected client follows the active version on the selected computer. For a bundled view the host needs the matching signed package in its catalog. Installing a release or rolling it back also changes the active version. A newer offer in the marketplace still requires an explicit update.
 
+For a local desktop with plugin reload enabled, bump the version in the plugin manifest and run `bun run views:publish` from the repository root. Pass individual IDs to sign a subset, for example `bun run views:publish inf.git`. This writes signed packages to `apps/desktop/dist/catalog/` by default. The running desktop reads that directory directly. Only the publisher needs the private key. The selected computer and the paired client must pin the corresponding public key. Ordinary builds and file saves never sign code.
+
+With the official feed off, `state.snapshot` and `market.list` report `official.localOnly: true` so clients including Inf 1.3.0 send their app version for compatibility checks. **Plugins → Update** asks the selected computer to refresh its catalog, then retries the active interfaces. The phone can also pick them up on reconnect. An unsigned edit stays on the computer.
+
 Core emits `view.changed` when the bundled policy changes across restarts or a matching signed package appears or disappears. While clients poll for events, Core checks catalog file metadata at most once every two seconds across all clients. The UI refreshes on reconnect and foregrounding and retries failed transfers. Older hosts are covered by a periodic check while the remote client is visible. The client verifies the package before swapping the view and its stylesheet in the open application.
 
 Keep the plugin type and contributed slots stable across signed updates. Older clients compare both before replacing a view. A removed action can leave its slot registered with a component that returns `null`.
@@ -160,7 +164,13 @@ Open **Settings → Slot Inspector** to search for a slot or the plugins that co
 
 `workbench.overlay/v1` receives the current selection even while settings are open. Use it for cross-page controls and notification listeners. `composer.context/v1` sits above the draft and provides `insertText(text)` alongside the selection. Check the return value before showing a success message.
 
-Workbench passes the current `Selection` to `workbench.header.trailing/v1` and `workbench.right/v1`. A header button calls `rightPanel.show(pluginId)` to open its panel or `rightPanel.show()` to close it. The panel checks `rightPanel.active` and uses `rightPanel.compact` to choose between a sheet and a split layout. In split mode, render one element that fills the right slot. Workbench provides its width and divider and moves the chat list into a drawer when three columns cannot fit. In compact mode, apply `rightPanel.sheet?.style` to the sheet and render `rightPanel.sheet?.divider` inside it. The [Files view](../../plugins/files-view/ui.tsx) uses both slots and the shared `CodeEditor` control. Hosts must bundle Monaco and its worker before they can run this editor offline.
+Workbench passes the current `Selection` to `workbench.header.trailing/v1` and `workbench.right/v1`. A header button calls `rightPanel.show(pluginId)` to open its panel or `rightPanel.show()` to close it. The panel checks `rightPanel.active` and uses `rightPanel.compact` to choose between a sheet and a split layout. Render `rightPanel.header?.(closeLabel)` first for shared tabs and controls. Keep a local close button for older hosts. In split mode, render one element that fills the right slot. Workbench provides its width and divider and moves the chat list into a drawer when three columns cannot fit. In compact mode, apply `rightPanel.sheet?.style` to the sheet and render `rightPanel.sheet?.divider` inside it. The [Files view](../../plugins/files-view/ui.tsx) uses both slots and the shared `CodeEditor` control. Hosts must bundle Monaco and its worker before they can run this editor offline.
+
+For a tab under the chat, declare and register `workbench.panel.bottom/v1`. Workbench shows the plugin name and icon, mounts the selected tab, remembers the panel height and hides the panel toggle when there are no contributions. Use `bottomPanel?.show(pluginId)` and `bottomPanel?.show()` to open and close a tab from another slot. Isolated plugins may open or close only their own registered panel after a user gesture. The persistent connection region still uses `workbench.bottom/v1`. On desktop, Cmd/Ctrl + B toggles the chat list, Cmd/Ctrl + Shift + B toggles the right panel and Cmd/Ctrl + J toggles the bottom panel.
+
+Standalone desktop indicators contribute to `workbench.status/v1`. A trusted view with local state can return `selection.statusBar?.start(indicator)` or `selection.statusBar?.end(indicator)` alongside its own content. Provide an inline fallback if the control is required on mobile.
+
+Trusted `chat.widgets/v1` and `composer.context/v1` views can use `renderAction?.(button)` to share a single row above the composer. Keep expanded content in the original slot. For a contextual tab, register `rightPanel.attach?.({ id, name, icon, closeLabel })` in a layout effect, return its disposer and render `rightPanel.render?.(id, content)` alongside the action. The host supplies the tab bar and compact sheet. See [Chat tasks](../../plugins/inf-control/tasks.tsx).
 
 A view exports a setup function. Plugins choose the slots they expose and the props they pass. The runtime only requires the root slot. For example, a trusted view can add a button to every chat row by exporting this from its view entry.
 
@@ -186,6 +196,14 @@ The `chat.composer/v1` context extends the selection with an optional
 `chatId` (or draft ID) and a `close` callback. This lets drafts use the same
 image tools and text viewer as messages without uploading a file. Keep a
 fallback for chat views that only supply the selection.
+
+### Text selection in views
+
+Workbench disables text selection on the surrounding interface. Apply `select-text`
+to the message or output users can copy. Use `select-all` for a value that should
+be copied as a whole. Keep these classes off scroll containers and toolbars so a
+drag from empty space cannot select nearby content. Text fields, editable
+regions, code blocks and alerts already support selection.
 
 ### Chat text selection
 

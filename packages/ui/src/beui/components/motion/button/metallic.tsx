@@ -78,7 +78,7 @@ export const MetallicButton = forwardRef<
 
       <motion.span
         aria-hidden="true"
-        className="pointer-events-none absolute inset-y-0 left-[-58%] z-[1] w-[52%] -skew-x-12 bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.5)_48%,transparent)] opacity-50 blur-[3px] mix-blend-screen"
+        className="pointer-events-none absolute inset-y-0 left-[-58%] z-[1] w-[52%] -skew-x-12 bg-[linear-gradient(90deg,transparent,rgba(255,255,255,0.5)_48%,transparent)] opacity-50 mix-blend-screen"
         animate={still ? undefined : { x: hovered ? "310%" : "0%" }}
         transition={still ? undefined : hovered ? CHROME_SHIMMER : CHROME_RESET}
       />

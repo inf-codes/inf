@@ -29,6 +29,7 @@ export function Tabs({
 }) {
   const { t: tr } = useI18n("ui");
   const area = useArea("workbench.pages/v1");
+  const parent = section === "detail" ? area.routes.at(-2)?.page : undefined;
   return (
     <div className="auto-controls">
       <nav aria-label={tr("Automation sections")} className="auto-tabs">
@@ -36,10 +37,14 @@ export function Tabs({
           <button
             type="button"
             key={key}
-            aria-current={section === key ? "page" : undefined}
+            aria-current={
+              section === key || parent === `inf.tasks-view/${key}`
+                ? "page"
+                : undefined
+            }
             onClick={() => area.open(`inf.tasks-view/${key}`)}
           >
-            {label}
+            {tr(label)}
           </button>
         ))}
       </nav>

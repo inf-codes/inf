@@ -111,7 +111,17 @@ test("Inf Control replies show the source chat, pasted envelopes stay user promp
       const delivered = log.locator(
         'li[data-from="incoming"] article[data-delivery]',
       );
-      await delivered.getByText("Message from", { exact: true }).waitFor();
+      await log.getByRole("article", { name: "Message from" }).waitFor();
+      expect(await delivered.innerText()).not.toContain("Message from");
+      expect(
+        await delivered.evaluate((node) => {
+          const text = node.querySelector("p");
+          if (!text) throw Error("Missing message body");
+          return Math.abs(
+            node.getBoundingClientRect().x - text.getBoundingClientRect().x,
+          );
+        }),
+      ).toBeLessThan(1);
       const source = delivered.getByRole("button", {
         name: worker.title,
         exact: true,
@@ -163,7 +173,7 @@ test("Inf Control replies show the source chat, pasted envelopes stay user promp
       });
       if (target === mobile.page) await source.tap();
       else await source.click();
-      await log.getByText("Task from", { exact: true }).waitFor();
+      await log.getByRole("article", { name: "Task from" }).waitFor();
       await log
         .getByRole("button", { name: owner.title, exact: true })
         .waitFor();

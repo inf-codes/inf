@@ -117,6 +117,31 @@ test("selection actions use just the highlighted text, keep the draft and never 
     await redraw.waitFor();
     expect(await redraw.count()).toBe(1);
     expect(await editor.inputValue()).toBe("Keep this draft");
+
+    // Dragging from empty space or the message header must not select the feed.
+    const sidebar = page.getByRole("complementary", { name: "Chats" });
+    const header = log.locator("[data-slot=message-header] span").first();
+    const answerText = log.locator("[data-answer] strong");
+    const collapsed = () =>
+      page.evaluate(() => document.getSelection()?.isCollapsed);
+    for (const origin of [sidebar, log, header]) {
+      await origin.dragTo(answerText);
+      expect(await collapsed()).toBe(true);
+    }
+    // WebKit dispatches selectstart on the text node even for user-select: none.
+    expect(
+      await header.evaluate((el) =>
+        el.firstChild?.dispatchEvent(
+          new Event("selectstart", { bubbles: true, cancelable: true }),
+        ),
+      ),
+    ).toBe(false);
+
+    await highlight();
+    await log.click();
+    await dismissed();
+    expect(await collapsed()).toBe(true);
+
     await highlight();
     await page.keyboard.press("Tab");
     expect(
@@ -128,15 +153,19 @@ test("selection actions use just the highlighted text, keep the draft and never 
     await editor.click();
     await dismissed();
 
-    // A range spanning the prompt and answer has no single message owner.
+    // A range spanning two messages skips the header and has no single owner.
     await highlight();
-    await log.evaluate((el) => {
-      const start = el.querySelector("[data-slot=message-bubble-content]");
-      const end = el.querySelector("[data-answer] strong");
-      if (!start || !end) throw Error("Expected both messages");
-      window.getSelection()?.setBaseAndExtent(start, 0, end, 1);
-    });
+    await log.locator("[data-slot=message-bubble-content]").dragTo(answerText);
     await dismissed();
+    const across = await page.evaluate(() =>
+      document.getSelection()?.toString(),
+    );
+    expect(across).toContain("mandarins-at-midnight.html");
+    expect(across).toContain("Between midnight");
+    expect(across).not.toContain(await header.innerText());
+    expect(across).not.toContain(
+      await log.locator("[data-slot=message-header] time").innerText(),
+    );
     await page.evaluate(() => document.getSelection()?.removeAllRanges());
 
     await highlight();

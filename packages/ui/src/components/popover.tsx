@@ -13,14 +13,17 @@ function PopoverTrigger({ ...props }: PopoverPrimitive.Trigger.Props) {
 
 function PopoverContent({
   className,
+  keepMounted,
   align = "center",
   alignOffset = 0,
   collisionAvoidance,
   collisionBoundary,
+  collisionPadding,
   side = "bottom",
   sideOffset = 4,
   ...props
 }: PopoverPrimitive.Popup.Props &
+  Pick<PopoverPrimitive.Portal.Props, "keepMounted"> &
   Pick<
     PopoverPrimitive.Positioner.Props,
     | "align"
@@ -29,15 +32,17 @@ function PopoverContent({
     | "sideOffset"
     | "collisionAvoidance"
     | "collisionBoundary"
+    | "collisionPadding"
   >) {
   return (
-    <PopoverPrimitive.Portal>
+    <PopoverPrimitive.Portal keepMounted={keepMounted}>
       <PopoverPrimitive.Positioner
         data-slot="popover-positioner"
         align={align}
         alignOffset={alignOffset}
         collisionAvoidance={collisionAvoidance}
         collisionBoundary={collisionBoundary}
+        collisionPadding={collisionPadding}
         side={side}
         sideOffset={sideOffset}
         className="isolate z-50"

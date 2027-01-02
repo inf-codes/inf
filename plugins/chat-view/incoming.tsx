@@ -1,6 +1,6 @@
 import send from "@iconify-icons/ph/arrow-bend-up-right";
-import received from "@iconify-icons/ph/arrow-down-left";
 import link from "@iconify-icons/ph/arrow-up-right";
+import chats from "@iconify-icons/ph/chats";
 import info from "@iconify-icons/ph/info";
 
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
@@ -133,7 +133,7 @@ export function Forward({ message, openChat }: Props) {
             <>
               <p
                 dir="auto"
-                className="line-clamp-3 rounded-xl bg-subtle px-3 py-2 whitespace-pre-wrap wrap-anywhere"
+                className="line-clamp-3 rounded-xl bg-subtle px-3 py-2 select-text whitespace-pre-wrap wrap-anywhere"
               >
                 {message.text}
               </p>
@@ -278,36 +278,39 @@ export function ControlMessage({
       data-slot="message"
       data-from="incoming"
       data-delivery=""
-      className="min-w-0 border-s-2 border-brand/60 ps-3 [overflow-wrap:anywhere]"
+      aria-label={tr(delivery.label)}
+      className="min-w-0 [overflow-wrap:anywhere]"
     >
-      <header className="flex min-w-0 items-center gap-1.5 text-(length:--text-ui) text-muted-foreground max-[380px]:grid max-[380px]:grid-cols-[minmax(0,1fr)_auto] max-[380px]:gap-y-0">
-        <span className="flex shrink-0 items-center gap-1 text-brand">
-          <Icon glyph={received} size={15} />
-          {delivery.label}
-        </span>
+      <header className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
         {source ? (
           <button
             type="button"
             title={source.title}
-            className="flex min-h-7 min-w-0 items-center gap-1 rounded-sm font-medium text-foreground hover:text-brand focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-10 max-[380px]:col-span-2 max-[380px]:justify-self-start max-[380px]:max-w-full"
+            className="flex min-h-6 min-w-0 items-center gap-1.5 rounded-sm font-medium text-secondary-foreground hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-9"
             onClick={() => openChat(source.id)}
           >
-            <bdi className="truncate">{source.title}</bdi>
+            <Icon glyph={chats} size={14} />
+            <bdi dir="auto" className="truncate">
+              {source.title}
+            </bdi>
             <Icon glyph={link} size={12} />
           </button>
         ) : (
-          <span className="min-w-0 max-[380px]:col-span-2">
-            {tr("another chat")}
+          <span className="min-w-0 truncate">
+            {delivery.title || tr("another chat")}
           </span>
         )}
-        <div className="chat-extra ms-auto flex shrink-0 items-center max-[380px]:col-start-2 max-[380px]:row-start-1">
+        {delivery.label === "Task from" && (
+          <span className="shrink-0">{tr("Task")}</span>
+        )}
+        <div className="chat-extra ms-auto flex shrink-0 items-center">
           <Copy text={message.text} label={tr("Copy incoming message")} />
           <TaskId id={delivery.taskId} compact />
         </div>
       </header>
       <p
         dir="auto"
-        className="whitespace-pre-wrap text-(length:--text-message) leading-relaxed"
+        className="select-text whitespace-pre-wrap text-(length:--text-message) leading-relaxed"
       >
         {message.text}
       </p>
@@ -402,7 +405,7 @@ export function Incoming({
             {message.role === "assistant" ? (
               <Markdown text={message.text} disclosureId={message.id} />
             ) : (
-              <p dir="auto" className="whitespace-pre-wrap">
+              <p dir="auto" className="select-text whitespace-pre-wrap">
                 {message.text}
               </p>
             )}

@@ -43,6 +43,9 @@ test("Archive expands in place alongside active chats and shares their search an
     await archiveChat(renamed);
     await archiveChat(parent);
     await page.emulateMedia({ reducedMotion: "reduce", colorScheme: "dark" });
+    await page.addInitScript(() =>
+      localStorage.setItem("inf.chat-list.grouping", "active"),
+    );
     await connect(page, core.call);
     await first.click();
     await nav.locator('[aria-current="page"]').waitFor();
@@ -88,6 +91,14 @@ test("Archive expands in place alongside active chats and shares their search an
     await archive
       .locator('[data-chat-depth="1"] [aria-current="page"]')
       .waitFor();
+    // With the archive collapsed the two footer dividers form one rule.
+    await toggle.click();
+    const restore = page.locator("[data-chat-restore]");
+    await restore.waitFor();
+    await expect
+      .poll(async () => (await archive.boundingBox())?.y)
+      .toBe((await restore.boundingBox())?.y);
+    await toggle.click();
     await button("Archived notes").click({ button: "right" });
     await page.getByRole("menuitem", { name: "Restore" }).click();
     await toggle.getByText("(9)").waitFor();

@@ -35,7 +35,15 @@ test("chat switches restore command groups, their children, tool and diff choice
           title: "git status",
           detail: "One file",
         },
-        { id: "tool", kind: "Tool", title: "Inspect", detail: "Notes checked" },
+        {
+          id: "tool",
+          kind: "Tool",
+          title: "Inspect / files",
+          tool: "Inspect",
+          detail: "Notes checked",
+          startedAt: 1000,
+          endedAt: 1050,
+        },
         {
           id: "build",
           kind: "Command",
@@ -105,6 +113,14 @@ test("chat switches restore command groups, their children, tool and diff choice
     });
     await log.getByText("Review answer").waitFor();
     expect(await choices()).toEqual(closed);
+    expect((await tool.innerText()).match(/Inspect/g)).toHaveLength(1);
+    expect(await tool.innerText()).not.toContain("0:00");
+    await group.click();
+    const first = await nested.boundingBox();
+    const second = await sibling.boundingBox();
+    if (!first || !second) throw Error("Missing command rows");
+    expect(second.y).toBeGreaterThanOrEqual(first.y + first.height);
+    await group.click();
     for (const control of controls) await control.click();
     await nested.press("Enter");
     await button("Sandbox").click();

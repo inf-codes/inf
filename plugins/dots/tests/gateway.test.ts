@@ -100,8 +100,11 @@ test("operator pinning declares a single HTTPS bearer-bound endpoint and rejects
   expect(built.entries.server).toBe("gateway/server.ts");
   expect("binaries" in built).toBe(false);
   expect(built.permissions).not.toContain("companion.request");
-  expect(built.permissions.some((p)=>p.startsWith("companion."))).toBe(false);
+  expect(built.permissions.some((p) => p.startsWith("companion."))).toBe(false);
   expect(built.viewPermissions).not.toContain("rpc:inf.dots/authorize");
+  expect(built.viewPermissions).not.toContain("microphone");
+  expect(built.viewPermissions).not.toContain("voice.transcribeLocal");
+  expect(built.viewPermissions).not.toContain("rpc:inf.conversation/send");
   expect(built.viewPermissions).toContain("secrets.set");
   expect(built.permissions).not.toContain("secrets.use:dots/account");
   expect(built.permissions).toContain("http.request:dots");
@@ -211,20 +214,12 @@ test("real gateway wire contract ties the direct text, idempotency token, acknow
   const address = await s.link();
   const sent = await s.rpc({ ...address, op: "send", request, text: "Hello" });
   expect(await sent.json()).toEqual({ id: ack.id, request });
-  const result = await s.rpc({
-    ...address,
-    op: "wait",
-    request,
-    after: ack.id,
-  });
-  expect(await result.json()).toEqual({
-    request,
-    reply: {
-      id: "reply",
-      mine: false,
-      text: "Hi",
-      at: Date.parse(response.created_at),
-    },
+  const history = await s.rpc({ ...address, op: "history" });
+  expect(await history.json()).toMatchObject({
+    items: [
+      { mine: true, text: "Hello" },
+      { mine: false, text: "Hi" },
+    ],
   });
   const writes = s.calls.filter((call) => call.init.method === "POST");
   expect(writes).toHaveLength(1);
@@ -294,28 +289,16 @@ test("history filters strangers, progress, system rows, deleted data and duplica
   expect(s.calls.some(({ init }) => init.method === "POST")).toBe(false);
 });
 
-test("a later owner post prevents attributing another reply to this turn", async () => {
+test("a text gateway refuses calls and obsolete provider waits", async () => {
   const s = setup();
   const address = await s.link();
-  s.data[history] = {
-    items: [
-      ack,
-      {
-        ...ack,
-        id: "intervening",
-        request_id: "different",
-        content: { attachments: [{ type: "image" }] },
-      },
-      response,
-    ],
-  };
-  const result = await s.rpc({
-    ...address,
-    op: "wait",
-    after: ack.id,
-    request,
-  });
-  expect(await result.json()).toEqual({ request, reply: null });
+  const before = s.calls.length;
+  for (const operation of [
+    { op: "wait", after: ack.id, request },
+    { op: "voice", action: "stop", call: "rtc_mock" },
+  ])
+    expect((await s.rpc({ ...address, ...operation })).status).toBe(400);
+  expect(s.calls).toHaveLength(before);
 });
 
 test("upstream errors and credential echoes never reach the plugin", async () => {

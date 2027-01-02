@@ -357,8 +357,10 @@ To pair again after revocation, open **Devices → Connect computer** on the pho
 - Use [Memory](plugins/memory/README.md) to keep project and personal notes across chats.
   [Ask User Question](plugins/ask-user-question/README.md) adds forms for agents without native questions.
   [Inline Vis](plugins/inline-vis/README.md) displays static HTML and Markdown previews.
-- Connect a local [MCP client](plugins/mcp/README.md) to a running profile or
-  connect your [Dots](plugins/dots/README.md) account in **Settings → Dots**.
+- Connect a local [MCP client](plugins/mcp/README.md) to a running profile.
+- Sign in with ChatGPT in **Settings → [Dots](plugins/dots/README.md)** for
+  a floating chat and voice calls. **Manage Inf** lets your Dot create chats
+  and delegate tasks to agents on that computer.
 - Set a [Concurrency Limit](plugins/concurrency-limit/README.md) for each computer.
   To pair devices on the same private network, enable [Local Network](plugins/local-network/README.md).
 - Open **Settings → [Slot Inspector](plugins/slot-overlay/README.md)** to find extension points,

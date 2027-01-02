@@ -412,7 +412,7 @@ impl Feed {
             checking: Mutex::default(),
             state: Mutex::default(),
         };
-        if !matches!(feed.source, Source::Off)
+        if feed.configured()
             && let Ok((revision, views, plugins)) = feed.restore()
         {
             feed.active.store(revision, Ordering::Release);
@@ -471,17 +471,23 @@ impl Feed {
         self.active.load(Ordering::Acquire)
     }
 
-    pub(crate) fn status(&self) -> Option<Value> {
-        if matches!(self.source, Source::Off) {
-            return None;
+    pub(crate) fn configured(&self) -> bool {
+        !matches!(self.source, Source::Off)
+    }
+
+    pub(crate) fn status(&self) -> Value {
+        // Inf 1.3.0 uses the presence of this status to negotiate clientVersion
+        // for views.list/get. Local signed releases need the same checks, even
+        // without a remote feed. A zero interval disables legacy polling.
+        if !self.configured() {
+            return json!({"active":0,"localOnly":true,"refreshIntervalSeconds":0,
+                "pending":null,"waiting":[],"blocked":[],"failed":false});
         }
         let state = self.state.lock().unwrap();
         let active = self.active();
-        Some(
-            json!({"active":active,"pending":(!state.waiting.is_empty()).then_some(active),
+        json!({"active":active,"pending":(!state.waiting.is_empty()).then_some(active),
             "refreshIntervalSeconds":INTERVAL.as_secs(),
-            "waiting":state.waiting,"blocked":state.blocked,"failed":state.failed}),
-        )
+            "waiting":state.waiting,"blocked":state.blocked,"failed":state.failed})
     }
 
     pub(crate) fn schedule(self: &Arc<Self>, core: &Core) {
@@ -506,8 +512,13 @@ impl Feed {
 
     pub(crate) fn refresh(&self, core: &Core) -> Result<Value> {
         let _lock = self.checking.lock().unwrap();
-        if matches!(self.source, Source::Off) {
-            return Err(invalid());
+        if !self.configured() {
+            core.0
+                .views
+                .read()
+                .unwrap()
+                .refresh_distribution(&core.0.db)?;
+            return Ok(self.status());
         }
         let result = self.download(core);
         {
@@ -516,7 +527,7 @@ impl Feed {
             state.failed = result.is_err();
         }
         result.map_err(|_| invalid())?;
-        self.status().ok_or_else(invalid)
+        Ok(self.status())
     }
 
     fn read(&self, name: &str, limit: usize) -> Result<String> {

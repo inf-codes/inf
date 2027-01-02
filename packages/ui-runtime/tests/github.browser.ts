@@ -264,6 +264,7 @@ test("GitHub keeps project filters, PR tabs, drafts and position across navigati
     await search.fill("is:pr is:open keyboard");
     await search.press("Enter");
     await expect.poll(() => requests.at(-1)?.query).toBe("keyboard");
+    expect(await page.getByText("keyboard", { exact: true }).count()).toBe(0);
     await page
       .getByText(pulls[0], { exact: true })
       .waitFor({ state: "hidden" });
@@ -275,6 +276,8 @@ test("GitHub keeps project filters, PR tabs, drafts and position across navigati
     await page.getByText("Any", { exact: true }).click();
     await page.getByText(pulls[4], { exact: true }).waitFor();
     expect(requests.at(-1)?.state).toBe("ANY");
+    expect(await search.inputValue()).toBe("is:pr");
+    expect(await page.getByText("Status:", { exact: true }).count()).toBe(0);
     const table = page.getByRole("table", { name: "Pull requests" });
     await table.getByRole("columnheader", { name: "Reviewers" }).waitFor();
     expect(await table.getByRole("button", { name: "Start" }).count()).toBe(6);

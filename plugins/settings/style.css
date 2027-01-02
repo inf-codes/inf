@@ -1,4 +1,147 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind compiles the utilities for this view. */
 @tailwind utilities;
-/* biome-ignore lint/suspicious/noUnknownAtRules: Shared settings page from a workspace dependency. */
 @source "../computer-use/settings.tsx";
+
+/* Settings pages are independent views. The host gives all of them the
+   same reading column, section spacing and sizes for ordinary form fields. */
+[data-settings] > .workspace-sidebar {
+  padding: var(--panel-gutter, 8px);
+  gap: 2px;
+}
+[data-settings] > .workspace-sidebar > button {
+  height: 36px;
+  min-height: 36px;
+  border-radius: var(--bar-radius, 8px);
+  padding-inline: var(--row-inset, 12px);
+  gap: 10px;
+}
+[data-settings] > .workspace-sidebar > h2 {
+  margin-block-start: 14px;
+  padding-inline: var(--row-inset, 12px);
+}
+[data-settings-content] {
+  --field-height: 34px;
+  --section-gap: 24px;
+  --form-inset: 16px;
+  --form-radius: 12px;
+  --form-line: color-mix(in srgb, var(--foreground) 7%, var(--border));
+  --section-padding: clamp(16px, 3vw, 32px);
+  --field-radius: var(--bar-radius, 8px);
+  gap: var(--section-gap);
+  padding: var(--section-padding) var(--section-padding) 40px;
+  max-width: calc(var(--column, 752px) + 2 * var(--section-padding));
+}
+[data-settings-content] :is(.ui-group, .ui-card, .ui-empty) {
+  border-radius: var(--form-radius);
+  border-color: var(--border);
+}
+[data-settings-content] .ui-group {
+  padding-inline: var(--form-inset);
+}
+[data-settings-content] .ui-group > :not(:last-child) {
+  border-color: var(--border);
+}
+[data-settings-content] .ui-row {
+  padding-block: 12px;
+  gap: 8px 16px;
+}
+[data-settings-content] .ui-title {
+  font-size: 20px;
+  line-height: 28px;
+  letter-spacing: -0.02em;
+}
+[data-settings-content] .ui-heading {
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 580;
+  letter-spacing: -0.01em;
+}
+[data-settings-content] .ui-hint {
+  font-size: var(--text-ui, 13px);
+  line-height: 1.5;
+}
+[data-settings-content]
+  :is(
+    [data-button-size="default"],
+    [data-button-size="sm"],
+    [data-button-size="lg"],
+    [data-slot="select-trigger"],
+    [data-slot="input"]:not([type="color"])
+  ):not(.ui-card, [role="tab"], [data-button-variant="link"]) {
+  min-height: var(--field-height);
+  height: auto;
+  max-width: 100%;
+  border-radius: var(--field-radius);
+  font-size: var(--text-ui, 13px);
+  line-height: 18px;
+}
+[data-settings-content]
+  :is(
+    [data-button-size="default"],
+    [data-button-size="sm"],
+    [data-button-size="lg"]
+  ):not(.ui-card) {
+  padding: 6px var(--row-inset, 12px);
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+[data-settings-content]
+  :is(
+    [data-button-variant="outline"],
+    [data-slot="select-trigger"][data-variant="default"],
+    [data-slot="input"]:not([type="color"]),
+    [data-slot="textarea"]
+  ):not(:focus-visible, [aria-invalid="true"], [aria-expanded="true"]) {
+  border-color: var(--form-line);
+}
+[data-settings-content] [data-slot="input"][type="search"] {
+  flex: 1;
+}
+@media (pointer: coarse), (width < 768px) {
+  [data-settings-content] {
+    --field-height: 36px;
+    --section-gap: 20px;
+    --form-inset: 12px;
+  }
+  [data-settings-content]
+    :is([data-slot="input"]:not([type="color"]), [data-slot="textarea"]) {
+    font-size: 16px;
+  }
+  [data-settings] > .workspace-sidebar > button {
+    min-height: 44px;
+  }
+}
+@media (width < 768px) {
+  [data-settings-content]
+    .ui-row:not(.flex-nowrap)
+    > :is([data-button-size="default"], [data-slot="select-trigger"]):not(
+      .ui-card
+    ),
+  [data-settings-content] :is(.settings-actions, .settings-action) {
+    width: 100%;
+  }
+  [data-settings-content]
+    .settings-actions
+    > button:not([data-button-size^="icon"]) {
+    flex: 1 1 auto;
+  }
+}
+@media (pointer: coarse) {
+  /* The 8px gap between rows keeps the 44px touch targets separate. */
+  [data-settings-content]
+    :is(
+      .settings-action,
+      .settings-actions > button:not([data-button-size^="icon"]),
+      .ui-group
+        :is([data-button-size="default"], [data-slot="select-trigger"]):not(
+          .ui-card
+        )
+    ) {
+    position: relative;
+    &::before {
+      content: "";
+      position: absolute;
+      inset: -5px 0;
+    }
+  }
+}

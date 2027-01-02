@@ -1,5 +1,6 @@
 import { existsSync, readdirSync, watch } from "node:fs";
 import { join, resolve, sep } from "node:path";
+import { syncCompanions } from "../../scripts/voice/local";
 import { buildServer, readPlugin } from "../plugin-sdk/build";
 import { buildView, viewCode } from "./bundle";
 import policy from "./distribution.json";
@@ -9,6 +10,7 @@ type Server = Awaited<ReturnType<typeof buildServer>>;
 export type PluginEdit = {
   id: string;
   server?: Server;
+  viewVersion?: string;
   js?: string;
   css?: string;
 };
@@ -23,6 +25,7 @@ export async function watchPlugins(
   publish: (edit: PluginEdit) => void,
   report: (folder: string, error: unknown) => void = (folder, error) =>
     console.error(`[plugins] ${folder} failed to build`, error),
+  prepareCompanions: () => Promise<void> = syncCompanions,
 ) {
   const views = new Map(
     Object.entries(policy.views).map(([id, folder]) => [folder, id]),
@@ -55,6 +58,11 @@ export async function watchPlugins(
     )
       throw Error("Restart after changing the plugin ID or type");
     const next: PluginEdit = { id };
+    if (
+      Array.isArray(server?.permissions) &&
+      server.permissions.includes("companion.request")
+    )
+      await prepareCompanions();
     if (server) next.server = await buildServer(dir, server);
     if (view) {
       const media =
@@ -67,7 +75,11 @@ export async function watchPlugins(
     const edit: PluginEdit = { id };
     if (JSON.stringify(before.server) !== JSON.stringify(next.server))
       edit.server = next.server;
-    if (before.js !== next.js) edit.js = next.js;
+    if (before.js !== next.js) {
+      edit.js = next.js;
+      // Combined plugins take their version from the activated server.
+      if (view && !server) edit.viewVersion = view.version;
+    }
     // Send a complete stylesheet on JS replacements too. The last build
     // might have compiled successfully but failed during view setup.
     if (edit.js !== undefined || before.css !== next.css) edit.css = next.css;

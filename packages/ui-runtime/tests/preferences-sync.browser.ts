@@ -57,6 +57,9 @@ async function chatSidebar(page: Page, phone: Page) {
   await divider(phone).press("Enter");
   await expect.poll(() => width(page), { timeout: 8000 }).toBe(initial);
 
+  await button(page, "All projects, Chat filters").click();
+  await selected(page, "Group by project");
+  await button(page, "All active chats").click();
   for (const view of [page, phone]) {
     await button(view, "Sort chats").click();
     await selected(view, "Recent activity");

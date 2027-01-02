@@ -53,7 +53,7 @@ export function catalogScopes({
       if (
         !id ||
         id !== plugin.id ||
-        (id !== codex && !usesAcp(id) && id !== freehand && id !== "inf.dots")
+        (id !== codex && !usesAcp(id) && id !== freehand)
       )
         continue;
       const key = metadata.key(

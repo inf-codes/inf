@@ -2,6 +2,7 @@ import { copyFile, mkdir } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { $ } from "bun";
 import { packageManager } from "../../package.json";
+import { companionVersion, publishDebugHelper } from "./local";
 
 // Retain the old MIT adapter and both integrity pins. No npm lifecycle scripts
 // or other provider modules run during extraction.
@@ -36,6 +37,8 @@ if (!triple) throw Error("Expected Rust host triple");
 const ext = process.platform === "win32" ? ".exe" : "";
 const output = join(dist, `inf-voice-${triple}${ext}`);
 const runtime = packageManager.split("@")[1];
+const mode = Bun.argv[2];
+const versionStamp = mode === "debug" ? await companionVersion() : undefined;
 const flags = runtime === Bun.version ? [] : [`--target=bun-v${runtime}`];
 await $`${process.execPath} --no-env-file build worker.ts --compile ${flags} --legal-comments=inline --no-compile-autoload-dotenv --no-compile-autoload-bunfig --no-compile-autoload-tsconfig --no-compile-autoload-package-json --outfile ${output}`.cwd(
   import.meta.dir,
@@ -43,7 +46,6 @@ await $`${process.execPath} --no-env-file build worker.ts --compile ${flags} --l
 if (process.platform === "darwin") await $`codesign --force --sign - ${output}`;
 const probe = await $`${output} --self-check`.text();
 if (probe.trim() !== "inf-voice-v1") throw Error("Voice helper check failed");
-const mode = Bun.argv[2];
 if (mode === "debug" || mode === "release") {
   const directory = resolve(
     import.meta.dir,
@@ -52,5 +54,7 @@ if (mode === "debug" || mode === "release") {
     mode,
   );
   await mkdir(directory, { recursive: true });
-  await copyFile(output, join(directory, `inf-voice${ext}`));
+  const built = join(directory, `inf-voice${ext}`);
+  await copyFile(output, built);
+  if (versionStamp) await publishDebugHelper(built, versionStamp);
 }

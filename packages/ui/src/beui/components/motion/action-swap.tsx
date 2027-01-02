@@ -31,6 +31,7 @@ export type ActionSwapItem = {
 export type ActionSwapButtonVariant =
   "primary" | "secondary" | "outline" | "ghost";
 export type ActionSwapButtonSize = "sm" | "md" | "lg" | "icon";
+/** Keep the legacy "blur" preset name for plugins. It now uses opacity and scale only. */
 export type ActionSwapAnimation = "blur" | "roll" | "cascade";
 
 /** Animations with a single-element variant set (cascade animates per letter). */
@@ -85,9 +86,6 @@ const BLUR_TRANSITION = SPRING_SWAP;
 const BLUR_EXIT_TRANSITION = { duration: 0.16, ease: EASE_OUT } as const;
 const ROLL_TRANSITION = SPRING_SWAP;
 const ROLL_EXIT_TRANSITION = { duration: 0.14, ease: EASE_OUT } as const;
-// A light blur softens the crossing without smearing small glyphs.
-const SWAP_BLUR = "blur(2px)";
-const ROLL_BLUR = "blur(3px)";
 
 // Cascade rolls the label one letter at a time, left to right. The leaving
 // and landing strings overlap as independent layers (no shared cells), so
@@ -96,49 +94,43 @@ const ROLL_BLUR = "blur(3px)";
 const CASCADE_STAGGER = 0.025;
 
 const CASCADE_LETTER_VARIANTS: Variants = {
-  initial: { opacity: 0, y: "105%", filter: ROLL_BLUR },
+  initial: { opacity: 0, y: "105%" },
   animate: (delay: number = 0) => ({
     opacity: 1,
     y: "0%",
-    filter: "blur(0px)",
     transition: { ...SPRING_SWAP, delay },
   }),
   exit: (delay: number = 0) => ({
     opacity: 0,
     y: "-105%",
-    filter: ROLL_BLUR,
     transition: { duration: 0.16, ease: EASE_OUT, delay: delay * 0.5 },
   }),
 };
 
 const TEXT_VARIANTS: Record<CoreAnimation, Variants> = {
   blur: {
-    initial: { opacity: 0, scale: 0.9, filter: SWAP_BLUR },
+    initial: { opacity: 0, scale: 0.9 },
     animate: {
       opacity: 1,
       scale: 1,
-      filter: "blur(0px)",
       transition: BLUR_TRANSITION,
     },
     exit: {
       opacity: 0,
       scale: 0.96,
-      filter: SWAP_BLUR,
       transition: BLUR_EXIT_TRANSITION,
     },
   },
   roll: {
-    initial: { opacity: 0, y: "90%", filter: ROLL_BLUR },
+    initial: { opacity: 0, y: "90%" },
     animate: {
       opacity: 1,
       y: "0%",
-      filter: "blur(0px)",
       transition: ROLL_TRANSITION,
     },
     exit: {
       opacity: 0,
       y: "-90%",
-      filter: ROLL_BLUR,
       transition: ROLL_EXIT_TRANSITION,
     },
   },
@@ -146,32 +138,28 @@ const TEXT_VARIANTS: Record<CoreAnimation, Variants> = {
 
 const ICON_VARIANTS: Record<CoreAnimation, Variants> = {
   blur: {
-    initial: { opacity: 0, scale: 0.25, filter: SWAP_BLUR },
+    initial: { opacity: 0, scale: 0.25 },
     animate: {
       opacity: 1,
       scale: 1,
-      filter: "blur(0px)",
       transition: BLUR_TRANSITION,
     },
     exit: {
       opacity: 0,
       scale: 0.25,
-      filter: SWAP_BLUR,
       transition: BLUR_EXIT_TRANSITION,
     },
   },
   roll: {
-    initial: { opacity: 0, y: 12, filter: ROLL_BLUR },
+    initial: { opacity: 0, y: 12 },
     animate: {
       opacity: 1,
       y: 0,
-      filter: "blur(0px)",
       transition: ROLL_TRANSITION,
     },
     exit: {
       opacity: 0,
       y: -12,
-      filter: ROLL_BLUR,
       transition: ROLL_EXIT_TRANSITION,
     },
   },
@@ -259,7 +247,7 @@ export function ActionSwapText({
                   initial={mounted ? "initial" : false}
                   animate="animate"
                   exit="exit"
-                  className="inline-block whitespace-pre will-change-[opacity,filter,transform]"
+                  className="inline-block whitespace-pre will-change-[opacity,transform]"
                 >
                   {char}
                 </motion.span>
@@ -273,15 +261,11 @@ export function ActionSwapText({
             key={`${animation}-${value}`}
             variants={TEXT_VARIANTS[coreAnimation]}
             initial={reduce ? false : "initial"}
-            animate={
-              reduce
-                ? { opacity: 1, filter: "blur(0px)", scale: 1, y: 0 }
-                : "animate"
-            }
+            animate={reduce ? { opacity: 1, scale: 1, y: 0 } : "animate"}
             exit={reduce ? undefined : "exit"}
             // Truncation lives on the layer that holds the text - the layer
             // moves as a whole, so clipping it never eats the roll.
-            className="absolute left-0 top-[0.08em] inline-block max-w-full truncate will-change-[opacity,filter,transform]"
+            className="absolute left-0 top-[0.08em] inline-block max-w-full truncate will-change-[opacity,transform]"
           >
             {children}
           </motion.span>
@@ -315,13 +299,9 @@ export function ActionSwapIcon({
           aria-hidden
           variants={ICON_VARIANTS[coreAnimation]}
           initial={reduce ? false : "initial"}
-          animate={
-            reduce
-              ? { opacity: 1, filter: "blur(0px)", scale: 1, y: 0 }
-              : "animate"
-          }
+          animate={reduce ? { opacity: 1, scale: 1, y: 0 } : "animate"}
           exit={reduce ? undefined : "exit"}
-          className="col-start-1 row-start-1 inline-flex items-center justify-center will-change-[opacity,filter,transform]"
+          className="col-start-1 row-start-1 inline-flex items-center justify-center will-change-[opacity,transform]"
         >
           {children}
         </motion.span>

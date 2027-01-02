@@ -88,9 +88,9 @@ test.skipIf(process.platform === "win32")(
         });
       const pinned = badge("Pinned task");
       const regular = badge("Another task");
-      await button("Main checkout")
-        .getByText("main", { exact: true })
-        .waitFor();
+      await expect
+        .poll(() => button("Main checkout").getAttribute("aria-description"))
+        .toContain("Branch · main");
       expect(await badge("Main checkout").count()).toBe(0);
       for (const name of ["Pinned task", "Another task"]) {
         await button(name)

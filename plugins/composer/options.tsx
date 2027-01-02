@@ -12,7 +12,9 @@ import {
   DropdownMenuTrigger,
 } from "@inf.codes/ui/components/dropdown-menu";
 import {
+  Check,
   ChevronDown,
+  Copy,
   Folder,
   Gauge,
   Laptop,
@@ -34,7 +36,7 @@ import {
   useCore,
   useI18n,
 } from "@inf.codes/ui-runtime";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useDeviceNames } from "../../packages/ui-runtime/src/device-names";
 import { NewWorktree } from "./worktree";
 
@@ -61,6 +63,7 @@ function machineIcon(name: string, available: boolean) {
   return (
     <span
       aria-hidden="true"
+      data-device-status={available ? "online" : "offline"}
       className="relative inline-flex size-3.5 shrink-0 items-center justify-center"
     >
       <Machine className="size-3.5" />
@@ -166,6 +169,48 @@ function Computer({
 
 const itemStyle =
   "min-h-10 gap-2 pl-2 text-(length:--text-ui) md:pointer-fine:min-h-8";
+
+function FolderPath({ path }: { path: string }) {
+  const { t: tr } = useI18n("ui");
+  const value = useRef<HTMLElement>(null);
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 1600);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  const label = copied ? tr("Path copied") : tr("Copy path");
+  return (
+    <div className="flex min-w-0 items-center gap-2 border-t pt-2.5">
+      <code
+        ref={value}
+        dir="ltr"
+        className="max-h-[36dvh] min-w-0 flex-1 overflow-y-auto overscroll-contain text-xs leading-[18px] whitespace-pre-wrap select-text [overflow-wrap:anywhere]"
+      >
+        {path}
+      </code>
+      <Button
+        type="button"
+        size="icon-sm"
+        variant="ghost"
+        title={label}
+        aria-label={label}
+        className="size-8 text-muted-foreground pointer-coarse:size-10"
+        onClick={async () => {
+          try {
+            await navigator.clipboard.writeText(path);
+            setCopied(true);
+          } catch {
+            if (value.current)
+              window.getSelection()?.selectAllChildren(value.current);
+          }
+        }}
+      >
+        {copied ? <Check /> : <Copy />}
+      </Button>
+    </div>
+  );
+}
 
 export function Destination({
   selection,
@@ -290,18 +335,35 @@ export function Destination({
             side="top"
             align="start"
             sideOffset={8}
-            className="w-[min(20rem,calc(100vw-1rem))] gap-2 p-3 [overflow-wrap:anywhere]"
+            collisionPadding={12}
+            className="w-[min(24rem,calc(100vw-1.5rem))] gap-2.5 rounded-xl border-border p-3.5 [overflow-wrap:anywhere]"
           >
-            <PopoverTitle>{name}</PopoverTitle>
-            <p className="text-xs text-muted-foreground">
-              {tr("Working folder on")} {device}
-            </p>
-            <p
-              dir="ltr"
-              className="max-h-[36dvh] overflow-y-auto overscroll-contain font-mono text-xs leading-5 whitespace-pre-wrap select-text"
-            >
-              {workspace?.path ?? tr("This chat has no project.")}
-            </p>
+            <div className="flex min-w-0 items-center gap-2">
+              <Folder
+                aria-hidden
+                className="size-4 shrink-0 text-muted-foreground"
+              />
+              <PopoverTitle
+                className="min-w-0 truncate text-[13px]"
+                title={name}
+              >
+                {name}
+              </PopoverTitle>
+              <span className="ms-auto flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+                <Laptop aria-hidden className="size-3.5 shrink-0" />
+                <span className="truncate">
+                  <span className="sr-only">{tr("Working folder on")} </span>
+                  {device}
+                </span>
+              </span>
+            </div>
+            {workspace?.path ? (
+              <FolderPath key={workspace.path} path={workspace.path} />
+            ) : (
+              <p className="text-xs text-muted-foreground">
+                {tr("This chat has no project.")}
+              </p>
+            )}
           </PopoverContent>
         </Popover>
       )}
@@ -326,7 +388,15 @@ export function Destination({
   );
 }
 
-export function Usage({ used, limit }: { used: number; limit: number }) {
+export function Usage({
+  used,
+  limit,
+  inline,
+}: {
+  used: number;
+  limit: number;
+  inline?: boolean;
+}) {
   const { t: tr, locale } = useI18n("ui");
   if (!Number.isFinite(used) || used < 0) return null;
   const { format } = new Intl.NumberFormat(locale);
@@ -339,7 +409,7 @@ export function Usage({ used, limit }: { used: number; limit: number }) {
     >
       {limit > 0 ? (
         <ContextMeter
-          ringOnly
+          ringOnly={!inline}
           formatTokens={format}
           className="@max-[27rem]/editor:static"
           align="end"

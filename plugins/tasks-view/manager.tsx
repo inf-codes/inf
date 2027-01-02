@@ -128,7 +128,9 @@ function HistorySteps({ taskId, run }: { taskId: string; run: Run }) {
                 <strong className="text-xs font-medium text-muted-foreground">
                   {tr("Step")} {i + 1} · {item.status}
                 </strong>
-                <span className="whitespace-pre-wrap">{item.text}</span>
+                <span className="select-text whitespace-pre-wrap">
+                  {item.text}
+                </span>
               </li>
             ))}
           </ol>
@@ -308,7 +310,7 @@ function Detail({
               <span className="grid size-5 shrink-0 place-items-center rounded-full bg-muted text-xs text-muted-foreground">
                 {i + 1}
               </span>
-              <span className="whitespace-pre-wrap">{step}</span>
+              <span className="select-text whitespace-pre-wrap">{step}</span>
             </li>
           ))}
         </ol>

@@ -63,7 +63,10 @@ function Library({ choices }: { choices: Choice[] }) {
             "Agents see global summaries and summaries for their project at the start of each turn. Full details stay on this computer until requested.",
           )}
         </p>
-        <Button className="h-10 md:h-9" onClick={() => open({})}>
+        <Button
+          className="settings-action h-10 md:h-9"
+          onClick={() => open({})}
+        >
           <Plus aria-hidden="true" />
           {tr("Add memory")}
         </Button>

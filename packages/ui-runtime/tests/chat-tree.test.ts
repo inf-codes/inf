@@ -78,15 +78,41 @@ test("a missing or filtered parent cannot be replaced by a chat from another com
   expect(nested[0].row).toBe(remote);
 });
 
+test("tree guides stop at the last sibling and survive a folded branch", () => {
+  const nested = row("nested", "first");
+  nested.chat.updatedAt = Date.now();
+  const grouped = groupChats(
+    [
+      row("root"),
+      row("first", "root"),
+      nested,
+      row("last", "root"),
+      row("tail", "last"),
+    ],
+    "active",
+    true,
+  )[0].rows;
+  expect(grouped.map((item) => [item.row.chat.id, item.guides])).toEqual([
+    ["root", []],
+    ["first", [true]],
+    ["nested", [true, false]],
+    ["last", [false]],
+    ["tail", [false, false]],
+  ]);
+  expect(
+    visibleItems(grouped, new Set([grouped[1].key])).map((item) => item.guides),
+  ).toEqual([[], [true], [false], [false, false]]);
+});
+
 test("a cycle in a remote snapshot terminates and long chains use no recursive calls", () => {
   const cycle = groupChats([row("a", "b"), row("b", "a")], "project")[0].rows;
   expect(cycle.map((item) => item.depth)).toEqual([0, 1]);
   const chain = Array.from({ length: 5000 }, (_, i) =>
     row(String(i), i ? String(i - 1) : undefined),
   );
-  expect(groupChats(chain, "project")[0].rows.at(-1)?.depth).toBe(
-    chain.length - 1,
-  );
+  const last = groupChats(chain, "project")[0].rows.at(-1);
+  expect(last?.depth).toBe(chain.length - 1);
+  expect(last?.guides).toHaveLength(4);
 });
 
 test("a request propagates through every folded level without overriding other turn states", () => {

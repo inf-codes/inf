@@ -70,7 +70,7 @@ export function JoinNetwork() {
     <>
       <Button
         type="button"
-        className="ml-auto pointer-coarse:h-10"
+        className="settings-action ml-auto pointer-coarse:h-10"
         variant="outline"
         size="sm"
         onClick={() => setOpen(true)}

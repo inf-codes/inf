@@ -211,6 +211,10 @@ function mount(id: number, name: string, props: Props) {
     const panel = props.rightPanel as Props;
     panel.show = (target?: string) => action("panel", target);
   }
+  if (props.bottomPanel) {
+    const panel = props.bottomPanel as Props;
+    panel.show = (target?: string) => action("bottomPanel", target);
+  }
   root.render(
     <ViewLanguage>
       <Component {...props} />

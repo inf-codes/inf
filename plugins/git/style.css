@@ -1,2 +1,104 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind compiles the utilities for this view. */
 @tailwind utilities;
+
+.git-panel-heading {
+  padding: var(--panel-gutter, 8px);
+  padding-inline-start: var(--panel-inset, 20px);
+}
+.git-panel-controls {
+  padding: var(--panel-gutter, 8px) var(--row-inset, 12px);
+}
+.git-panel-controls > :last-child:not(:only-child) {
+  padding-inline: var(--panel-gutter, 8px);
+}
+.git-panel-heading,
+.git-panel-controls {
+  border-color: var(--separator, var(--border));
+}
+.git-file-list {
+  padding: var(--panel-gutter, 8px);
+}
+.git-file-row {
+  padding-inline: var(--row-inset, 12px);
+  border-radius: var(--bar-radius, 8px);
+}
+.git-additions {
+  color: var(--positive, var(--brand));
+}
+.git-panel-heading button {
+  width: var(--bar-action, 32px);
+  height: var(--bar-action, 32px);
+  color: var(--muted-foreground);
+}
+.git-summary {
+  container: git-summary / inline-size;
+  border-radius: 12px;
+}
+.git-header-counts .git-partial {
+  display: none;
+}
+@container git-summary (width < 26rem) {
+  .git-summary-branch,
+  .git-counts .git-partial {
+    display: none;
+  }
+}
+@container git-summary (width < 17rem) {
+  .git-counts {
+    display: none;
+  }
+}
+[data-summary] .git-header-counts:empty {
+  display: none;
+}
+@media (width >= 768px) {
+  .git-header-counts:not(:empty) + .git-file-count {
+    display: none;
+  }
+}
+@media (width < 768px) {
+  .git-header-counts {
+    display: none;
+  }
+}
+
+.git-short-count {
+  display: none;
+}
+[data-composer-actions] > .git-actions {
+  order: 1;
+  flex: none;
+  padding-inline: 4px var(--panel-gutter, 8px);
+}
+[data-composer-actions] > .git-actions:only-child {
+  flex: 1;
+}
+[data-composer-actions]
+  > .git-actions:not(:only-child)
+  :is(.git-summary-branch, .git-partial) {
+  display: none;
+}
+[data-chat-widgets] > .git-list {
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 4px;
+  background: var(--card);
+}
+@container composer-actions (width < 32rem) {
+  .git-summary-branch,
+  .git-actions .git-partial,
+  .git-actions:not(:only-child) .git-summary-count {
+    display: none;
+  }
+  .git-actions:not(:only-child) .git-short-count {
+    display: inline;
+  }
+}
+@container composer-actions (width < 26rem) {
+  .git-actions:not(:only-child) .git-counts {
+    display: none;
+  }
+  .git-actions:not(:only-child) button {
+    gap: 4px;
+  }
+}

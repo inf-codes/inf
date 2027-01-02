@@ -15,19 +15,31 @@ export function provision(url: string) {
   ) {
     throw Error("Pin a canonical public HTTPS DNS address ending in /v1/dots.");
   }
+  const { connector: _connector, ...schemas } = manifest.schemas;
   return {
     ...manifest,
-    description: "Message your personal Dots through an authorized Dots gateway.",
-    viewPermissions: [...new Set([...manifest.viewPermissions.filter((permission)=>permission !== "rpc:inf.dots/authorize"), "secrets.set"])],
+    methods: manifest.methods.filter((method) => method !== "connector"),
+    schemas,
+    description:
+      "Message your personal Dots through an authorized Dots gateway.",
+    viewPermissions: [
+      "rpc:inf.dots/status",
+      "rpc:inf.dots/refresh",
+      "rpc:inf.dots/configure",
+      "rpc:inf.dots/history",
+      "rpc:inf.dots/message",
+      "network.call",
+      "secrets.set",
+    ],
     usage:
-      "Open Settings → Dots on the host computer, enter the gateway token and choose Connect Dots.",
+      "Open Settings → Dots on the host computer, enter the gateway token and choose Save and connect. Tap the floating avatar to chat.",
     entries: { ...manifest.entries, server: "gateway/server.ts" },
     permissions: [
       ...new Set([
         ...manifest.permissions.filter(
           (permission) =>
             !permission.startsWith("companion.") &&
-            permission !== "secrets.use:dots/account",
+            !permission.startsWith("secrets.use:dots/"),
         ),
         "http.direct",
         "http.request:dots",

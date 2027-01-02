@@ -246,7 +246,7 @@ export function Diff({ version, ...props }: FileProps & { version: number }) {
       aria-label={`Diff · ${path}`}
       className="flex min-h-0 min-w-0 flex-1 flex-col"
     >
-      <div className="flex min-h-10 shrink-0 items-center gap-2 border-b px-2">
+      <div className="workspace-path flex min-h-10 shrink-0 items-center gap-2 border-b px-2">
         <Button
           type="button"
           variant="ghost"

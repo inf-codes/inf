@@ -107,7 +107,7 @@ const BAR_STAGGER = 0.05;
 const CONTENT_OUT = { duration: 0.12, ease: EASE_OUT } as const;
 // The closed pill is fully round (half its h-8); the panel is rounded-2xl.
 const PILL_RADIUS = 16;
-const PANEL_RADIUS = 16;
+const PANEL_RADIUS = 12;
 // The pill and the panel's header share this row, so the morph is seamless.
 const ROW = "flex h-8 items-center gap-1.5 pr-3 pl-2 text-xs font-medium";
 
@@ -135,11 +135,10 @@ const LIST: Variants = {
   show: { transition: { staggerChildren: 0.03, delayChildren: 0.06 } },
 };
 const ITEM: Variants = {
-  hidden: { opacity: 0, y: 4, filter: "blur(2px)" },
+  hidden: { opacity: 0, y: 4 },
   show: {
     opacity: 1,
     y: 0,
-    filter: "blur(0px)",
     transition: { duration: 0.22, ease: EASE_OUT },
   },
 };
@@ -470,12 +469,13 @@ export function ContextMeter({
         ) : (
           <motion.div
             key="panel"
+            data-meter-panel=""
             layoutId={surfaceId}
             transition={morph}
             style={{ borderRadius: PANEL_RADIUS }}
             className={cn(
               anchor,
-              "pointer-events-none z-30 w-72 max-w-[calc(100vw-2rem)] overflow-hidden border border-border bg-background text-foreground",
+              "pointer-events-none z-30 w-72 max-w-[calc(100vw-2rem)] overflow-hidden border border-border bg-popover text-popover-foreground",
             )}
           >
             {/* The panel covers the returning pill for the whole fold, so its
@@ -502,7 +502,7 @@ export function ContextMeter({
                     onClick={(event) => setOpen(false, event.detail === 0)}
                     className={cn(
                       ROW,
-                      "w-full outline-none focus-visible:bg-muted/60",
+                      "h-9 w-full px-3 outline-none hover:bg-muted/60 focus-visible:bg-muted/60",
                     )}
                   >
                     {/* The ring and percent stay where they sat in the pill:
@@ -528,7 +528,7 @@ export function ContextMeter({
                       initial={reduce || instant ? false : "hidden"}
                       animate="show"
                       variants={LIST}
-                      className="px-3 pt-1 pb-3"
+                      className="p-4"
                     >
                       <motion.div
                         variants={ITEM}

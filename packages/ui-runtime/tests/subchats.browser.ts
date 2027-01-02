@@ -155,11 +155,14 @@ test("touch header creates an empty chat on the selected computer and goes back"
       if (request.params?.method === "subchat") peers.push(request.peer);
       return core.call(request.method, request.params);
     });
+    const more = button("More chat actions");
+    await more.tap();
     await button("Subchats").tap();
     await button("New subchat").tap();
     await page
       .getByRole("heading", { level: 1, name: "New chat", exact: true })
       .waitFor();
+    await more.tap();
     await button("Subchats").tap();
     const back = button("Back to parent chat · Release plan");
     await back.waitFor();
@@ -177,12 +180,12 @@ test("touch header creates an empty chat on the selected computer and goes back"
       });
     }
     expect(
-      await button("Subchats").evaluate((el) => {
+      await more.evaluate((el) => {
         const header = el.closest("header");
         return (
           header &&
           header.scrollWidth <= header.clientWidth &&
-          (header.querySelector("h1")?.clientWidth ?? 0) > 24 &&
+          (header.querySelector("h1")?.clientWidth ?? 0) > 48 &&
           el.getBoundingClientRect().right <= innerWidth
         );
       }),

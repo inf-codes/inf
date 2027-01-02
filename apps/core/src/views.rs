@@ -459,7 +459,16 @@ impl Views {
                 "id": id, "bundled": base.is_some(), "enabled": state.enabled,
                 "required": base.is_some_and(|v| v.required)
             });
-            if let Some(release) = self.official.get(&id)
+            let official = self.official.get(&id);
+            if official.is_some() {
+                item["official"] = json!(true);
+            }
+            // A local signed copy of the bundled version is also an automatic
+            // download. A newer offer must not block a compatible running UI.
+            let bundled = catalog
+                .get(&id)
+                .filter(|r| base.is_some_and(|b| r.manifest["version"] == b.version));
+            if let Some(release) = official.or(bundled)
                 && state.active.is_none()
                 && !release.supports(client)
             {
@@ -472,7 +481,6 @@ impl Views {
                     "target":"client","current":client.map(ToString::to_string),
                     "minimum":m["minAppVersion"],"kind":if release.server.is_some() {"Interface + Server"} else {"Interface"}}),
                 );
-                item["official"] = json!(true);
                 item["bundled"] = json!(false);
                 if release.server.is_some() {
                     item["enabled"] = json!(false);
@@ -480,9 +488,6 @@ impl Views {
                 }
                 views.push(item);
                 continue;
-            }
-            if self.official.contains_key(&id) {
-                item["official"] = json!(true);
             }
             if let Some(base) = base {
                 item["bundledVersion"] = json!(base.version);

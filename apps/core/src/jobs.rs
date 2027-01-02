@@ -309,8 +309,7 @@ impl Core {
             Ok(())
         })?;
         let plugins = self.0.plugins.snapshot();
-        let jobs =
-            self.0.official.status().is_some() || plugins.values().any(|p| !p.jobs().is_empty());
+        let jobs = self.0.official.configured() || plugins.values().any(|p| !p.jobs().is_empty());
         // A provider can retain a child even in a profile without any jobs.
         if !jobs
             && !plugins

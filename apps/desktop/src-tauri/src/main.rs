@@ -2,6 +2,7 @@
 
 use inf_core::Core;
 use serde_json::Value;
+use std::path::{Path, PathBuf};
 use tauri::Manager;
 
 mod local_plugins;
@@ -13,6 +14,21 @@ mod profiles;
 #[cfg(all(dev, debug_assertions, feature = "plugin-reload"))]
 mod reload;
 mod updates;
+
+fn plugin_catalog(resources: &Path) -> PathBuf {
+    // The local compiler and views:publish update the checkout after Tauri
+    // copies its resources. Read both halves from the same directory.
+    #[cfg(all(dev, debug_assertions, feature = "plugin-reload"))]
+    {
+        let seed = Path::new(env!("CARGO_MANIFEST_DIR")).join("../dist/plugins.json");
+        if seed.is_file() {
+            return seed;
+        }
+    }
+    #[cfg(all(target_os = "macos", dev))]
+    let resources = macos::plugin_resources(resources);
+    resources.join("plugins.json")
+}
 
 // Compatibility with clients that predate node-scoped views.* RPCs.
 #[tauri::command]
@@ -92,7 +108,7 @@ fn main() {
             let profile = std::env::var_os("INF_PROFILE")
                 .map(std::path::PathBuf::from)
                 .unwrap_or(app.path().app_local_data_dir()?.join("default"));
-            let catalog = app.path().resource_dir()?.join("plugins.json");
+            let catalog = plugin_catalog(&app.path().resource_dir()?);
             let profiles = profiles::Profiles::from_environment(&profile)?;
             let core = Core::open(&profile, std::env::current_exe()?, &catalog)?;
             #[cfg(unix)]

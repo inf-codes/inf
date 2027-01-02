@@ -94,7 +94,7 @@ export function AddDevices({
         ))}
       </div>
       {!configured && (
-        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
           <p className="text-xs text-muted-foreground">
             {tr("To use a custom relay, create a network first.")}
           </p>
@@ -103,7 +103,7 @@ export function AddDevices({
             variant="ghost"
             size="sm"
             disabled={busy}
-            className="text-muted-foreground pointer-coarse:h-10"
+            className="settings-action text-muted-foreground pointer-coarse:h-10"
             onClick={() => show("create")}
           >
             {tr("Create network")}
@@ -328,7 +328,7 @@ export function SetupForm({
       )}
       <Button
         type="submit"
-        className="pointer-coarse:h-11"
+        className="settings-action pointer-coarse:h-11"
         disabled={
           busy ||
           changed ||
@@ -391,7 +391,7 @@ export function InvitationCode({
           {tr("Copy the selected code manually.")}
         </p>
       )}
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="settings-actions flex flex-wrap items-center gap-2">
         <Button
           type="button"
           className="pointer-coarse:h-10"

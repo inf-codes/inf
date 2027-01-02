@@ -563,8 +563,7 @@ test("desktop ships real adapters, excludes the fixture and enforces disabled st
       "inf.theme-assist",
     ]);
     expect(bundled.find((p) => p.id === "inf.dots")).toMatchObject({
-      configured: false,
-      provider: { id: "inf.dots", name: "Dots" },
+      provider: null,
     });
     expect(
       bundled.find((p) => p.id === "inf.provider-antigravity"),

@@ -320,15 +320,13 @@ impl Core {
                 }))
             })?
             .collect::<rusqlite::Result<Vec<_>>>()?;
-        let mut snapshot = json!({
+        let snapshot = json!({
             "identity":{"networkId":network,"deviceId":device,"nodeId":node},
+            "official":self.0.official.status(),
             "viewsRevision":crate::views::revision(&c)?,
             "projects":projects, "workspaces":list(&c,WORKSPACES,[])?,
             "chats":chats,"messages":page.messages,"turns":page.turns, "cursor":cursor,"plugins":self.plugin_info(&c)?
         });
-        if let Some(status) = self.0.official.status() {
-            snapshot["official"] = status;
-        }
         Ok(snapshot)
     }
 

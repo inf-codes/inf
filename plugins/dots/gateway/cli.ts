@@ -14,7 +14,12 @@ if (import.meta.main) {
     input = null;
   }
   const result = await execute(
-    input,
+    typeof input === "object" &&
+      input &&
+      "op" in input &&
+      (input.op === "voice" || input.op === "connector")
+      ? null
+      : input,
     () => account(Bun.env.HOME ?? ""),
     (url, init) => fetch(url, init),
   );

@@ -25,7 +25,8 @@ test("Duo keeps the model picker in the chat pane across folds, keyboard and rot
     cursor: 1,
   };
   const button = page.getByRole("button", { name: "Model and reasoning" });
-  const popup = page.locator('[data-slot="popover-content"]');
+  // The titlebar keeps its overflow menu mounted for plugin shortcuts.
+  const popup = page.locator('[data-slot="popover-content"][data-open]');
   const sheet = page.locator('[data-slot="sheet-content"]');
   async function bar(edge: "left" | "right" | "none", inset = 84) {
     await page.evaluate(
@@ -52,7 +53,9 @@ test("Duo keeps the model picker in the chat pane across folds, keyboard and rot
       const box = document
         .querySelector("[data-chat-pane]")
         ?.getBoundingClientRect();
-      const picker = document.querySelector('[data-slot="popover-content"]');
+      const picker = document.querySelector(
+        '[data-slot="popover-content"][data-open]',
+      );
       const menu = picker?.getBoundingClientRect();
       const { dataset, style } = document.documentElement;
       const inset = Number.parseFloat(style.getPropertyValue("--bar-inset"));

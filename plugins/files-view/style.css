@@ -1,2 +1,70 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind compiles the utilities for this view. */
 @tailwind utilities;
+
+.files-workspace {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: var(--panel-gutter, 8px);
+  padding: var(--panel-gutter, 8px);
+  border-bottom: 1px solid var(--separator, var(--border));
+  background-color: var(--sidebar);
+}
+.files-workspace > button {
+  color: var(--muted-foreground);
+}
+.files-workspace > button:first-of-type {
+  margin-inline-start: auto;
+}
+.files-workspace > .files-location + div + button {
+  margin-inline-start: 0;
+}
+.files-location {
+  display: flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+  gap: var(--panel-gutter, 8px);
+  padding-inline-start: var(--row-inset, 12px);
+  border-radius: var(--bar-radius, 8px);
+  color: var(--secondary-text, var(--foreground));
+}
+.files-location:hover,
+.files-location:focus-within {
+  color: var(--foreground);
+  background: var(--accent);
+}
+.files-location [data-slot="native-select-wrapper"] {
+  min-width: 0;
+  position: static;
+}
+.files-location [data-slot="native-select"] {
+  display: block;
+  max-width: 100%;
+  field-sizing: content;
+  width: auto;
+  height: var(--bar-action, 32px);
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  padding: 0 30px 0 0;
+  text-overflow: ellipsis;
+  font-weight: 500;
+}
+.files-location [data-slot="native-select-icon"] {
+  width: 14px;
+  height: 14px;
+  right: var(--panel-gutter, 8px);
+}
+.files-list {
+  gap: 4px;
+  padding: var(--panel-gutter, 8px);
+}
+.files-list :is(.files-parent, .files-row) {
+  padding-inline: var(--row-inset, 12px);
+  border-radius: var(--bar-radius, 8px);
+  min-height: var(--bar-action, 32px);
+}
+.files-list .files-row > [aria-hidden] {
+  color: var(--muted-foreground);
+}

@@ -355,7 +355,7 @@ function Setup({ enabled, revision }: { enabled: boolean; revision?: number }) {
                               )}
                     </p>
                   </div>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="settings-actions flex flex-wrap gap-2">
                     {showInstall ? (
                       install
                     ) : (
@@ -415,6 +415,7 @@ function Setup({ enabled, revision }: { enabled: boolean; revision?: number }) {
                       />
                       <Button
                         type="button"
+                        className="settings-action"
                         variant="outline"
                         disabled={busy}
                         onClick={() =>
@@ -435,6 +436,7 @@ function Setup({ enabled, revision }: { enabled: boolean; revision?: number }) {
                       </p>
                       <Button
                         type="submit"
+                        className="settings-action"
                         variant="secondary"
                         disabled={
                           busy ||

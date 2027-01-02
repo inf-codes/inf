@@ -2,12 +2,19 @@ import { Button } from "@inf.codes/ui/components/button";
 import {
   ArrowLeft,
   ArrowRight,
-  House,
+  Ellipsis,
+  MessagesSquare,
   PanelLeft,
   Plus,
+  SquareTerminal,
   X,
 } from "@inf.codes/ui/components/icons";
 import { Mascot } from "@inf.codes/ui/components/mascot";
+import {
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "@inf.codes/ui/components/popover";
 import {
   Sheet,
   SheetClose,
@@ -30,6 +37,7 @@ import {
 import {
   type CSSProperties,
   Fragment,
+  type ReactNode,
   useCallback,
   useEffect,
   useLayoutEffect,
@@ -38,6 +46,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 import { ActivityButton } from "./activity";
+import { BottomPanel, PanelTabs, usePanels } from "./panels";
 import { usePreferences } from "./preferences";
 import { ToolRail } from "./rail";
 import { RightPanel, useHistory, usePanelWidth } from "./sidebar";
@@ -45,7 +54,85 @@ import type { Selection } from "./slots";
 
 const draftId = (workspaceId?: string) => `draft:${workspaceId ?? ""}`;
 
-function Workbench() {
+function selectionDisabled(target: EventTarget | null) {
+  if (!(target instanceof Node)) return false;
+  const element = target instanceof Element ? target : target.parentElement;
+  if (!element) return false;
+  const style = getComputedStyle(element);
+  // WebKit reports "auto" on descendants even when the inherited value is none.
+  return (
+    style.userSelect === "none" ||
+    style.getPropertyValue("-webkit-user-select") === "none"
+  );
+}
+
+// A signed update on Inf 1.3.0 can only replace the slots already present
+// in the app. Mount opted-in settings pages through their own boundary so
+// disabling or rolling back the owner also removes its overlay.
+function LegacyOverlays({ context }: { context: Selection }) {
+  const { items } = useArea("settings.pages/v1");
+  return items.map(({ page, legacyOverlay }) =>
+    legacyOverlay ? (
+      <Slot
+        key={page}
+        name={`ui.page/${page}`}
+        context={{ active: false, params: {}, legacyOverlay: context }}
+      />
+    ) : null,
+  );
+}
+
+function TitleActions({
+  compact,
+  children,
+}: {
+  compact: boolean;
+  children: ReactNode;
+}) {
+  const { t: tr } = useI18n("ui");
+  const [open, setOpen] = useState(false);
+  if (!compact) return children;
+  const label = tr("More chat actions");
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            size="icon"
+            variant="ghost"
+            aria-label={label}
+          />
+        }
+      >
+        <Ellipsis />
+      </PopoverTrigger>
+      {/* Some actions also own keyboard shortcuts and status bar indicators. */}
+      <PopoverContent
+        keepMounted
+        role={open ? "dialog" : "presentation"}
+        align="end"
+        sideOffset={8}
+        collisionPadding={12}
+        aria-label={label}
+        className="workspace-title-menu"
+        onClick={(event) => {
+          if (
+            !(event.target instanceof Element) ||
+            !event.currentTarget.contains(event.target)
+          )
+            return;
+          const button = event.target.closest("button");
+          if (button && !button.hasAttribute("aria-haspopup")) setOpen(false);
+        }}
+      >
+        {children}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function Workbench({ legacy }: { legacy: boolean }) {
   const { t: tr } = useI18n("ui");
   const { state, selected: peer, error, selectNode, plugin } = useCore();
   const node = state?.identity.nodeId ?? "";
@@ -62,15 +149,43 @@ function Workbench() {
   const [failure, setFailure] = useState("");
   const activeDraft = useRef<string>("");
   usePreferences();
-  const [panels, showPanel] = useState(() => new Map<string, string>());
   const [panelSpace, setPanelSpace] = useState<number>();
+  const [panelHeight, setPanelHeight] = useState(0);
+  const [statusStart, setStatusStart] = useState<HTMLDivElement | null>(null);
+  const [statusEnd, setStatusEnd] = useState<HTMLDivElement | null>(null);
   const frame = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    // WebKit can extend a drag from non-selectable UI into a nearby message.
+    function start(event: Event) {
+      if (selectionDisabled(event.target)) event.preventDefault();
+    }
+    // A click on user-select: none leaves the old highlight in place. Respect
+    // controls that cancel mousedown to act on the current selection.
+    function clear(event: MouseEvent) {
+      if (event.defaultPrevented || event.button !== 0 || event.shiftKey)
+        return;
+      const selection = document.getSelection();
+      if (
+        selection &&
+        !selection.isCollapsed &&
+        selectionDisabled(event.target)
+      )
+        selection.removeAllRanges();
+    }
+    document.addEventListener("selectstart", start);
+    document.addEventListener("mousedown", clear);
+    return () => {
+      document.removeEventListener("selectstart", start);
+      document.removeEventListener("mousedown", clear);
+    };
+  }, []);
   useLayoutEffect(() => {
     const node = frame.current;
     if (!node) return;
     const update = () => {
       // Measure the full frame. Opening the list must not affect its own breakpoint.
       if (node.clientWidth) setPanelSpace(node.clientWidth);
+      if (node.clientHeight) setPanelHeight(node.clientHeight);
     };
     const observer = new ResizeObserver(update);
     observer.observe(node);
@@ -190,12 +305,29 @@ function Workbench() {
     node,
     chat?.id ?? draft?.id,
   ]);
-  const activePanel = screens.activeId ? undefined : panels.get(panelKey);
-  const { width, gap, divider, narrow, drawer, sheetWidth, splitSpace } =
-    usePanelWidth(!!activePanel, panelSpace);
+  const { right, bottom, shortcuts } = usePanels(
+    panelKey,
+    !screens.activeId,
+    () => {
+      if (screens.activeId) screens.clear();
+      closeDrawer();
+    },
+  );
+  const {
+    width,
+    viewport,
+    desktop,
+    gap,
+    divider,
+    narrow,
+    drawer,
+    sheetWidth,
+    splitSpace,
+  } = usePanelWidth(!!right.active, panelSpace);
   const visible = drawer ? drawerOpen : pinned;
   const setNavigation = drawer ? setDrawerOpen : setPinned;
   const available = splitSpace - (visible && !drawer ? width : 0);
+  const compact = available < 680;
   const context: Selection = {
     project,
     workspace,
@@ -207,22 +339,28 @@ function Workbench() {
     openRepository,
     closeRepository: () => setOpening(undefined),
     openSidebar: showChats,
+    statusBar:
+      desktop && statusStart && statusEnd
+        ? {
+            start: (content) => createPortal(content, statusStart),
+            end: (content) => createPortal(content, statusEnd),
+          }
+        : undefined,
+    bottomPanel: { active: bottom.active, show: bottom.show },
     rightPanel: {
-      active: activePanel,
-      compact: available < 680,
-      show(id) {
-        if (id) {
-          screens.clear();
-          closeDrawer();
-        }
-        showPanel((previous) => {
-          const next = new Map(previous);
-          next.delete(panelKey);
-          if (id) next.set(panelKey, id);
-          if (next.size > 128) next.delete(next.keys().next().value ?? "");
-          return next;
-        });
-      },
+      active: right.active,
+      compact,
+      show: right.show,
+      attach: right.attach,
+      render: right.render,
+      header: (closeLabel) => (
+        <PanelTabs
+          panel={right}
+          side="right"
+          compact={compact}
+          closeLabel={closeLabel}
+        />
+      ),
     },
   };
 
@@ -259,7 +397,18 @@ function Workbench() {
         setOpening(undefined);
         return;
       }
-      if (command && event.key.toLowerCase() === "b") toggle();
+      if (command && !event.altKey && event.key.toLowerCase() === "b") {
+        if (!event.shiftKey) toggle();
+        else if (right.tabs.length && workspace) right.toggle();
+        else return;
+      } else if (
+        command &&
+        !event.altKey &&
+        !event.shiftKey &&
+        event.key.toLowerCase() === "j" &&
+        bottom.tabs.length
+      )
+        bottom.toggle();
       else if (
         (command && event.key === "[") ||
         (event.altKey && event.key === "ArrowLeft")
@@ -362,9 +511,9 @@ function Workbench() {
           } as CSSProperties
         }
       >
-        <ToolRail>
+        <ToolRail desktop={desktop}>
           <ActivityButton
-            icon={House}
+            icon={MessagesSquare}
             active={!screens.activeId && !route}
             label={tr("Chats")}
             onClick={() => {
@@ -376,6 +525,28 @@ function Workbench() {
               else newChat(workspace?.id);
             }}
           />
+          {desktop &&
+            workspace &&
+            shortcuts.map(({ id, name, icon }) => {
+              const label = tr("{name} panel", { name });
+              const active = right.active === id;
+              return (
+                <Button
+                  key={id}
+                  data-rail-key={`${id}/panel`}
+                  data-panel-link=""
+                  aria-label={label}
+                  aria-expanded={active}
+                  title={label}
+                  variant="ghost"
+                  size="icon"
+                  className="text-muted-foreground aria-expanded:bg-accent aria-expanded:text-foreground"
+                  onClick={() => right.show(active ? undefined : id)}
+                >
+                  <Icon glyph={icon} size={22} />
+                </Button>
+              );
+            })}
           <Slot
             name="workbench.node/v1"
             context={{
@@ -418,6 +589,7 @@ function Workbench() {
         </ToolRail>
         <PageOutlet area={screens} />
         <Slot name="workbench.overlay/v1" context={context} />
+        {legacy && <LegacyOverlays context={context} />}
         <main
           hidden={!!screens.activeId}
           className="[&:not([hidden])]:contents"
@@ -455,14 +627,10 @@ function Workbench() {
               />
             </fieldset>
             <div
-              className="flex min-w-0 flex-1 items-center gap-1 self-stretch px-1 max-[420px]:gap-0 max-[420px]:px-0 md:px-3"
+              className="workspace-heading flex min-w-0 flex-1 items-center gap-1 self-stretch px-1 max-[420px]:gap-0 max-[420px]:px-0 md:px-3"
               data-tauri-drag-region=""
             >
-              {chat &&
-                !opening &&
-                state?.messages.some((m) => m.chatId === chat.id) && (
-                  <Mascot compact face={face} />
-                )}
+              {chat && !opening && <Mascot compact face={face} />}
               <h1
                 className="truncate text-sm font-medium"
                 title={title}
@@ -471,22 +639,52 @@ function Workbench() {
               >
                 {title}
               </h1>
-              {chat && !opening && (
-                <Slot name="workbench.header.actions/v1" context={context} />
-              )}
               <span className="flex-1" data-tauri-drag-region="" />
-              {workspace && !opening && (
-                <Slot name="workbench.header.trailing/v1" context={context} />
-              )}
-              {workspace && (
-                <ActivityButton
-                  compact
-                  icon={Plus}
-                  label={tr("New chat in {name}", {
-                    name: project?.name ?? workspace.path,
-                  })}
-                  onClick={() => newChat(workspace.id)}
-                />
+              {(chat || workspace || bottom.tabs.length > 0) && (
+                <TitleActions key={panelKey} compact={available < 580}>
+                  {chat && !opening && (
+                    <Slot
+                      name="workbench.header.actions/v1"
+                      context={context}
+                    />
+                  )}
+                  {workspace && !opening && (
+                    <Slot
+                      name="workbench.header.trailing/v1"
+                      context={context}
+                    />
+                  )}
+                  {bottom.tabs.length > 0 && (
+                    <ActivityButton
+                      compact
+                      icon={SquareTerminal}
+                      label={tr("Toggle bottom panel")}
+                      active={!!bottom.active}
+                      onClick={bottom.toggle}
+                    />
+                  )}
+                  {workspace && !opening && right.tabs.length > 0 && (
+                    <span className="workspace-right-toggle">
+                      <ActivityButton
+                        compact
+                        icon={PanelLeft}
+                        label={tr("Toggle right panel")}
+                        active={!!right.active}
+                        onClick={right.toggle}
+                      />
+                    </span>
+                  )}
+                  {workspace && (
+                    <ActivityButton
+                      compact
+                      icon={Plus}
+                      label={tr("New chat in {name}", {
+                        name: project?.name ?? workspace.path,
+                      })}
+                      onClick={() => newChat(workspace.id)}
+                    />
+                  )}
+                </TitleActions>
               )}
             </div>
           </header>
@@ -498,11 +696,12 @@ function Workbench() {
                 onOpenChange={setNavigation}
               >
                 <SheetContent
+                  data-chat-drawer=""
                   side="left"
                   showCloseButton={false}
                   className="gap-0 border-border bg-sidebar pb-[env(safe-area-inset-bottom)] pt-[env(safe-area-inset-top)] in-data-[mobile-app]:pb-0 data-[side=left]:w-[min(90%,22rem)]"
                 >
-                  <div className="flex items-center justify-between border-b border-border px-3 py-1">
+                  <div className="workspace-drawer-title flex items-center justify-between border-b py-1">
                     <SheetTitle>
                       {route ? (group ?? tr("Workspace")) : tr("Chats")}
                     </SheetTitle>
@@ -541,7 +740,11 @@ function Workbench() {
               </aside>
             )}
             <div className="flex min-h-0 min-w-0 flex-1">
-              <div className="relative flex min-h-0 min-w-0 flex-1 flex-col">
+              <div
+                className="workspace-center relative flex min-h-0 min-w-0 flex-1 flex-col"
+                hidden={right.expanded && !compact}
+                data-maximized={bottom.expanded || undefined}
+              >
                 {(error || failure) && (
                   <div
                     role="alert"
@@ -563,10 +766,17 @@ function Workbench() {
                 )}
 
                 <Slot name="workbench.bottom/v1" context={context} />
+                <BottomPanel
+                  panel={bottom}
+                  context={context}
+                  available={panelHeight}
+                />
               </div>
               <RightPanel
                 context={context}
                 available={available}
+                viewport={desktop ? viewport : undefined}
+                right={right}
                 sheetWidth={sheetWidth}
                 gap={gap}
                 division={drawer && gap ? width : undefined}
@@ -574,6 +784,17 @@ function Workbench() {
             </div>
           </div>
         </main>
+        {desktop && (
+          <footer
+            role="contentinfo"
+            className="workspace-status"
+            aria-label={tr("Status bar")}
+          >
+            <div className="workspace-status-start" ref={setStatusStart} />
+            <div className="workspace-status-end" ref={setStatusEnd} />
+            <Slot name="workbench.status/v1" context={context} />
+          </footer>
+        )}
       </div>
     </TooltipProvider>
   );
@@ -581,5 +802,6 @@ function Workbench() {
 export default defineView((ui) => {
   ui.navigation.defineArea("workbench.pages/v1");
   ui.navigation.defineArea("workbench.sidebar.pages/v1");
-  ui.slots.add("app.root/v1", Workbench);
+  const legacy = !ui.i18n;
+  ui.slots.add("app.root/v1", () => <Workbench legacy={legacy} />);
 });

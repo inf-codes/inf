@@ -1,4 +1,5 @@
 import left from "@iconify-icons/ph/arrow-left";
+import pulse from "@iconify-icons/ph/pulse";
 import { Badge } from "@inf.codes/ui/components/badge";
 import { Button } from "@inf.codes/ui/components/button";
 import {
@@ -225,7 +226,7 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
                     className="capitalize data-[priority=high]:text-brand"
                     data-priority={item.priority}
                   >
-                    {item.priority}
+                    {tr(item.priority)}
                   </Badge>
                 </td>
                 <td className="auto-details">
@@ -245,7 +246,9 @@ function TaskList({ status, active }: { status: Status; active: boolean }) {
           !value.items.length && (
             <div className="auto-empty">
               <h2>
-                {tr("No")} {status} {tr("tasks")}
+                {tr(
+                  status === "active" ? "No active tasks" : "No archived tasks",
+                )}
               </h2>
               <p>
                 {chatId
@@ -313,63 +316,60 @@ function TaskDetail({ params, active }: PageProps) {
     }
   }
   return (
-    <section
-      className="flex min-h-0 flex-1 flex-col items-start gap-3 overflow-y-auto overscroll-contain px-5 py-3"
-      aria-label={tr("Task details")}
-    >
-      <Button
-        variant="ghost"
-        type="button"
-        disabled={busy}
-        onClick={area.back}
-        className="py-1 text-[12px] text-dim hover:text-text"
+    <Page section="detail" active={active} backDisabled={busy}>
+      <section
+        className="flex min-h-0 flex-1 flex-col items-start gap-3 overscroll-contain"
+        aria-label={tr("Task details")}
       >
-        <Icon glyph={left} size={14} /> {tr("Back")}
-      </Button>
-      {task && (
-        <>
-          <span className="text-[11px] text-dim">
-            {tr("Task #")}
-            {task.taskId} · {task.status}
-          </span>
-          <h2 className="max-w-full wrap-anywhere text-[16px] font-[600] leading-[1.4]">
-            {task.title}
-          </h2>
-          <dl className="m-0 grid max-w-full gap-3">
-            <div>
-              <dt className="text-[11px] text-dim">{tr("Priority")}</dt>
-              <dd className="m-0 capitalize">{task.priority}</dd>
-            </div>
-            <div>
-              <dt className="text-[11px] text-dim">{tr("Chat")}</dt>
-              <dd className="m-0 wrap-anywhere">
-                {state?.chats.find((chat) => chat.id === task.chatId)?.title ??
-                  task.chatId}
-              </dd>
-            </div>
-          </dl>
-          <Button
-            type="button"
-            variant="outline"
-            className="mt-1"
-            disabled={busy}
-            onClick={() => toggle(task)}
-          >
-            {task.status === "active" ? tr("Archive task") : tr("Restore task")}
-          </Button>
-        </>
-      )}
-      {(error || failure) && (
-        <Failure
-          message={error || failure}
-          retry={() => {
-            setFailure("");
-            reload();
-          }}
-        />
-      )}
-      {!error && !task && <p className="text-dim">{tr("Loading…")}</p>}
-    </section>
+        {task && (
+          <>
+            <span className="text-xs text-muted-foreground">
+              {tr("Task #")}
+              {task.taskId} · {tr(task.status)}
+            </span>
+            <h2 className="ui-title max-w-full wrap-anywhere">{task.title}</h2>
+            <dl className="m-0 grid w-full gap-3 text-sm">
+              <div>
+                <dt className="mb-1 text-xs text-muted-foreground">
+                  {tr("Priority")}
+                </dt>
+                <dd className="m-0 capitalize">{tr(task.priority)}</dd>
+              </div>
+              <div>
+                <dt className="mb-1 text-xs text-muted-foreground">
+                  {tr("Chat")}
+                </dt>
+                <dd className="m-0 wrap-anywhere">
+                  {state?.chats.find((chat) => chat.id === task.chatId)
+                    ?.title ?? task.chatId}
+                </dd>
+              </div>
+            </dl>
+            <Button
+              type="button"
+              variant="outline"
+              className="mt-1 min-h-11 md:pointer-fine:min-h-8"
+              disabled={busy}
+              onClick={() => toggle(task)}
+            >
+              {task.status === "active"
+                ? tr("Archive task")
+                : tr("Restore task")}
+            </Button>
+          </>
+        )}
+        {(error || failure) && (
+          <Failure
+            message={error || failure}
+            retry={() => {
+              setFailure("");
+              reload();
+            }}
+          />
+        )}
+        {!error && !task && <p className="text-dim">{tr("Loading…")}</p>}
+      </section>
+    </Page>
   );
 }
 
@@ -448,7 +448,7 @@ function PriorityMenu() {
                 aria-pressed={(saving ?? value.priority) === priority}
                 onClick={() => void change(priority)}
               >
-                {priority[0].toUpperCase() + priority.slice(1)}
+                {tr(priority[0].toUpperCase() + priority.slice(1))}
                 {(saving ?? value.priority) === priority && <Check />}
               </Button>
             ))
@@ -475,10 +475,12 @@ function PriorityMenu() {
 function Page({
   section,
   active,
+  backDisabled,
   children,
 }: {
   section: Section;
   active: boolean;
+  backDisabled?: boolean;
   children: ReactNode;
 }) {
   const { t: tr } = useI18n("ui");
@@ -506,8 +508,9 @@ function Page({
             variant="ghost"
             size="sm"
             className="h-9 gap-1 px-2 text-muted-foreground md:h-7"
-            aria-label={tr("Close Automations")}
-            onClick={area.clear}
+            aria-label={tr(section === "detail" ? "Back" : "Close Automations")}
+            disabled={backDisabled}
+            onClick={section === "detail" ? area.back : area.clear}
           >
             <Icon glyph={left} size={16} />
             {tr("Back")}
@@ -534,7 +537,7 @@ function Page({
                 className={
                   section === "jobs"
                     ? "min-h-0 flex-1 overflow-y-auto"
-                    : "mx-auto flex min-h-0 w-full max-w-2xl flex-1 flex-col overflow-y-auto p-3 text-sm sm:p-5"
+                    : "mx-auto flex min-h-0 w-full max-w-[calc(var(--column,752px)+2*var(--board-inset,20px))] flex-1 flex-col overflow-y-auto p-[var(--board-inset,20px)] text-sm"
                 }
               >
                 {children}
@@ -606,18 +609,38 @@ export default defineView((ui) => {
       };
     }, [selection, area, waiting]);
     return (
-      <Button
-        data-rail-key="inf.tasks-view/active"
-        aria-label={tr("Automations")}
-        aria-pressed={area.activeId?.startsWith("inf.tasks-view/")}
-        title={tr("Automations")}
-        variant="ghost"
-        size="icon"
-        className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
-        onClick={() => area.open(scheduled)}
-      >
-        <CalendarClock className="size-5" />
-      </Button>
+      <>
+        {selection.statusBar?.end(
+          <Button
+            data-status-tasks=""
+            variant="ghost"
+            size="sm"
+            className="gap-1.5 px-1.5 text-xs font-normal text-muted-foreground"
+            title={tr("Active tasks")}
+            aria-pressed={area.activeId === "inf.tasks-view/active"}
+            onClick={() =>
+              area.activeId === "inf.tasks-view/active"
+                ? area.back()
+                : area.open("inf.tasks-view/active")
+            }
+          >
+            <Icon glyph={pulse} size={14} />
+            {tr("Tasks")}
+          </Button>,
+        )}
+        <Button
+          data-rail-key="inf.tasks-view/active"
+          aria-label={tr("Automations")}
+          aria-pressed={area.activeId?.startsWith("inf.tasks-view/")}
+          title={tr("Automations")}
+          variant="ghost"
+          size="icon"
+          className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:bg-primary aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
+          onClick={() => area.open(scheduled)}
+        >
+          <CalendarClock className="size-5" />
+        </Button>
+      </>
     );
   });
   ui.pages.register({
@@ -628,11 +651,7 @@ export default defineView((ui) => {
       typeof params.taskId === "number" &&
       Number.isSafeInteger(params.taskId) &&
       params.taskId > 0,
-    render: (props) => (
-      <Page section="detail" active={props.active}>
-        <TaskDetail key={props.params.taskId} {...props} />
-      </Page>
-    ),
+    render: (props) => <TaskDetail key={props.params.taskId} {...props} />,
   });
   for (const status of ["active", "archived"] as const) {
     ui.pages.register({

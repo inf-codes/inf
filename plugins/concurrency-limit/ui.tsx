@@ -131,15 +131,18 @@ export function LimitForm({ computer, settings, save }: FormProps) {
           {message}
         </p>
       ) : null}
-      <div className="flex flex-wrap items-center gap-2">
-        <p className="ui-hint me-auto" role="status">
-          {busy ? tr("Saving…") : `Saved limit · ${settings.limit ?? "Auto"}`}
+      <div className="settings-actions flex flex-wrap items-center gap-2">
+        <p className="ui-hint me-auto max-md:w-full" role="status">
+          {busy
+            ? tr("Saving…")
+            : tr("Saved limit · {value}", {
+                value: settings.limit ?? tr("Auto"),
+              })}
         </p>
         {draft && (
           <Button
             type="button"
             variant="outline"
-            className="min-h-11 md:min-h-9"
             disabled={busy}
             onClick={() => edit(current)}
           >
@@ -149,7 +152,6 @@ export function LimitForm({ computer, settings, save }: FormProps) {
         {!conflict && (
           <Button
             type="submit"
-            className="min-h-11 md:min-h-9"
             disabled={busy || invalid || limit === settings.limit}
           >
             {tr("Save limit")}
@@ -202,7 +204,7 @@ function Preferences() {
       {settings ? (
         <LimitForm
           settings={settings}
-          computer={selected ?? "This computer"}
+          computer={selected ?? tr("This computer")}
           save={async (input) => {
             try {
               receive(await plugin<Settings>(backend, "configure", input));

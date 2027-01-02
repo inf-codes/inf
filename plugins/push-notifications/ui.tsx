@@ -40,14 +40,14 @@ export default defineView((ui) => {
   ));
   ui.slots.add<Selection>(
     "workbench.header.actions/v1",
-    function Bell({ chat }) {
+    function Bell({ chat, statusBar }) {
       const node = useNode();
       const { state } = useCore();
       if (!node || !chat || chat.archived) return null;
       const latest = state?.turns
         .filter((turn) => turn.chatId === chat.id)
         .at(-1);
-      return (
+      const control = (
         <ChatLevel
           key={`${node}:${chat.id}`}
           chatId={chat.id}
@@ -57,6 +57,7 @@ export default defineView((ui) => {
           }
         />
       );
+      return statusBar ? statusBar.end(control) : control;
     },
   );
 });

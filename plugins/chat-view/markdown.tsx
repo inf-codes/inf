@@ -162,7 +162,7 @@ export const Markdown = memo(function Markdown({
       <p
         data-answer={answer ? "" : undefined}
         dir="auto"
-        className="whitespace-pre-wrap"
+        className="select-text whitespace-pre-wrap"
       >
         {text}
       </p>
@@ -172,7 +172,7 @@ export const Markdown = memo(function Markdown({
     <div
       data-answer={answer ? "" : undefined}
       dir="auto"
-      className="min-w-0 max-w-full [overflow-wrap:anywhere] [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_hr]:my-4 [&_h1]:text-lg [&_h2]:text-base [&_:is(h1,h2,h3,h4,h5,h6)]:mb-2 [&_:is(h1,h2,h3,h4,h5,h6)]:mt-4 [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
+      className="min-w-0 max-w-full select-text [overflow-wrap:anywhere] [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_hr]:my-4 [&_h1]:text-lg [&_h2]:text-base [&_:is(h1,h2,h3,h4,h5,h6)]:mb-2 [&_:is(h1,h2,h3,h4,h5,h6)]:mt-4 [&_:is(h1,h2,h3,h4,h5,h6)]:font-semibold [&>*:first-child]:mt-0 [&>*:last-child]:mb-0"
     >
       <Syntax.Provider value={{ streaming, math, disclosureId }}>
         <ReactMarkdown

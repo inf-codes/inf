@@ -418,7 +418,12 @@ test("untrusted UI gets its own routes, document, stylesheet and filtered data o
     const dir = join(home, id);
     const slots = ["workbench.tools/v1", area];
     if (id === "sample.boundary")
-      slots.push("workbench.header.trailing/v1", "workbench.right/v1");
+      slots.push(
+        "workbench.header.trailing/v1",
+        "workbench.right/v1",
+        "workbench.panel.bottom/v1",
+        "workbench.status/v1",
+      );
     const manifest = {
       id,
       version: "1.0.0",
@@ -468,6 +473,10 @@ test("untrusted UI gets its own routes, document, stylesheet and filtered data o
         const child=ui.pages.register({area,id:"child",render:()=> <span>Nested page</span>})
         ui.slots.add("workbench.header.trailing/v1",({rightPanel})=>
           <button onClick={()=>rightPanel.show("sample.boundary")}>Show panel</button>)
+        ui.slots.add("workbench.status/v1",({bottomPanel,statusBar,chat})=>
+          <button onClick={()=>bottomPanel.show("sample.boundary")}>{statusBar || chat ? "Leaked" : "Show output"}</button>)
+        ui.slots.add("workbench.panel.bottom/v1",({bottomPanel})=>
+          <button onClick={()=>bottomPanel.show()}>{bottomPanel.active === "sample.boundary" ? "Hide output" : "Inactive"}</button>)
         ui.slots.add("workbench.right/v1",({rightPanel})=>{
           const nested=useArea(area)
           useEffect(()=>{nested.open(child)},[])
@@ -551,18 +560,33 @@ test("untrusted UI gets its own routes, document, stylesheet and filtered data o
     await button("Hidden title").click();
     await button("Probe").waitFor();
     expect(await page.locator(surface).count()).toBe(0);
-    const header = page.locator(
-      'iframe[title="sample.boundary · workbench.header.trailing/v1"][data-ready=true]',
-    );
-    await header.waitFor({ state: "visible" });
-    await header
-      .contentFrame()
-      .getByRole("button", { name: "Show panel" })
-      .click();
+    // The host resizes each sandbox after its first layout. Wait for the
+    // child to paint at its final size so Chromium routes the click into it.
+    async function clickSlot(slot: string, label: string) {
+      const inline = slot !== "workbench.panel.bottom/v1";
+      const control = page
+        .frameLocator(
+          `iframe[title="sample.boundary · ${slot}"]${inline ? "[data-ready=true]" : ""}`,
+        )
+        .getByRole("button", { name: label });
+      await control.evaluate(
+        () =>
+          new Promise<void>((ready) =>
+            requestAnimationFrame(() => requestAnimationFrame(() => ready())),
+          ),
+      );
+      await control.click();
+    }
+    await clickSlot("workbench.header.trailing/v1", "Show panel");
     await page
       .frameLocator('iframe[title="sample.boundary · workbench.right/v1"]')
       .getByText("Nested page")
       .waitFor();
+    await clickSlot("workbench.status/v1", "Show output");
+    await clickSlot("workbench.panel.bottom/v1", "Hide output");
+    await page
+      .locator('iframe[title="sample.boundary · workbench.panel.bottom/v1"]')
+      .waitFor({ state: "detached" });
     await button("Close sample.boundary").click();
     await button("Probe").click();
     await view.getByText("Isolated", { exact: true }).waitFor();

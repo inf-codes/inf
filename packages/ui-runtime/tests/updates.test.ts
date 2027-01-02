@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
+import { version as clientVersion } from "../../../package.json";
 import { Client, errorMessage, LocalViews, Registry } from "../src";
 
-async function setup(publisher = "pinned") {
+async function setup(publisher = "pinned", localOnly = false) {
   const registry = new Registry("inf.workbench");
   const views = new LocalViews(registry, publisher, async () => []);
   const rows = ["Git", "GitHub", "Memory"].map((name) => {
@@ -28,12 +29,20 @@ async function setup(publisher = "pinned") {
     };
   });
   const requests: unknown[] = [];
+  const listings: unknown[] = [];
   const host = { online: true, revision: 1, catalogAvailable: true };
   const client = new Client(async (method, params) => {
     if (!host.online) throw Error("Offline");
     if (method === "state.snapshot")
-      return { identity: { nodeId: "desktop" }, viewsRevision: host.revision };
+      return {
+        identity: { nodeId: "desktop" },
+        viewsRevision: host.revision,
+        ...(localOnly && {
+          official: { active: 0, localOnly, refreshIntervalSeconds: 0 },
+        }),
+      };
     if (method === "views.list") {
+      listings.push(params);
       if (!host.catalogAvailable) throw Error("Catalog unavailable");
       return { views: rows, revision: host.revision };
     }
@@ -45,8 +54,37 @@ async function setup(publisher = "pinned") {
   });
   await client.refresh();
   const disconnect = views.connect(client);
-  return { rows, views, requests, registry, disconnect, client, host };
+  return {
+    rows,
+    views,
+    requests,
+    listings,
+    registry,
+    disconnect,
+    client,
+    host,
+  };
 }
+
+test("a local-only computer gets the app version on both catalog requests", async () => {
+  const { rows, views, requests, listings, disconnect } = await setup(
+    "pinned",
+    true,
+  );
+  try {
+    rows[0].version = "1.0.1";
+    await expect(views.scan()).rejects.toThrow("inf.git: Catalog unavailable");
+    expect(listings).toContainEqual({ clientVersion });
+    expect(requests).toContainEqual({
+      id: "inf.git",
+      version: "1.0.1",
+      unified: true,
+      clientVersion,
+    });
+  } finally {
+    disconnect();
+  }
+});
 
 test("reconnect only preserves bundled pages from the same confirmed catalog", async () => {
   const { rows, views, registry, disconnect, client, host } = await setup();

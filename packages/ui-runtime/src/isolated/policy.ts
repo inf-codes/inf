@@ -281,6 +281,13 @@ export function projectContext(
   )
     data.dismiss = true;
   if (
+    record(context.bottomPanel) &&
+    typeof context.bottomPanel.show === "function"
+  )
+    data.bottomPanel = {
+      active: context.bottomPanel.active === owner ? owner : undefined,
+    };
+  if (
     record(context.rightPanel) &&
     typeof context.rightPanel.show === "function"
   )

@@ -108,7 +108,9 @@ function Explorer({
   drafts,
   scope,
   locations,
+  renderToolbar,
 }: {
+  renderToolbar(refresh?: () => void): ReactNode;
   locations: Locations;
   workspaceId: string;
   drafts: Drafts;
@@ -141,6 +143,7 @@ function Explorer({
   } = useMetadata(listing, locations.has(scope), core.state?.cursor);
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+      {renderToolbar(path ? undefined : refreshList)}
       {path ? (
         <DocumentPane
           key={path}
@@ -151,36 +154,22 @@ function Explorer({
           close={() => open(undefined)}
         />
       ) : (
-        <div className="flex min-h-0 flex-1 flex-col gap-2 p-2">
-          <div className="flex items-center gap-1">
-            {directory ? (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="min-w-0 flex-1 justify-start text-muted-foreground"
-                aria-label={tr("Parent directory")}
-                title={directory}
-                onClick={() =>
-                  browse(directory.split("/").slice(0, -1).join("/"))
-                }
-              >
-                <Icon glyph={up} />
-                <span className="truncate">{directory}</span>
-              </Button>
-            ) : (
-              <span className="px-2 text-sm font-medium">{tr("Files")}</span>
-            )}
+        <div className="files-list flex min-h-0 flex-1 flex-col">
+          {directory && (
             <Button
-              size="icon-sm"
               variant="ghost"
-              className="ml-auto"
-              aria-label={tr("Refresh files")}
-              title={tr("Refresh files")}
-              onClick={refreshList}
+              size="sm"
+              className="files-parent min-w-0 justify-start text-muted-foreground"
+              aria-label={tr("Parent directory")}
+              title={directory}
+              onClick={() =>
+                browse(directory.split("/").slice(0, -1).join("/"))
+              }
             >
-              <Icon glyph={refresh} />
+              <Icon glyph={up} />
+              <span className="truncate">{directory}</span>
             </Button>
-          </div>
+          )}
           <div
             key={directory}
             className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
@@ -207,7 +196,7 @@ function Explorer({
                   <Button
                     key={row.path}
                     variant="ghost"
-                    className="w-full justify-start gap-2 px-2 font-normal pointer-coarse:min-h-11"
+                    className="files-row w-full justify-start gap-2 border-0 font-normal pointer-coarse:min-h-11"
                     title={row.path}
                     aria-label={row.name}
                     onClick={() =>
@@ -246,7 +235,7 @@ function Branch({
   const name = data.branch ?? "Detached HEAD";
   return (
     <div
-      className="flex min-w-0 items-center gap-1 text-xs text-muted-foreground"
+      className="ms-auto flex min-w-0 max-w-[42%] items-center gap-1.5 text-xs text-muted-foreground"
       title={name}
     >
       <Icon glyph={branchIcon} size={14} />
@@ -267,7 +256,7 @@ function Browser({
   locations: Locations;
   current?: Workspace;
   drafts: Drafts;
-  close: () => void;
+  close?: () => void;
   node: string;
 }) {
   const { t: tr } = useI18n("ui");
@@ -280,15 +269,14 @@ function Browser({
     (item) => item.id === "inf.files" && item.enabled !== false,
   );
   const scope = JSON.stringify([node, workspace?.id]);
-  return (
-    <>
-      <header className="flex min-w-0 items-center gap-2 border-b bg-sidebar py-2 ps-3 pe-2">
-        <Icon glyph={folder} size={18} />
+  function renderToolbar(refreshList?: () => void) {
+    return (
+      <header className="files-workspace">
         {workspace ? (
-          <div className="flex min-w-0 flex-1 flex-col">
+          <div className="files-location">
+            <Icon glyph={folder} size={16} />
             <NativeSelect
               size="sm"
-              className="w-full min-w-0 [&_select]:truncate [&_select]:border-transparent [&_select]:bg-transparent [&_select]:pl-0 [&_select]:font-medium [&_select]:hover:bg-accent"
               aria-label={tr("Workspace")}
               title={workspace.path}
               value={workspace.id}
@@ -300,43 +288,63 @@ function Browser({
                 </NativeSelectOption>
               ))}
             </NativeSelect>
-            {enabled && (
-              <Branch
-                key={scope}
-                workspace={workspace}
-                returning={locations.has(scope)}
-              />
-            )}
           </div>
         ) : (
-          <span className="flex-1 font-medium">{tr("Files")}</span>
+          <span className="font-medium">{tr("Files")}</span>
         )}
-        <Button
-          size="icon-sm"
-          variant="ghost"
-          aria-label={tr("Close files")}
-          title={tr("Close files")}
-          onClick={close}
-        >
-          <Icon glyph={closeIcon} size={16} />
-        </Button>
+        {workspace && enabled && (
+          <Branch
+            key={scope}
+            workspace={workspace}
+            returning={locations.has(scope)}
+          />
+        )}
+        {refreshList && (
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={tr("Refresh files")}
+            title={tr("Refresh files")}
+            onClick={refreshList}
+          >
+            <Icon glyph={refresh} size={16} />
+          </Button>
+        )}
+        {close && (
+          <Button
+            size="icon"
+            variant="ghost"
+            aria-label={tr("Close files")}
+            title={tr("Close files")}
+            onClick={close}
+          >
+            <Icon glyph={closeIcon} size={16} />
+          </Button>
+        )}
       </header>
-      {!enabled || !workspace ? (
+    );
+  }
+  if (!enabled || !workspace) {
+    return (
+      <>
+        {renderToolbar()}
         <p className="p-4 text-sm text-muted-foreground">
           {!enabled
             ? tr("The files plugin is unavailable on this node.")
             : tr("Open a repository in Chats to browse its files.")}
         </p>
-      ) : (
-        <Explorer
-          key={scope}
-          locations={locations}
-          workspaceId={workspace.id}
-          drafts={drafts}
-          scope={scope}
-        />
-      )}
-    </>
+      </>
+    );
+  }
+  return (
+    <Explorer
+      key={scope}
+      locations={locations}
+      workspaceId={workspace.id}
+      drafts={drafts}
+      scope={scope}
+      renderToolbar={renderToolbar}
+    />
   );
 }
 
@@ -358,12 +366,15 @@ function Panel({
     return element;
   });
   const body = (
-    <div
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
-      ref={(el) => {
-        if (el && host.parentNode !== el) el.appendChild(host);
-      }}
-    />
+    <>
+      {panel.header?.(tr("Close files"))}
+      <div
+        className="flex min-h-0 min-w-0 flex-1 flex-col"
+        ref={(el) => {
+          if (el && host.parentNode !== el) el.appendChild(host);
+        }}
+      />
+    </>
   );
   return (
     <>
@@ -417,7 +428,7 @@ function Files({ workspace, chat, draft, rightPanel }: Selection) {
         current={workspace}
         drafts={drafts}
         node={node}
-        close={close}
+        close={rightPanel.header ? undefined : close}
       />
     </Panel>
   );
@@ -426,7 +437,9 @@ function Files({ workspace, chat, draft, rightPanel }: Selection) {
 function Toggle({ rightPanel, workspace }: Selection) {
   const { t: tr } = useI18n("ui");
   const core = useCore();
-  const active = rightPanel?.active === id;
+  const active = rightPanel?.header
+    ? !!rightPanel.active
+    : rightPanel?.active === id;
   const files =
     rightPanel && !active ? fileMetadata(core, workspace?.id) : undefined;
   const preload = () => {
@@ -446,13 +459,17 @@ function Toggle({ rightPanel, workspace }: Selection) {
     };
   }, [key]);
   if (!rightPanel) return null;
-  const label = "Open chat files";
+  const label =
+    active && rightPanel.active !== id
+      ? tr("Close right panel")
+      : tr("Open chat files");
   return (
     <Tooltip>
       <TooltipTrigger
         render={
           <Button
             type="button"
+            data-right-toggle=""
             aria-label={label}
             aria-pressed={active}
             variant="ghost"
@@ -467,11 +484,13 @@ function Toggle({ rightPanel, workspace }: Selection) {
         <Icon glyph={sidebar} size={16} />
       </TooltipTrigger>
       <TooltipContent side="bottom">
-        {active
-          ? tr("Close files")
-          : workspace
-            ? `Files · ${workspace.path}`
-            : label}
+        {active && rightPanel.active !== id
+          ? label
+          : active
+            ? tr("Close files")
+            : workspace
+              ? `Files · ${workspace.path}`
+              : label}
       </TooltipContent>
     </Tooltip>
   );

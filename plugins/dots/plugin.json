@@ -1,49 +1,42 @@
 {
   "id": "inf.dots",
-  "version": "1.1.0",
+  "version": "1.3.0",
   "minAppVersion": "1.3.0",
   "minCoreVersion": "1.4.0",
   "name": "Dots",
-  "description": "Connect your personal ChatGPT Dots, send messages and read recent replies. Experimental.",
+  "description": "Open a floating chat with your ChatGPT Dot and call it from Inf.",
   "author": "inf.codes",
   "category": "Agents",
   "icon": "ph:dots-three-circle",
-  "usage": "Open Settings → Dots on the host computer, choose Sign in with ChatGPT and confirm in your browser. Inf selects your first active Dot. You can change it before sending a message.",
+  "usage": "In Settings → Dots, sign in with ChatGPT on your computer. Click your Dot’s floating avatar to read messages, send text or start a voice call.",
   "readme": "README.md",
-  "entries": { "server": "server.ts", "view": "ui.tsx", "style": "style.css" },
-  "optional": true,
-  "provider": {
-    "id": "inf.dots",
-    "name": "Dots",
-    "optional": true,
-    "configuredKey": "configured"
+  "entries": {
+    "server": "server.ts",
+    "view": "ui.tsx",
+    "style": "style.css"
   },
+  "optional": true,
   "permissions": [
-    "provider.run",
-    "turns.read",
     "values.own",
     "companion.request",
     "companion.interactive",
     "companion.store:dots/account",
-    "secrets.use:dots/account"
+    "secrets.use:dots/account",
+    "companion.store:dots/mcp",
+    "secrets.use:dots/mcp"
   ],
   "http": {},
   "methods": [
-    "provider.run",
-    "provider.respond",
-    "catalog",
     "status",
     "authorize",
     "refresh",
     "configure",
-    "history"
+    "history",
+    "message",
+    "voice",
+    "connector"
   ],
   "schemas": {
-    "catalog": {
-      "type": "object",
-      "properties": {},
-      "additionalProperties": false
-    },
     "status": {
       "type": "object",
       "properties": {},
@@ -52,10 +45,22 @@
     "authorize": {
       "type": "object",
       "properties": {
-        "action": { "type": "string", "maxLength": 12 },
-        "id": { "type": "string", "maxLength": 36 },
-        "expectedRevision": { "type": "integer", "minimum": 0 },
-        "secretRevision": { "type": "integer", "minimum": 0 }
+        "action": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "id": {
+          "type": "string",
+          "maxLength": 36
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "secretRevision": {
+          "type": "integer",
+          "minimum": 0
+        }
       },
       "required": ["action", "expectedRevision", "secretRevision"],
       "additionalProperties": false
@@ -63,38 +68,192 @@
     "refresh": {
       "type": "object",
       "properties": {
-        "expectedRevision": { "type": "integer", "minimum": 0 },
-        "connect": { "type": "boolean" },
-        "secretRevision": { "type": "integer", "minimum": 0 }
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "connect": {
+          "type": "boolean"
+        },
+        "secretRevision": {
+          "type": "integer",
+          "minimum": 0
+        }
       },
       "required": ["expectedRevision"],
-      "additionalProperties": false
-    },
-    "history": {
-      "type": "object",
-      "properties": {
-        "model": { "type": "string", "maxLength": 192 },
-        "expectedRevision": { "type": "integer", "minimum": 0 }
-      },
-      "required": ["model", "expectedRevision"],
       "additionalProperties": false
     },
     "configure": {
       "type": "object",
       "properties": {
-        "model": { "type": "string", "maxLength": 192 },
-        "expectedRevision": { "type": "integer", "minimum": 0 }
+        "control": {
+          "type": "boolean"
+        },
+        "dot": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        }
       },
-      "required": ["model", "expectedRevision"],
+      "required": ["dot", "expectedRevision"],
+      "additionalProperties": false
+    },
+    "history": {
+      "type": "object",
+      "properties": {
+        "dot": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": ["dot", "expectedRevision"],
+      "additionalProperties": false
+    },
+    "message": {
+      "type": "object",
+      "properties": {
+        "dot": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "request": {
+          "type": "string",
+          "maxLength": 36
+        },
+        "control": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "voiceKey": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "text": {
+          "type": "string",
+          "maxLength": 10000
+        }
+      },
+      "required": ["dot", "expectedRevision", "request", "text"],
+      "additionalProperties": false
+    },
+    "voice": {
+      "type": "object",
+      "properties": {
+        "dot": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "expectedRevision": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "action": {
+          "type": "string",
+          "maxLength": 8
+        },
+        "offer": {
+          "type": "string",
+          "maxLength": 60000
+        },
+        "call": {
+          "type": "string",
+          "maxLength": 261
+        },
+        "connection": {
+          "type": "integer",
+          "minimum": 0
+        }
+      },
+      "required": ["dot", "expectedRevision", "action", "connection"],
+      "additionalProperties": false
+    },
+    "connector": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "maxLength": 12
+        },
+        "dot": {
+          "type": "string",
+          "maxLength": 192
+        },
+        "control": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "nonce": {
+          "type": "string",
+          "maxLength": 43
+        },
+        "pairing": {
+          "type": "string",
+          "maxLength": 43
+        },
+        "revision": {
+          "type": "integer",
+          "minimum": 1
+        }
+      },
+      "required": ["action", "dot", "control"],
       "additionalProperties": false
     }
   },
-  "requires": { "uiApi": "^1.0.0", "slots": ["settings.pages/v1"] },
+  "requires": {
+    "uiApi": "^1.0.0",
+    "slots": ["settings.pages/v1", "workbench.overlay/v1"]
+  },
   "viewPermissions": [
     "rpc:inf.dots/status",
-    "rpc:inf.dots/configure",
     "rpc:inf.dots/authorize",
     "rpc:inf.dots/refresh",
-    "rpc:inf.dots/history"
+    "rpc:inf.dots/configure",
+    "rpc:inf.dots/history",
+    "rpc:inf.dots/message",
+    "rpc:inf.dots/voice",
+    "rpc:inf.dots/connector",
+    "microphone",
+    "voice.models",
+    "voice.transcribeLocal",
+    "projects.read",
+    "chats.read",
+    "workspaces.read",
+    "turns.read",
+    "providers.read",
+    "network.call",
+    "rpc:inf.projects/chat",
+    "rpc:inf.projects/open",
+    "rpc:inf.projects/createWorktree",
+    "rpc:inf.conversation/getProvider",
+    "rpc:inf.conversation/setProvider",
+    "rpc:inf.conversation/update",
+    "rpc:inf.conversation/rename",
+    "rpc:inf.conversation/send",
+    "rpc:inf.conversation/queue",
+    "rpc:inf.conversation/steer",
+    "rpc:inf.conversation/cancel",
+    "rpc:inf.conversation/retry",
+    "rpc:inf.conversation/fork",
+    "rpc:inf.conversation/subchat",
+    "rpc:inf.conversation/page",
+    "rpc:inf.conversation/queued",
+    "rpc:inf.conversation/turn",
+    "rpc:inf.tasks/list",
+    "rpc:inf.tasks/create",
+    "rpc:inf.tasks/get",
+    "rpc:inf.tasks/setStatus",
+    "rpc:inf.notes/list",
+    "rpc:inf.notes/add"
   ]
 }

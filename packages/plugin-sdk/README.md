@@ -130,6 +130,8 @@ The [public types](src/server.ts) describe the method inputs and outputs. A meth
 | `http.request:updates`               | Use the declared HTTPS endpoint named `updates`                                   |
 | `http.direct`                        | Allow named HTTPS requests in a direct client RPC                                 |
 | `companion.request`                  | Call the plugin's packaged TypeScript handler from a direct RPC or provider turn  |
+| `companion.interactive`              | Start, poll or cancel a user-initiated handler from a local direct RPC            |
+| `companion.store:bot/token`          | Let the packaged handler replace that exact, revision-pinned vault binding        |
 | `secrets.use:bot/token`              | `secrets.status` and declared secret bindings                                     |
 | `process.run:agent/session`          | `process.spawn` or `process.run` for one native operation                         |
 
@@ -241,7 +243,7 @@ Core drops response headers, suppresses transport errors containing URLs and rej
 
 ## Packaged TypeScript handlers
 
-Core 1.4.0 supports one-shot calls to trusted TypeScript code packaged with the host. Use this for a protocol that the fixed HTTPS and CLI APIs cannot express. Declare `companion.request` in the server manifest. Register the handler in the [application helper](../../scripts/voice/companions.ts) under the plugin's manifest ID and build the host. Every plugin uses the same SDK call and permission checks. Installing a plugin, including a signed update, cannot add executable code to the helper.
+Core 1.4.0 supports one-shot and interactive calls to trusted TypeScript code packaged with the host. Use this for a protocol that the fixed HTTPS and CLI APIs cannot express. Declare `companion.request` in the server manifest. Register the handler in the [application helper](../../scripts/voice/companions.ts) under the plugin's manifest ID and build the host. Every plugin uses the same SDK call and permission checks. Installing a plugin, including a signed update, cannot add executable code to the helper.
 
 ```ts
 import { requestCompanion } from "@inf.codes/plugin-sdk/server";
@@ -258,7 +260,11 @@ Core supplies the authenticated `plugin`, `method` and `turnId` to the handler a
 
 The optional binding requires the exact `secrets.use:example/account` permission. Core verifies the revision and passes `{ set, key, value }` over stdin. An unused binding at revision zero has a null value. A removed binding or a stale revision fails. When the request omits the binding, the handler receives `secret: null`. The plugin worker only sees the result. Core rejects literal echoes of a bound value. The handler is responsible for filtering individual fields of a structured credential.
 
-Each invocation allows up to eight exchanges using the remaining resource deadline, capped at 90 seconds per exchange. A request including the binding must fit in 96 KiB and the response in 512 KiB. Core chooses the adjacent application executable and the entry point. The caller cannot supply a path, command, environment or handler ID. The executable retains its distribution name `inf-voice` and runs plugin calls separately from transcription.
+With both `secrets.use:example/account` and `companion.store:example/account`, a handler can include a private string in the reserved `$secret` field of its final response. Core removes that field, checks the activation and binding revision, and saves the replacement in the vault. The caller gets the new `secretRevision`. A handler must never include that reserved revision field or return any credentials in other fields.
+
+For browser and device confirmation flows, also declare `companion.interactive`. Start with `startCompanion({input, secret})` from a local direct RPC. The packaged handler sees `interactive: true` and receives no previous credential. It sends a single public prompt object through the second handler argument and continues working. The prompt must fit in 8 KiB. The SDK returns `{ id, prompt }`. Use the same plugin activation and RPC method to call `pollCompanion(id)` until it returns `{pending:false, value}`. Call `cancelCompanion(id)` when the user cancels or leaves. An abandoned interaction expires after 15 minutes. A new interaction replaces the previous one for this plugin. Core allows up to four plugins to wait at once.
+
+Each invocation allows up to eight exchanges using the remaining resource deadline, capped at 90 seconds per exchange before any interactive wait. A request including the binding must fit in 96 KiB and the response in 512 KiB. Core chooses the adjacent application executable and the entry point. The caller cannot supply a path, command, environment or handler ID. The executable retains its distribution name `inf-voice` and runs plugin calls separately from transcription.
 
 ## Native operations and secrets
 

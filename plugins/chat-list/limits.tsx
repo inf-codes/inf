@@ -104,8 +104,14 @@ function useReport(source: Source | undefined, id: string, request: Request) {
   };
 }
 
-export function Limits({ sources }: { sources: Source[] }) {
-  const { t: tr } = useI18n("ui");
+export function Limits({
+  sources,
+  inline,
+}: {
+  sources: Source[];
+  inline?: boolean;
+}) {
+  const { t: tr, locale } = useI18n("ui");
   const [open, show] = useState(false);
   const [selected, select] = useState("");
   const [request, refresh] = useState<Request>({ manual: false });
@@ -119,6 +125,20 @@ export function Limits({ sources }: { sources: Source[] }) {
   ].filter((report) => report !== undefined);
   const loading = reports.some((report) => report.loading);
   const Icon = loading ? LoaderCircle : RotateCw;
+  const percent = new Intl.NumberFormat(locale, { style: "percent" });
+  // Each provider gets one mark and the remaining share of its first window.
+  // Keep the provider's ordering, including when a later bucket has less left.
+  const indicators = reports.map(({ id, name, windows, loading }) => {
+    const used = windows?.[0]?.usedPercent;
+    const value =
+      used === undefined ? undefined : Math.max(0, Math.min(1, 1 - used / 100));
+    return {
+      id,
+      name,
+      low: value !== undefined && value <= 0.1,
+      text: value === undefined ? (loading ? "…" : "—") : percent.format(value),
+    };
+  });
   return (
     <div
       data-chat-list-actions=""
@@ -134,28 +154,64 @@ export function Limits({ sources }: { sources: Source[] }) {
           }
         }}
       >
-        <Tooltip disabled={open} disableHoverablePopup>
-          <TooltipTrigger
+        {inline ? (
+          <PopoverTrigger
             render={
-              <PopoverTrigger
-                render={
-                  <Button
-                    type="button"
-                    aria-label={tr("Limits")}
-                    variant="ghost"
-                    size="icon"
-                    className="size-(--action-size) snap-start text-muted-foreground"
-                  />
+              <Button
+                type="button"
+                aria-label={tr("Limits")}
+                aria-description={
+                  indicators
+                    .map(({ name, text }) => `${name} ${text}`)
+                    .join(", ") || undefined
                 }
+                variant="ghost"
+                size="sm"
+                className="gap-3 px-1.5 text-xs font-normal text-muted-foreground"
               />
             }
           >
-            <ChartPie className="size-[var(--sidebar-icon-size,20px)]" />
-          </TooltipTrigger>
-          <TooltipContent role="tooltip" side="top" sideOffset={7}>
-            {tr("Limits")}
-          </TooltipContent>
-        </Tooltip>
+            {indicators.length ? (
+              indicators.map(({ id, low, text }) => (
+                <span
+                  key={id}
+                  data-quota={id}
+                  className="inline-flex items-center gap-1.5"
+                >
+                  {providerMark(id)}
+                  <span className={low ? "text-danger" : "text-foreground"}>
+                    {text}
+                  </span>
+                </span>
+              ))
+            ) : (
+              <ChartPie className="size-3.5" />
+            )}
+          </PopoverTrigger>
+        ) : (
+          <Tooltip disabled={open} disableHoverablePopup>
+            <TooltipTrigger
+              render={
+                <PopoverTrigger
+                  render={
+                    <Button
+                      type="button"
+                      aria-label={tr("Limits")}
+                      variant="ghost"
+                      size="icon"
+                      className="size-(--action-size) snap-start text-muted-foreground"
+                    />
+                  }
+                />
+              }
+            >
+              <ChartPie className="size-[var(--sidebar-icon-size,20px)]" />
+            </TooltipTrigger>
+            <TooltipContent role="tooltip" side="top" sideOffset={7}>
+              {tr("Limits")}
+            </TooltipContent>
+          </Tooltip>
+        )}
         <PopoverContent
           aria-label={tr("Provider limits")}
           side="top"
@@ -206,13 +262,27 @@ export function Limits({ sources }: { sources: Source[] }) {
                     {providerMark(id)}
                     {name}
                   </div>
-                  {windows?.length ? <Usage windows={windows} /> : null}
+                  {windows?.length ? (
+                    <Usage
+                      windows={
+                        id === "inf.provider-antigravity"
+                          ? windows.slice(0, 1)
+                          : windows
+                      }
+                    />
+                  ) : null}
                   {(failed || !windows?.length) && (
                     <p role="status" className="text-xs text-muted-foreground">
                       {failed
                         ? windows?.length
-                          ? `Couldn’t refresh ${name}. Showing the last report.`
-                          : `Usage unavailable. Sign in to ${name} and try again.`
+                          ? tr(
+                              "Couldn’t refresh {name}. Showing the last report.",
+                              { name },
+                            )
+                          : tr(
+                              "Usage unavailable. Sign in to {name} and try again.",
+                              { name },
+                            )
                         : windows
                           ? tr("No usage limits reported.")
                           : tr("Loading…")}
@@ -248,33 +318,40 @@ function Usage({ windows }: { windows: WindowLimit[] }) {
   });
   return (
     <ul className="ui-reveal m-0 list-none space-y-3 p-0 text-(length:--text-ui)">
-      {windows.map(({ name: label, usedPercent, resetsAt }, index) => (
-        <li
-          className="space-y-1"
-          key={JSON.stringify([label, resetsAt, index])}
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span>{label}</span>
-            <span className="shrink-0 font-medium tabular-nums">
-              {percent.format(usedPercent / 100)}
-            </span>
-          </div>
-          <progress
-            className="block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted accent-foreground [&::-moz-progress-bar]:bg-foreground [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-foreground"
-            aria-label={label}
-            aria-valuetext={`${percent.format(usedPercent / 100)} used`}
-            max={100}
-            value={Math.max(0, Math.min(100, usedPercent))}
-          />
-          <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
-            {resetsAt !== undefined && (
-              <span>
-                {tr("Resets")} {time.format(resetsAt * 1000)}
+      {windows.map(({ name, usedPercent, resetsAt }, index) => {
+        const label = name === "7d" ? tr("Weekly") : name.replace(/ · 7d$/, "");
+        return (
+          <li
+            className="space-y-1"
+            key={JSON.stringify([label, resetsAt, index])}
+          >
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span>{label}</span>
+              <span className="shrink-0 font-medium tabular-nums">
+                {tr("{amount} used", {
+                  amount: percent.format(usedPercent / 100),
+                })}
               </span>
-            )}
-          </div>
-        </li>
-      ))}
+            </div>
+            <progress
+              className="block h-1.5 w-full appearance-none overflow-hidden rounded-full bg-muted accent-foreground [&::-moz-progress-bar]:bg-foreground [&::-webkit-progress-bar]:bg-muted [&::-webkit-progress-value]:bg-foreground"
+              aria-label={label}
+              aria-valuetext={tr("{amount} used", {
+                amount: percent.format(usedPercent / 100),
+              })}
+              max={100}
+              value={Math.max(0, Math.min(100, usedPercent))}
+            />
+            <div className="flex flex-wrap justify-between gap-x-3 gap-y-1 text-xs text-muted-foreground">
+              {resetsAt !== undefined && (
+                <span>
+                  {tr("Resets")} {time.format(resetsAt * 1000)}
+                </span>
+              )}
+            </div>
+          </li>
+        );
+      })}
     </ul>
   );
 }

@@ -67,8 +67,8 @@ function Versions({ id }: { id: string }) {
         ) : item ? (
           <>
             <Provenance item={item} />
-            <p className="font-medium">{item.summary}</p>
-            <p className="whitespace-pre-wrap">{item.details}</p>
+            <p className="select-text font-medium">{item.summary}</p>
+            <p className="select-text whitespace-pre-wrap">{item.details}</p>
             <p className="ui-hint">
               {item.kind} {tr("· Importance")} {item.importance}
               {item.pinned && " " + tr("· Pinned")}

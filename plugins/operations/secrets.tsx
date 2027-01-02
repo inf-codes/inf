@@ -494,16 +494,18 @@ function SecretList({ peers }: { peers: Peer[] }) {
         >
           <RefreshCw />
         </Button>
-        {!!peers.length && (
-          <Button variant="outline" onClick={() => open({ kind: "share" })}>
-            <Server aria-hidden />
-            {tr("Sharing")}
+        <div className="settings-actions flex flex-wrap gap-2">
+          {!!peers.length && (
+            <Button variant="outline" onClick={() => open({ kind: "share" })}>
+              <Server aria-hidden />
+              {tr("Sharing")}
+            </Button>
+          )}
+          <Button onClick={() => open({ kind: "add" })}>
+            <Plus aria-hidden />
+            {tr("Add secret")}
           </Button>
-        )}
-        <Button onClick={() => open({ kind: "add" })}>
-          <Plus aria-hidden />
-          {tr("Add secret")}
-        </Button>
+        </div>
       </div>
       {problem && (
         <p role="alert" className="text-sm text-destructive">

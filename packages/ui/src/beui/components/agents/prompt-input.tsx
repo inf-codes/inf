@@ -858,8 +858,6 @@ export function PromptInput({
                     <AnimatePresence initial={false} mode="popLayout">
                       <motion.span
                         key={loading ? "stop" : "send"}
-                        // A little blur melts the arrow into the square, so the swap
-                        // reads as one icon changing rather than two crossing.
                         initial={
                           reduce
                             ? { opacity: 1 }
@@ -867,14 +865,12 @@ export function PromptInput({
                                 opacity: 0,
                                 y: 3,
                                 scale: 0.8,
-                                filter: "blur(2px)",
                               }
                         }
                         animate={{
                           opacity: 1,
                           y: 0,
                           scale: 1,
-                          filter: "blur(0px)",
                         }}
                         exit={
                           reduce
@@ -883,7 +879,6 @@ export function PromptInput({
                                 opacity: 0,
                                 y: -3,
                                 scale: 0.8,
-                                filter: "blur(2px)",
                               }
                         }
                         transition={reduce ? { duration: 0 } : SPRING_SWAP}

@@ -101,7 +101,14 @@ test("the local build needs no CLI, manual binary grants or HTTP endpoints", () 
         p.startsWith("process.") ||
         p.startsWith("companion."),
     ),
-  ).toEqual(["companion.request", "companion.interactive", "companion.store:dots/account", "secrets.use:dots/account"]);
+  ).toEqual([
+    "companion.request",
+    "companion.interactive",
+    "companion.store:dots/account",
+    "secrets.use:dots/account",
+    "companion.store:dots/mcp",
+    "secrets.use:dots/mcp",
+  ]);
   expect("binaries" in manifest).toBe(false);
 });
 

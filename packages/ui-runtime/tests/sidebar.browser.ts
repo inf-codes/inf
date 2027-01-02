@@ -361,7 +361,12 @@ test("limits load independently for configured providers on the selected compute
         throw Error("Usage unavailable");
       }
       return {
-        windows: [{ name: host, usedPercent: call.plugin === agy ? 71 : 13 }],
+        windows: [
+          { name: host, usedPercent: call.plugin === agy ? 71 : 13 },
+          ...(call.plugin === agy
+            ? [{ name: "Other group · 7d", usedPercent: 99 }]
+            : []),
+        ],
       };
     });
     const popup = page.getByLabel("Provider limits", { exact: true });
@@ -374,8 +379,15 @@ test("limits load independently for configured providers on the selected compute
     await expect
       .poll(() => calls)
       .toEqual([`desktop/${codex}`, `desktop/${agy}`]);
-    await page.getByRole("button", { name: "Limits", exact: true }).click();
+    const quotas = page.getByRole("button", { name: "Limits", exact: true });
+    await quotas
+      .locator('[data-quota="inf.provider-antigravity"]')
+      .getByText("29%")
+      .waitFor();
+    expect(await quotas.locator('[data-slot="provider-icon"]').count()).toBe(2);
+    await quotas.click();
     await usage("desktop").waitFor();
+    expect(await popup.getByText(/Other group/).count()).toBe(0);
     expect(await usage("desktop").getAttribute("aria-valuetext")).toBe(
       "71% used",
     );
@@ -403,6 +415,7 @@ test("limits load independently for configured providers on the selected compute
         bars.map((bar) => bar.getAttribute("aria-valuetext")),
       ),
     ).toEqual(["13% used", "71% used"]);
+    expect(await quotas.textContent()).toBe("87%29%");
     await choose("laptop");
     await usage("laptop").waitFor();
     expect(await popup.getByText("Codex", { exact: true }).count()).toBe(0);
@@ -544,13 +557,22 @@ test("chat sidebar mirrors provider marks, child branch controls and shares prel
       await page
         .locator("header [data-mascot]")
         .evaluate((el) => el.clientWidth),
-    ).toBe(34);
+    ).toBe(28);
     await side.getByRole("button", { name: /^Collapse subagents/ }).click();
     await branch.waitFor({ state: "hidden" });
     await side.getByRole("button", { name: /^Show subagents/ }).click();
     await branch.waitFor();
     await expect.poll(() => limits).toBe(1);
-    await side.getByRole("button", { name: "Limits", exact: true }).click();
+    const status = page.getByRole("contentinfo", { name: "Status bar" });
+    const quota = status.getByRole("button", { name: "Limits", exact: true });
+    await quota.getByText("86%", { exact: true }).waitFor();
+    expect(await quota.textContent()).toBe("86%");
+    expect(await quota.locator('[data-slot="provider-icon"]').count()).toBe(1);
+    await page.keyboard.press("Control+b");
+    await side
+      .getByRole("button", { name: "Agenda" })
+      .waitFor({ state: "hidden" });
+    await quota.click();
     const progress = page.getByRole("progressbar", { name: "Weekly" });
     await progress.waitFor();
     const popup = page.locator(
@@ -584,13 +606,15 @@ test("chat sidebar mirrors provider marks, child branch controls and shares prel
     expect(await progress.getAttribute("aria-valuetext")).toBe("32% used");
     await page.keyboard.press("Escape");
     await progress.waitFor({ state: "hidden" });
-    await side.getByRole("button", { name: "Limits", exact: true }).click();
+    await status.getByRole("button", { name: "Limits", exact: true }).click();
     await progress.waitFor();
     expect(limits).toBe(1);
     await page.getByRole("button", { name: "Refresh limits" }).click();
     await expect.poll(() => limits).toBe(2);
     await page.keyboard.press("Escape");
     await progress.waitFor({ state: "hidden" });
+    await page.keyboard.press("Control+b");
+    await branch.waitFor();
     const event = page.evaluate(
       () =>
         new Promise((resolve) =>

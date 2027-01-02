@@ -451,7 +451,7 @@ export class LocalViews {
             requires: { uiApi: "^1.0.0", slots: [] },
           }),
           blocked: row.blocked,
-          official: true,
+          official: row.official,
           installed: !!running,
           enabled: !!running && row.enabled,
           required: row.required,

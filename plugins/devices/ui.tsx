@@ -509,7 +509,7 @@ function Devices({
                   </p>
                   <Button
                     type="button"
-                    className="ml-auto pointer-coarse:h-10"
+                    className="settings-action ml-auto pointer-coarse:h-10"
                     variant="outline"
                     size="sm"
                     disabled={busy}
@@ -739,6 +739,7 @@ function Devices({
         variant="ghost"
         size="icon"
         aria-pressed={open || showing}
+        data-rail-group="bottom"
         className="relative isolate size-11 rounded-xl text-muted-foreground aria-pressed:text-primary-foreground md:size-9 md:rounded-lg"
         aria-label={tr("Devices")}
         title={[
@@ -755,8 +756,11 @@ function Devices({
           className="size-5 md:size-[18px] motion-safe:transition-transform in-aria-pressed:scale-110"
           aria-hidden="true"
         />
-        {offline && (
-          <span className="absolute right-1 bottom-1 size-2 rounded-full bg-danger" />
+        {(offline || state) && (
+          <span
+            aria-hidden="true"
+            className={`absolute right-1.5 bottom-1.5 size-1.5 rounded-full ring-2 ring-(--frame) ${offline ? "bg-danger" : "bg-(--online)"}`}
+          />
         )}
       </Button>
       <Dialog open={open} onOpenChange={setOpen}>

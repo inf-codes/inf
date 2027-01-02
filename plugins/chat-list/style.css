@@ -9,10 +9,6 @@
   z-index: 50;
 }
 
-[data-chat-result] .chat-highlight {
-  background-color: color-mix(in srgb, var(--foreground) 7%, transparent);
-}
-
 [data-chat-status="running"] {
   color: light-dark(#036d9e, #53c7ff);
 }
@@ -50,4 +46,143 @@
 [data-chat-child="waiting"]:hover,
 [data-chat-child="waiting_for_input"]:hover {
   background-color: light-dark(#ffeabb, #482614);
+}
+
+/* Project groups already identify the workspace. Keep the title and time on
+   one line there. Active and date groups retain their cross-project metadata. */
+[data-chat-directory] {
+  --list-action: var(--panel-action, 40px);
+  --list-gap: var(--panel-gutter, 8px);
+  --list-inset: var(--row-inset, 12px);
+}
+[data-chat-directory] > header,
+[data-chat-groups],
+[data-chat-archive] {
+  padding: var(--list-gap);
+}
+[data-chat-directory] > header {
+  border-bottom: 1px solid var(--separator, var(--border));
+}
+[data-chat-archive] {
+  border-top: 1px solid var(--separator, var(--border));
+  min-height: var(--panel-row, 49px);
+}
+[data-directory-toolbar] > button,
+.chat-section-title > button {
+  height: var(--list-action);
+  border-radius: var(--bar-radius, 8px);
+}
+[data-directory-toolbar] > button:where(:first-child) {
+  padding-inline: var(--list-inset);
+  font-weight: 580;
+}
+[data-directory-toolbar] > button:not(:where(:first-child)),
+.chat-section-title > button {
+  width: var(--list-action);
+  color: var(--secondary-text);
+}
+[data-directory-toolbar] > button:not(:where(:first-child)) svg {
+  width: 18px;
+  height: 18px;
+}
+[data-chat-directory] [data-chat-group] {
+  margin-bottom: var(--list-gap);
+}
+[data-chat-directory] [data-chat-group]:last-child {
+  margin-bottom: 0;
+}
+.chat-section-title {
+  gap: 4px;
+  margin-bottom: 4px;
+}
+.chat-section-title h3 > button,
+[data-chat-archive] h3 > button {
+  min-height: var(--list-action);
+  padding-inline: var(--list-inset);
+  gap: var(--list-gap);
+  font-size: var(--text-ui);
+  font-weight: 550;
+  line-height: 20px;
+  color: var(--secondary-text, var(--foreground));
+  border-radius: var(--bar-radius, 8px);
+}
+.chat-section-title h3 svg {
+  flex: none;
+  color: var(--muted-foreground);
+}
+[data-chat-archive] h3 > button {
+  color: var(--muted-foreground);
+  font-weight: 475;
+}
+[data-chat-result] {
+  border-radius: var(--bar-radius, 8px);
+}
+[data-chat-result]:not([data-chat-child]) {
+  padding-inline: var(--list-inset);
+}
+[data-chat-result] .chat-highlight {
+  background-color: color-mix(in srgb, var(--foreground) 9%, transparent);
+}
+[data-chat-layout="project"]:has([data-condensed]) {
+  margin-block: 0;
+}
+[data-chat-result][data-condensed] {
+  padding-block: 4px;
+  padding-inline-start: calc(var(--list-inset) + 20px);
+  font-weight: 420;
+}
+[data-condensed] > span:first-child > bdi {
+  flex: 1;
+  font-size: 14px;
+  font-weight: inherit;
+  color: var(--secondary-text, var(--foreground));
+}
+[data-condensed]:is(:hover, [aria-current]) > span:first-child > bdi {
+  color: var(--foreground);
+}
+[data-condensed][aria-current] > span:first-child > bdi {
+  font-weight: 550;
+}
+[data-condensed] time {
+  font-size: 12px;
+  font-weight: 450;
+}
+[data-condensed] [data-chat-status] {
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (min-width: 768px) and (pointer: fine) {
+  [data-chat-result][data-condensed] {
+    min-height: 36px;
+  }
+}
+
+/* Lines sit in the indentation, outside both the hit target and highlight. */
+[data-agent-branch] > li::before,
+[data-chat-guide] {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  inset-block: 0;
+  inset-inline-start: -8px;
+  border-inline-start: 1px solid
+    color-mix(in srgb, var(--muted-foreground) 34%, transparent);
+}
+[data-agent-branch] > li:last-child::before,
+[data-chat-guide="end"] {
+  bottom: 50%;
+  width: 6px;
+  border-bottom: 1px solid
+    color-mix(in srgb, var(--muted-foreground) 34%, transparent);
+  border-end-start-radius: 5px;
+}
+[data-chat-child] {
+  padding-inline: var(--list-gap) var(--list-inset);
+  border-radius: var(--bar-radius, 8px);
+}
+@media (min-width: 768px) and (pointer: fine) {
+  [data-chat-child] {
+    min-height: var(--list-action);
+  }
 }

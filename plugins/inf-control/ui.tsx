@@ -1,5 +1,10 @@
 import fork from "@iconify-icons/ph/git-fork";
-import { type Chat, defineView, type Selection } from "@inf.codes/ui-runtime";
+import {
+  type Chat,
+  type ComposerActions,
+  defineView,
+  type Selection,
+} from "@inf.codes/ui-runtime";
 import { useLayoutEffect } from "react";
 import { useTarget } from "./overview";
 import { Settings } from "./settings";
@@ -45,9 +50,17 @@ export default defineView((ui) => {
     render: () => null,
   });
   ui.slots.add("workbench.header.actions/v1", () => null);
-  ui.slots.add<{ chat?: Chat }>("chat.widgets/v1", ({ chat }) =>
-    chat ? (
-      <ChatTasks key={chat.id} chat={chat} openChat={(id) => navigate?.(id)} />
-    ) : null,
+  ui.slots.add<{ chat?: Chat } & ComposerActions>(
+    "chat.widgets/v1",
+    ({ chat, renderAction, rightPanel }) =>
+      chat ? (
+        <ChatTasks
+          key={chat.id}
+          chat={chat}
+          renderAction={renderAction}
+          rightPanel={rightPanel}
+          openChat={(id) => navigate?.(id)}
+        />
+      ) : null,
   );
 });

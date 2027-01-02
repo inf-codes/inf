@@ -68,13 +68,18 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
     async function publish(
       version: string,
       patch: Record<string, unknown> = {},
+      minAppVersion?: string,
     ) {
       const manifest = { ...builtin.manifest, version, ...patch };
-      const server = JSON.stringify({ manifest, source });
+      const server = JSON.stringify({
+        manifest,
+        source: version === builtin.manifest.version ? builtin.source : source,
+      });
       const payload = JSON.stringify({
         manifest: {
           id,
           version,
+          minAppVersion,
           permissions: [],
           serverPermissions: manifest.permissions,
           unified: true,
@@ -98,7 +103,7 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
       };
     }
     const launch = () =>
-      start(profile, bundled, { INF_VIEW_CATALOG: feed }, executable);
+      start(profile, bundled, { INF_OFFICIAL_CATALOG: "off" }, executable);
     let core = launch();
     const listing = async () =>
       (await core.call("views.list")).views.find(
@@ -120,6 +125,46 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
         unified: true,
         serverPermissions: builtin.manifest.permissions,
       });
+      // Inf 1.3.0 sends its version only if the selected node reports
+      // official status. Local delivery still needs the minimum version.
+      const status = (await core.call("state.snapshot")).official;
+      expect(status).toMatchObject({
+        active: 0,
+        localOnly: true,
+        refreshIntervalSeconds: 0,
+        failed: false,
+      });
+      expect((await core.call("market.list")).official).toEqual(status);
+      const version = builtin.manifest.version;
+      const paired = await publish(version, {}, "1.3.0");
+      expect(await core.call("market.refresh")).toEqual(status);
+      const row = async (clientVersion: string) =>
+        (await core.call("views.list", { clientVersion })).views.find(
+          (item: { id: string }) => item.id === id,
+        );
+      expect(await row("1.3.0")).toMatchObject({
+        version,
+        bundledVersion: version,
+        enabled: true,
+      });
+      expect(await row("1.2.9")).toMatchObject({
+        enabled: false,
+        blocked: { target: "client", minimum: "1.3.0" },
+      });
+      expect((await row("1.2.9")).official).toBeUndefined();
+      for (const clientVersion of [undefined, "1.2.9"]) {
+        await expect(
+          core.call("views.get", { ...query, version, clientVersion }),
+        ).rejects.toMatchObject({ code: "client_update_required" });
+      }
+      expect(
+        await core.call("views.get", {
+          ...query,
+          version,
+          clientVersion: "1.3.0",
+        }),
+      ).toEqual({ envelope: paired.view });
+      expect(await overview()).toEqual(initial);
       for (const patch of [
         { permissions: [...builtin.manifest.permissions, "files.read"] },
         { tool: { ...builtin.manifest.tool, name: "other" } },

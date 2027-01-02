@@ -547,23 +547,14 @@ export function PreviewRail({
                     <AnimatePresence mode="wait" initial={false}>
                       <motion.div
                         key={item.id}
-                        initial={
-                          reduce
-                            ? { opacity: 0 }
-                            : { opacity: 0, y: 4, filter: "blur(6px)" }
-                        }
-                        animate={
-                          reduce
-                            ? { opacity: 1 }
-                            : { opacity: 1, y: 0, filter: "blur(0px)" }
-                        }
+                        initial={reduce ? { opacity: 0 } : { opacity: 0, y: 4 }}
+                        animate={reduce ? { opacity: 1 } : { opacity: 1, y: 0 }}
                         exit={
                           reduce
                             ? { opacity: 0 }
                             : {
                                 opacity: 0,
                                 y: -2,
-                                filter: "blur(4px)",
                                 transition: {
                                   duration: 0.12,
                                   ease: EASE_OUT,

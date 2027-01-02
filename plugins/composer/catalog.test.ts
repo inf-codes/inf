@@ -35,7 +35,6 @@ test("preload only configured catalog providers, including from an empty chat", 
     "inf.provider-antigravity",
     "inf.provider-acp",
     "inf.provider-freehand",
-    "inf.dots",
   ];
   const state = snapshot([
     ...allowed.map(provider),

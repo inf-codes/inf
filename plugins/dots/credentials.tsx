@@ -14,7 +14,12 @@ export type Attempt = {
 
 // Mounted only after an explicit local click. The helper owns the browser
 // callback. Navigating away cancels the ticket even when start is still in flight.
-export function SignInPanel({ attempt, finish, cancel, useDevice }: {
+export function SignInPanel({
+  attempt,
+  finish,
+  cancel,
+  useDevice,
+}: {
   attempt: Attempt;
   finish: (result: { connected: Status } | { error: unknown }) => void;
   cancel: () => void;
@@ -71,26 +76,52 @@ export function SignInPanel({ attempt, finish, cancel, useDevice }: {
   return (
     <div className="ui-row">
       <div className="grid min-w-0 flex-[1_1_12rem] gap-1" role="status">
-        {!prompt ? <p className="text-sm">{tr("Opening ChatGPT…")}</p> :
-          prompt.mode === "browser" ? <>
-            <p className="text-sm font-medium">{tr("Check your browser to finish signing in.")}</p>
-            <p className="ui-hint">{tr("Inf will connect automatically after you confirm.")}</p>
-          </> : <>
-            <p className="text-sm font-medium">{tr("Enter this code at auth.openai.com/codex/device")}</p>
-            <code dir="ltr" className="select-all text-lg font-medium tracking-wide">{prompt.code}</code>
+        {!prompt ? (
+          <p className="text-sm">{tr("Opening ChatGPT…")}</p>
+        ) : prompt.mode === "browser" ? (
+          <>
+            <p className="text-sm font-medium">
+              {tr("Check your browser to finish signing in.")}
+            </p>
+            <p className="ui-hint">
+              {tr("Inf will connect automatically after you confirm.")}
+            </p>
+          </>
+        ) : (
+          <>
+            <p className="text-sm font-medium">
+              {tr("Enter this code at auth.openai.com/codex/device")}
+            </p>
+            <code
+              dir="ltr"
+              className="select-all text-lg font-medium tracking-wide"
+            >
+              {prompt.code}
+            </code>
             <p className="ui-hint">{tr("Keep this code private.")}</p>
-          </>}
+          </>
+        )}
       </div>
-      <div className="flex flex-wrap gap-2">
-        {prompt?.mode === "browser" && <Button className="min-h-11 sm:min-h-9" variant="ghost" onClick={useDevice}>{tr("Use a device code")}</Button>}
-        <Button className="min-h-11 sm:min-h-9" variant="outline" onClick={cancel}>{tr("Cancel")}</Button>
+      <div className="settings-actions flex flex-wrap gap-2">
+        {prompt?.mode === "browser" && (
+          <Button variant="ghost" onClick={useDevice}>
+            {tr("Use a device code")}
+          </Button>
+        )}
+        <Button variant="outline" onClick={cancel}>
+          {tr("Cancel")}
+        </Button>
       </div>
     </div>
   );
 }
 
 // Only an operator-pinned gateway build has the permission to show this form.
-export function GatewayToken({ busy, connect, cancel }: {
+export function GatewayToken({
+  busy,
+  connect,
+  cancel,
+}: {
   busy: boolean;
   connect: (value: string) => void;
   cancel?: () => void;
@@ -101,7 +132,11 @@ export function GatewayToken({ busy, connect, cancel }: {
   const [invalid, setInvalid] = useState(false);
   useEffect(() => token.current?.focus(), []);
   return (
-    <form className="grid min-w-0 gap-4 py-4" autoComplete="off" noValidate onSubmit={(event) => {
+    <form
+      className="grid min-w-0 gap-4 py-4"
+      autoComplete="off"
+      noValidate
+      onSubmit={(event) => {
         event.preventDefault();
         if (busy || !token.current) return;
         const value = token.current.value.trim();
@@ -116,20 +151,42 @@ export function GatewayToken({ busy, connect, cancel }: {
     >
       <div className="grid min-w-0 gap-2">
         <Label htmlFor={id}>{tr("Gateway token")}</Label>
-        <Input id={id} ref={token} required disabled={busy} type="password" dir="ltr"
-          autoComplete="off" spellCheck={false} aria-invalid={invalid} aria-describedby={id+"-hint"}
-          onInput={()=>setInvalid(false)} className="h-11 sm:h-9"/>
-        <p id={id+"-hint"} role={invalid ? "alert" : undefined} className={invalid?"text-sm text-destructive":"ui-hint"}>
+        <Input
+          id={id}
+          ref={token}
+          required
+          disabled={busy}
+          type="password"
+          dir="ltr"
+          autoComplete="off"
+          spellCheck={false}
+          aria-invalid={invalid}
+          aria-describedby={`${id}-hint`}
+          onInput={() => setInvalid(false)}
+          className="h-11 sm:h-9"
+        />
+        <p
+          id={`${id}-hint`}
+          role={invalid ? "alert" : undefined}
+          className={invalid ? "text-sm text-destructive" : "ui-hint"}
+        >
           {tr("Enter the gateway token supplied by your operator.")}
         </p>
       </div>
-      <div className="flex flex-wrap gap-2">
-        <Button type="submit" className="min-h-11 sm:min-h-9" disabled={busy}>
+      <div className="settings-actions flex flex-wrap gap-2">
+        <Button type="submit" disabled={busy}>
           {busy ? tr("Connecting…") : tr("Save and connect")}
         </Button>
-        {cancel && <Button type="button" className="min-h-11 sm:min-h-9" variant="ghost" disabled={busy} onClick={cancel}>
-          {tr("Cancel")}
-        </Button>}
+        {cancel && (
+          <Button
+            type="button"
+            variant="ghost"
+            disabled={busy}
+            onClick={cancel}
+          >
+            {tr("Cancel")}
+          </Button>
+        )}
       </div>
     </form>
   );

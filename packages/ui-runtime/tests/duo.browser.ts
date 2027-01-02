@@ -99,6 +99,7 @@ test("Duo uses one rail, protects the fold and preserves chat across displays", 
     const files = page.getByRole("complementary", { name: "Workspace files" });
     const changes = page.getByRole("complementary", { name: "Git changes" });
     const resize = page.getByRole("separator", { name: "Resize right panel" });
+    await button("More chat actions").tap();
     await button("Open chat files").tap();
     await files.waitFor();
     expect((await files.boundingBox())?.x).toBe(482);
@@ -161,7 +162,10 @@ test("Duo uses one rail, protects the fold and preserves chat across displays", 
     const drawer = page.locator('[data-slot="sheet-content"]');
     await expect
       .poll(() => drawer.boundingBox())
-      .toMatchObject({ x: left.inset + 8, y: 8, height: 678 - 16 });
+      .toEqual({ x: left.inset, y: 0, width: 466 - left.inset, height: 678 });
+    expect(
+      await drawer.evaluate((el) => getComputedStyle(el).borderRadius),
+    ).toBe("0px");
     const limits = button("Limits");
     const bottomGap = () =>
       limits.evaluate((el) => {
@@ -190,8 +194,9 @@ test("Duo uses one rail, protects the fold and preserves chat across displays", 
     await popup.waitFor({ state: "hidden" });
     await button("Close sidebar").tap();
     await drawer.waitFor({ state: "hidden" });
+    await button("More chat actions").tap();
     await button("Rename chat").tap();
-    const dialog = page.getByRole("dialog");
+    const dialog = page.getByRole("dialog", { name: "Rename chat" });
     await dialog.waitFor();
     expect(
       await dialog.evaluate((el) => el.getBoundingClientRect().right),
@@ -208,6 +213,9 @@ test("Duo uses one rail, protects the fold and preserves chat across displays", 
       ),
     ).toBe("");
     await button("Chats").tap();
+    await expect
+      .poll(() => drawer.boundingBox())
+      .toEqual({ x: 0, y: 0, width: 390, height: 790 });
     expect(await bottomGap()).toBe(gap);
     await button("Close sidebar").tap();
     await touch.detach();

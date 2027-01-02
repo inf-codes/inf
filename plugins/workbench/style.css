@@ -6,15 +6,86 @@
     --line: var(--sidebar-border);
     --text: var(--foreground);
     --dim: var(--muted-foreground);
-    --brand: light-dark(#087662, #51d1b3);
+    --brand: light-dark(#087354, #80dfbe);
     --selected: light-dark(#e1efeb, #193630);
-    --danger: light-dark(#a93831, #ffa398);
+    --danger: light-dark(#b13742, #ff989c);
     --shadow: 0 1px 3px #0000000a, 0 4px 14px #00000006;
-    --column: 768px;
+    --column: 752px;
+    --status-height: 28px;
+    --panel-gutter: 8px;
+    --row-inset: 12px;
+    --panel-inset: calc(var(--panel-gutter) + var(--row-inset));
+    --board-inset: var(--panel-inset);
+    --bar-action: 32px;
+    --panel-action: 40px;
+    --panel-row: calc(var(--panel-action) + 2 * var(--panel-gutter) + 1px);
+    --bar-tab: 40px;
+    --bar-radius: 8px;
+    --status-surface: var(--frame);
+    --secondary-text: color-mix(
+      in srgb,
+      var(--foreground) 70%,
+      var(--muted-foreground)
+    );
+    --control-line: var(--input);
+    --positive: light-dark(#0c7046, #83dcb0);
     --sheet-gap: 12px;
     color: var(--text);
     background: var(--canvas);
     -webkit-font-smoothing: antialiased;
+  }
+  @media (min-width: 768px) and (pointer: fine) {
+    :root {
+      --panel-action: var(--bar-action);
+    }
+  }
+  @media (width < 768px) {
+    :root {
+      --board-inset: 16px;
+    }
+  }
+  /* The shell owns the built-in desktop and phone palettes. Leave custom
+     themes and OLED in charge of all their surface and contrast roles. */
+  :root:not([data-custom-frame]):not([data-theme="oled"]),
+  [data-theme-preview="light"],
+  [data-theme-preview="dark"] {
+    --frame: light-dark(#eff0f2, #111214);
+    --sidebar: light-dark(#f6f7f8, #161719);
+    --canvas: light-dark(#fff, #1b1c1e);
+    --background: var(--canvas);
+    --status-surface: light-dark(#f0f1f3, #131416);
+    --card: light-dark(#fff, #212225);
+    --muted: light-dark(#eff1f3, #292b2e);
+    --accent: light-dark(#e4e6e9, #303235);
+    --popover: light-dark(#fff, #242629);
+    --foreground: light-dark(#1a1d21, #f1f2f4);
+    --secondary-text: light-dark(#3c424c, #c4c7cd);
+    --muted-foreground: light-dark(#5a606b, #a0a4ad);
+    --border: light-dark(#e2e4e7, #2d2f32);
+    --separator: light-dark(#e6e8eb, #27292c);
+    --sidebar-border: var(--separator);
+    --input: light-dark(#c2c6cb, #4a4d52);
+    --control-line: light-dark(#858992, #70747c);
+    --ring: var(--brand);
+    --online: var(--positive);
+  }
+
+  /* Set the default on body so it covers panels rendered through portals.
+     Views can use select-text or select-all on individual content blocks. */
+  body,
+  button,
+  summary {
+    -webkit-user-select: none;
+    user-select: none;
+  }
+  input,
+  textarea,
+  [contenteditable]:not([contenteditable="false"]),
+  pre,
+  code:not(button *, summary *),
+  [role="alert"] {
+    -webkit-user-select: text;
+    user-select: text;
   }
 }
 
@@ -152,17 +223,17 @@ body {
 @tailwind utilities;
 @layer components {
   .workbench {
-    --rail: 56px;
+    --rail: 64px;
     --footer-height: 36px;
     --chat-gutter: 0.75rem;
     display: grid;
     grid-template-columns: var(--rail) minmax(0, 1fr);
-    grid-template-rows: 44px minmax(0, 1fr);
+    grid-template-rows: 48px minmax(0, 1fr) var(--status-height);
     width: 100%;
     height: 100dvh;
     overflow: clip;
-    padding: env(safe-area-inset-top) calc(10px + env(safe-area-inset-right))
-      10px env(safe-area-inset-left);
+    padding: env(safe-area-inset-top) env(safe-area-inset-right)
+      env(safe-area-inset-bottom) env(safe-area-inset-left);
     color: var(--foreground);
     background-color: var(--frame);
     font-size: var(--text-ui);
@@ -174,34 +245,39 @@ body {
     display: flex;
     min-width: 0;
     align-items: center;
-    user-select: none;
-    -webkit-user-select: none;
   }
   .workspace-titlebar {
     grid-area: 1 / 1 / 2 / -1;
-    margin-right: -10px;
-    padding-right: 8px;
+    padding-right: var(--panel-gutter);
+    /* A single native title strip. The macOS window controls straddle
+       the rail and list, whose dividers must end below the strip. */
+    background: var(--sidebar);
+    border-bottom: 1px solid var(--separator, var(--border));
   }
   .workspace-navigation {
+    flex: none;
     height: 100%;
     min-width: max-content;
     margin: 0;
-    padding: 0 10px;
+    padding-inline: var(--panel-inset) var(--panel-gutter);
+    border: 0;
   }
   .workspace-navigation[data-sidebar="true"] {
-    width: calc(var(--rail) + var(--list) + 1px);
-    border-right: 1px solid var(--separator, var(--border));
+    width: calc(var(--rail) + var(--list));
   }
   [data-mac-window] .workspace-navigation {
-    padding-left: 90px;
+    padding-left: 88px;
   }
   .workspace-rail {
     grid-area: 2 / 1 / 3 / 2;
     reading-flow: flex-visual;
     flex-direction: column;
-    gap: 6px;
-    padding: 6px 0;
+    gap: 8px;
+    padding: 8px 0;
     overflow-y: auto;
+    scrollbar-width: none;
+    background: var(--frame);
+    border-inline-end: 1px solid var(--separator, var(--border));
   }
   .workspace-panels {
     grid-area: 2 / 2 / 3 / 3;
@@ -209,12 +285,14 @@ body {
     min-height: 0;
     min-width: 0;
     overflow: hidden;
-    border: 1px solid var(--sidebar-border);
-    border-radius: var(--radius-xl);
     background: var(--surface);
   }
   .workspace-editor {
     container: editor-pane / size;
+  }
+  .workspace-center[hidden],
+  .workspace-center[data-maximized] > .workspace-editor {
+    display: none;
   }
   .workspace-sidebar:not([hidden]) {
     display: flex;
@@ -223,22 +301,33 @@ body {
     min-height: 0;
     width: var(--list);
     background: var(--sidebar);
-    border-right: 1px solid var(--separator, var(--border));
+    border-inline-end: 1px solid var(--separator, var(--border));
   }
   .workspace-sidebar:has(> .sidebar-grip) {
     position: relative;
-    transition:
-      border-color 120ms ease-out,
-      box-shadow 120ms ease-out;
   }
-  .workspace-right {
+  .workspace-right,
+  .workspace-bottom {
     display: flex;
     position: relative;
     flex: none;
     min-height: 0;
+    min-width: 0;
+    background-color: var(--sidebar);
   }
-  /* A disabled or missing plugin can leave an active ID. Ignore the grip and
-     the Slot Inspector's boundary markers when checking for a live panel. */
+  .workspace-bottom {
+    flex-direction: column;
+    border-top: 1px solid var(--separator, var(--border));
+    max-height: 100%;
+  }
+  .workspace-panel-content {
+    display: flex;
+    flex-direction: column;
+    flex: 1;
+    min-height: 0;
+    min-width: 0;
+    overflow: auto;
+  }
   .workspace-right:not(:has(> :not(.right-panel-grip, template, [hidden]))) {
     display: none;
   }
@@ -246,66 +335,15 @@ body {
     width: 100%;
     min-width: 100%;
     max-width: 100%;
-  }
-  .sidebar-grip,
-  .right-panel-grip {
-    position: absolute;
-    z-index: 10;
-    top: 0;
-    width: 9px;
-    height: 100%;
-    margin: 0;
-    opacity: 0;
-    cursor: col-resize;
-    touch-action: none;
-  }
-  .sidebar-grip {
-    right: -5px;
-  }
-  .right-panel-grip {
-    left: 0;
-    border: 0;
-    background:
-      linear-gradient(var(--muted-foreground) 0 0) left / 2px 100% no-repeat;
-  }
-  .workspace-right > .right-panel-grip {
-    left: -4px;
-    background-position: center;
-  }
-  .right-panel-grip:hover {
-    opacity: 1;
-  }
-  .right-panel-grip:is(:focus-visible, :active) {
-    opacity: 1;
-    background-image: linear-gradient(var(--ring) 0 0);
-    outline: none;
-  }
-  .workspace-sidebar:has(> .sidebar-grip:hover) {
-    border-color: var(--muted-foreground);
-    box-shadow: inset -1px 0 var(--muted-foreground);
-  }
-  .workspace-sidebar:has(> .sidebar-grip:is(:focus-visible, :active)) {
-    border-color: var(--ring);
-    box-shadow: inset -1px 0 var(--ring);
+    border-inline-start: 1px solid var(--separator, var(--border));
+    background-color: var(--sidebar);
   }
   @media (min-width: 640px) {
     .workbench {
-      --chat-gutter: 1.25rem;
+      --chat-gutter: clamp(1rem, 5cqi, 2rem);
     }
     [data-mobile-app] .workbench {
       --chat-gutter: clamp(1.25rem, 20cqi - 5.75rem, 2.5rem);
-    }
-  }
-  @media (pointer: coarse) {
-    .sidebar-grip {
-      right: -9px;
-      width: 17px;
-    }
-    .right-panel-grip {
-      width: 17px;
-    }
-    .workspace-right > .right-panel-grip {
-      left: -8px;
     }
   }
   @media (max-width: 767px) {
@@ -319,19 +357,18 @@ body {
     .workspace-titlebar {
       margin: 0;
       padding: 0 4px;
-      border-bottom: 1px solid var(--separator, var(--border));
     }
     .workspace-navigation,
     .workspace-navigation[data-sidebar="true"] {
       width: auto;
       padding: 0 2px;
-      border-right: 0;
     }
     .workspace-rail {
       grid-area: 3 / 1 / 4 / 2;
       flex-direction: row;
       justify-content: space-around;
       overflow-x: auto;
+      border-inline-end: 0;
       border-top: 1px solid var(--separator, var(--border));
       gap: 2px;
       padding: 5px 4px calc(5px + env(safe-area-inset-bottom));
@@ -381,9 +418,28 @@ body {
   }
 }
 
+/* Shared controls, before platform-specific sizing. */
+.workspace-right-toggle {
+  display: flex;
+}
+.workspace-right-toggle svg {
+  transform: scaleX(-1);
+}
+.workspace-tabbar [data-slot="button"] svg {
+  width: 14px;
+  height: 14px;
+}
+.workspace-status button:not(:where([data-meter-panel] *)) {
+  height: 24px;
+  min-height: 0;
+  padding-block: 0;
+  border-radius: 6px;
+}
+
 /* Expo already insets the webview on displays without a vertical bar. */
 [data-mobile-app] .workbench {
   padding: 0;
+  --status-height: 0px;
 }
 @media (640px <= width < 768px) {
   [data-mobile-app] .workspace-titlebar {
@@ -436,10 +492,13 @@ body {
     --sheet-gap: 8px;
   }
 }
-/* Keep the chat legible outside the floating panel. */
-[data-slot="sheet-overlay"]:has(
-  ~ [data-slot="sheet-content"]:is([data-side="left"], [data-side="right"])
+/* Legacy hosts may still ship a blurred backdrop for modal surfaces. */
+:is(
+  [data-slot="sheet-overlay"],
+  [data-slot="dialog-overlay"],
+  [data-slot="alert-dialog-overlay"]
 ) {
+  -webkit-backdrop-filter: none;
   backdrop-filter: none;
 }
 [data-slot="sheet-content"]:is([data-side="left"], [data-side="right"]) {
@@ -449,8 +508,7 @@ body {
   overflow: clip;
   border: 1px solid var(--input);
   border-radius: var(--radius-2xl);
-  background-color: color-mix(in srgb, var(--popover) 60%, transparent);
-  backdrop-filter: blur(8px) saturate(115%);
+  background-color: var(--popover);
   box-shadow: var(--shadow);
 
   &[data-side="left"] {
@@ -470,16 +528,44 @@ body {
       top: 0.375rem;
     }
   }
-  @media (prefers-reduced-transparency: reduce) {
-    background-color: var(--popover);
-    backdrop-filter: none;
-  }
 }
 [data-vertical-bar="left"] [data-slot="sheet-content"][data-side="left"] {
   left: calc(var(--bar-inset) + var(--sheet-gap));
 }
 [data-vertical-bar="right"] [data-slot="sheet-content"][data-side="right"] {
   right: calc(var(--bar-inset) + var(--sheet-gap));
+}
+/* Workbench tabs stay flush with the screen in compact mode. The shared
+   sheet still owns focus, nested menus and the native back gesture. */
+[data-slot="sheet-content"][data-side="right"]:has(.workspace-tabbar) {
+  --sheet-gap: 0px;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  background: var(--sidebar);
+}
+.workspace-drawer-title {
+  padding-inline: var(--panel-inset) var(--panel-gutter);
+  border-color: var(--separator, var(--border));
+}
+@media (width < 768px) {
+  [data-slot="sheet-content"][data-chat-drawer][data-side="left"] {
+    inset-block: 0;
+    inset-inline-start: 0;
+    width: calc(100% - var(--bar-inset, 0px));
+    max-width: none;
+    border: 0;
+    border-radius: 0;
+    box-shadow: none;
+    background: var(--sidebar);
+  }
+  [data-vertical-bar="left"]
+    [data-chat-drawer][data-slot="sheet-content"][data-side="left"] {
+    left: var(--bar-inset);
+  }
+  [data-mac-window] .workspace-drawer-title {
+    padding-left: 88px;
+  }
 }
 [data-vertical-bar] .workspace-rail {
   position: fixed;
@@ -504,10 +590,6 @@ body {
 }
 [data-vertical-bar] .workspace-rail > :last-child {
   margin-bottom: 6px;
-}
-[data-vertical-bar] .workspace-titlebar {
-  margin-right: 0;
-  border-bottom: 1px solid var(--separator, var(--border));
 }
 [data-vertical-bar] .workspace-navigation {
   gap: 2px;
@@ -599,8 +681,8 @@ body {
 }
 
 .workspace-titlebar svg[data-mascot] {
-  width: 34px;
-  height: 18px;
+  width: 28px;
+  height: 16px;
   flex: none;
   margin-right: 4px;
 }
@@ -610,11 +692,8 @@ body {
   }
 }
 @media (max-width: 767px) {
-  [data-mac-window] .workbench {
-    grid-template-rows: 45px minmax(0, 1fr) auto;
-  }
   [data-mac-window] .workspace-navigation[data-sidebar] {
-    padding-left: 90px;
+    padding-left: 84px;
   }
 }
 .workspace-panels:has(
@@ -636,4 +715,374 @@ body {
   grid-auto-rows: var(--row-height);
   scroll-padding-block: calc((var(--row-height) - var(--action-size)) / 2);
   max-height: calc(2 * var(--row-height) + 1px);
+}
+
+.workspace-right > aside {
+  background-color: var(--sidebar);
+  border-inline-start-color: var(--separator, var(--border));
+}
+
+/* Shared chrome. Plugins supply actions and labels, the shell sizes the targets. */
+.workspace-heading h1,
+.workspace-titlebar > h1 {
+  font-size: 0.875rem;
+  font-weight: 580;
+  line-height: 1.25rem;
+}
+.workspace-heading :is([data-right-toggle], .workspace-right-toggle) {
+  order: 2;
+}
+.workspace-heading:has([data-right-toggle]) .workspace-right-toggle {
+  display: none;
+}
+.workspace-rail [data-rail-bottom] {
+  margin-top: auto;
+}
+.workspace-rail:has([data-rail-bottom]) [data-customize] {
+  margin-top: 0;
+}
+@media (min-width: 768px) {
+  :root:not([data-mobile-app]) .workspace-rail button {
+    flex: none;
+    width: 40px;
+    height: 40px;
+    border-radius: 12px;
+  }
+  :root:not([data-mobile-app]) .workspace-rail button svg {
+    width: 22px;
+    height: 22px;
+    scale: 1;
+  }
+  .workspace-heading {
+    padding-inline: var(--panel-inset) 0;
+    gap: 2px;
+  }
+  .workspace-heading h1 {
+    margin-inline: 4px;
+  }
+  :root:not([data-mobile-app]) .workspace-titlebar button {
+    height: var(--bar-action);
+    min-width: var(--bar-action);
+    flex-shrink: 0;
+    border-radius: var(--bar-radius);
+  }
+  fieldset.workspace-navigation[data-sidebar="true"] > button:last-of-type {
+    margin-inline-start: auto;
+  }
+  :root:not([data-mobile-app])
+    .workspace-rail
+    button:is([aria-pressed="true"], [aria-current="page"]) {
+    background-color: var(--primary);
+    color: var(--primary-foreground);
+  }
+  .workspace-titlebar button[aria-pressed="true"] {
+    color: var(--foreground);
+    background-color: var(--accent);
+  }
+}
+.workspace-path {
+  padding-inline: var(--row-inset) var(--panel-inset);
+  color: var(--secondary-text);
+  border-color: var(--separator, var(--border));
+  background-color: var(--sidebar);
+}
+.workspace-path [data-slot="button"] {
+  width: var(--bar-action);
+  height: var(--bar-action);
+  border-radius: var(--bar-radius);
+}
+.workspace-tabbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  gap: 4px;
+  height: var(--bar-tab);
+  min-width: 0;
+  padding-inline: var(--panel-inset) var(--panel-gutter);
+  color: var(--muted-foreground);
+  border-bottom: 1px solid var(--separator, var(--border));
+}
+.workspace-right .workspace-tabbar {
+  height: var(--panel-row);
+}
+[data-mac-window] [data-slot="sheet-content"] .workspace-tabbar {
+  padding-left: max(var(--panel-inset), calc(100% - 100vw + 88px));
+}
+.workspace-titlebar > h1 {
+  padding-inline-start: var(--panel-gutter);
+}
+@media (min-width: 768px) {
+  .workspace-titlebar > .workspace-navigation[data-sidebar="true"] + h1 {
+    padding-inline-start: var(--panel-inset);
+  }
+}
+.workspace-tabbar [role="tablist"] {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  align-items: stretch;
+  gap: 16px;
+  overflow: auto hidden;
+  scrollbar-width: none;
+}
+.workspace-tabbar [role="tab"] {
+  position: relative;
+  display: flex;
+  gap: 6px;
+  align-items: center;
+  flex: none;
+  max-width: min(12rem, 100%);
+  font-size: var(--text-ui);
+  font-weight: 475;
+}
+.workspace-tabbar [role="tab"] > span:where(:last-child) {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.workspace-tabbar
+  [role="tab"]:is([aria-selected="true"], :hover, :focus-visible) {
+  color: var(--foreground);
+}
+.workspace-tabbar [role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background-color: currentColor;
+}
+.workspace-tabbar [role="tab"]:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+.workspace-tabbar [data-slot="button"] {
+  width: var(--bar-action);
+  height: var(--bar-action);
+  border-radius: var(--bar-radius);
+}
+@media (pointer: coarse) {
+  .workspace-tabbar [data-slot="button"] {
+    height: 40px;
+    width: 40px;
+  }
+}
+.workspace-status {
+  grid-area: 3 / 1 / 4 / -1;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding-inline: var(--row-inset) var(--panel-gutter);
+  background: var(--status-surface);
+  border-top: 1px solid var(--separator, var(--border));
+  color: var(--muted-foreground);
+  font-size: 0.75rem;
+  font-weight: 450;
+  line-height: 1rem;
+  font-variant-numeric: tabular-nums;
+  min-width: 0;
+}
+.workspace-status-start,
+.workspace-status-end {
+  display: flex;
+  gap: 4px;
+  min-width: 0;
+  align-items: center;
+  height: 100%;
+}
+.workspace-status-start {
+  flex: 1;
+}
+.workspace-status-start [data-chat-list-actions] {
+  order: -1;
+}
+.workspace-status-end [data-status-tasks] {
+  order: -1;
+}
+.workspace-status-end [data-status-theme] {
+  position: relative;
+  margin-inline-start: 8px;
+}
+.workspace-status-end [data-status-theme]:not(:first-child)::before,
+.workspace-status-end:has([data-status-tasks]) [data-status-theme]::before {
+  content: "";
+  position: absolute;
+  height: 12px;
+  inset-inline-start: -6px;
+  background: var(--separator, var(--border));
+  width: 1px;
+}
+.workspace-status-end {
+  justify-content: flex-end;
+}
+.workspace-status iframe {
+  max-height: 24px;
+}
+.workspace-status button:not([role="switch"]):hover {
+  color: var(--foreground);
+}
+.workspace-status [data-chat-list-actions] {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border: none;
+  padding: 0;
+  flex-shrink: 1;
+  overflow: hidden;
+  --action-size: 24px;
+  --sidebar-icon-size: 14px;
+  --row-height: 24px;
+}
+
+.workspace-status [data-chat-list-actions] [data-slot="provider-icon"] {
+  width: 14px;
+  height: 14px;
+}
+
+/* The split line stays one pixel wide. Only the hit target grows for touch. */
+[data-divider] {
+  --hit: 12px;
+  --grip-color: color-mix(in srgb, var(--muted-foreground) 34%, transparent);
+  position: absolute;
+  z-index: 10;
+  inset-block: 0;
+  width: var(--hit);
+  height: 100%;
+  overflow: visible;
+  margin: 0;
+  border: 0;
+  touch-action: none;
+  cursor: col-resize;
+  outline: none;
+  background: linear-gradient(transparent 0 0) center / 2px 100% no-repeat;
+}
+[data-divider="left"] {
+  inset-inline-end: calc(var(--hit) / -2 - 1px);
+}
+[data-divider="right"] {
+  inset-inline-start: calc(var(--hit) / -2);
+}
+[data-slot="sheet-content"] [data-divider="right"] {
+  inset-inline-start: 0;
+}
+[data-divider="bottom"] {
+  inset: calc(var(--hit) / -2) 0 auto;
+  height: var(--hit);
+  width: 100%;
+  cursor: row-resize;
+  background-size: 100% 2px;
+}
+[data-divider]::before {
+  content: "";
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  background-color: var(--grip-color);
+  width: 3px;
+  height: min(32px, 30%);
+  border-radius: 999px;
+}
+[data-divider="bottom"]::before {
+  height: 3px;
+  width: min(32px, 30%);
+}
+[data-divider]:hover {
+  --grip-color: var(--muted-foreground);
+  background-image: linear-gradient(var(--grip-color) 0 0);
+}
+[data-divider]:is(:focus-visible, :active) {
+  --grip-color: var(--ring);
+  background-image: linear-gradient(var(--grip-color) 0 0);
+}
+[data-divider]:active::after {
+  content: attr(aria-valuetext);
+  position: absolute;
+  z-index: 1;
+  inset-block-start: 50%;
+  inset-inline-start: calc(100% + 6px);
+  transform: translateY(-50%);
+  white-space: nowrap;
+  font: 500 0.75rem / 1rem var(--font-mono);
+  color: var(--foreground);
+  background-color: var(--popover);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow);
+  border-radius: 6px;
+  padding: 4px 8px;
+  pointer-events: none;
+}
+[data-divider="bottom"]:active::after {
+  inset: auto auto calc(100% + 6px) 50%;
+  transform: translateX(-50%);
+}
+@media (pointer: coarse) {
+  [data-divider] {
+    --hit: 20px;
+  }
+  .workspace-tabbar {
+    height: 48px;
+  }
+  .workspace-tabbar [data-slot="button"] {
+    width: 36px;
+    height: 36px;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-divider]::before,
+  .workspace-tabbar button,
+  .workspace-status button {
+    transition:
+      color 120ms var(--ease-ui),
+      background-color 120ms var(--ease-ui);
+  }
+}
+
+/* The menu reuses live plugin buttons, including their shortcuts and dialogs. */
+.workspace-title-menu {
+  width: min(16rem, calc(100vw - 24px));
+  max-height: min(27rem, 76dvh);
+  border-color: var(--border);
+  border-radius: 12px;
+  overflow-y: auto;
+  padding: 4px;
+  gap: 2px;
+}
+.workspace-title-menu:has([data-right-toggle]) .workspace-right-toggle {
+  display: none;
+}
+.workspace-title-menu button[aria-label] {
+  flex: none;
+  justify-content: flex-start;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  height: 34px;
+  padding-inline: 10px;
+  border-radius: 7px;
+  color: var(--secondary-text);
+}
+.workspace-title-menu button[aria-label]::after {
+  content: attr(aria-label);
+  order: 1;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+  font-weight: 450;
+  color: var(--foreground);
+}
+.workspace-title-menu button[data-summary] > span:not(:has(svg)) {
+  display: none;
+}
+.workspace-title-menu [data-chat-attention],
+.workspace-title-menu button[aria-description] > .absolute {
+  position: static;
+  order: 2;
+  margin-inline-start: auto;
+}
+@media (pointer: coarse) {
+  .workspace-title-menu button[aria-label] {
+    height: 44px;
+  }
 }

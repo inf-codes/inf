@@ -124,7 +124,10 @@ export function GraphHistory({
                   <bdi>{chats.get(row.from)?.label ?? row.from}</bdi> →{" "}
                   <bdi>{chats.get(row.to)?.label ?? row.to}</bdi>
                 </p>
-                <p className="whitespace-pre-wrap leading-relaxed" dir="auto">
+                <p
+                  className="select-text whitespace-pre-wrap leading-relaxed"
+                  dir="auto"
+                >
                   {row.text}
                 </p>
                 <p className="text-xs leading-5 text-muted-foreground">

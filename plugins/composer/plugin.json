@@ -26,7 +26,6 @@
     "rpc:inf.provider-acp/catalog",
     "rpc:inf.provider-antigravity/catalog",
     "rpc:inf.provider-freehand/catalog",
-    "rpc:inf.dots/catalog",
     "rpc:inf.provider-codex/skills",
     "rpc:inf.conversation/getProvider",
     "rpc:inf.conversation/setProvider"

@@ -15,6 +15,7 @@ import {
   MonitorSmartphone,
   PencilLine,
   Pin,
+  Plus,
   Search,
   X,
 } from "@inf.codes/ui/components/icons";
@@ -76,6 +77,15 @@ function saved(key: string) {
   }
 }
 function layout(value: string | null): Grouping {
+  // Keep the denser project list on desktop without changing saved layouts
+  // or the activity-first drawer on a phone.
+  if (
+    value == null &&
+    typeof window !== "undefined" &&
+    !document.documentElement.hasAttribute("data-mobile-app") &&
+    window.innerWidth >= 768
+  )
+    return "project";
   return value === "project" || value === "recent" ? value : "active";
 }
 
@@ -326,23 +336,35 @@ export function ChatList(context: Selection) {
     return (
       <div className="grid min-w-0 grid-cols-1">
         {(query ? items : visibleItems(items, closed)).map(
-          ({ row, key, depth, childCount, childState }) => (
+          ({ row, key, depth, guides, childCount, childState }) => (
             <div
               key={key}
               data-chat-depth={depth}
+              data-chat-layout={grouping}
               style={
-                depth
-                  ? { marginInlineStart: Math.min(depth, 4) * 16 }
-                  : undefined
+                depth ? { marginInlineStart: guides.length * 16 } : undefined
               }
               className="relative grid min-w-0 grid-cols-[minmax(0,1fr)_auto_auto_auto] data-[chat-depth=0]:my-1"
             >
+              {guides.map((continues, index) => {
+                const level = guides.length - index;
+                if (!continues && level > 1) return null;
+                return (
+                  <span
+                    key={level}
+                    aria-hidden="true"
+                    data-chat-guide={continues ? "line" : "end"}
+                    style={{ insetInlineStart: 8 - level * 16 }}
+                  />
+                );
+              })}
               <ChatRow
                 row={row}
                 now={now}
                 watchBranch={watchBranch}
                 showComputer={!source && sources.length > 1}
                 compact={depth > 0}
+                condensed={grouping === "project" && !showLocation && !depth}
                 withBadges={
                   (childCount > 0 && !query) || !!row.turn?.subagents?.length
                 }
@@ -403,18 +425,22 @@ export function ChatList(context: Selection) {
 
   return (
     <nav
+      data-chat-directory=""
       aria-label={tr("Projects and chats")}
       className="flex min-h-0 min-w-0 flex-1 flex-col text-(length:--text-ui)"
     >
-      <header className="flex min-h-0 flex-col gap-1.5 overflow-y-auto overscroll-contain px-2 pt-2 pb-1 md:pointer-fine:pt-3 [@media(min-height:440px)]:shrink-0">
-        <div className="flex shrink-0 items-center gap-0.5">
+      <header className="flex min-h-0 flex-col gap-2 overflow-y-auto overscroll-contain [@media(min-height:440px)]:shrink-0">
+        <div
+          data-directory-toolbar=""
+          className="flex shrink-0 items-center gap-1"
+        >
           <Popover open={filters} onOpenChange={setFilters}>
             <PopoverTrigger
               render={
                 <Button
                   type="button"
                   variant="ghost"
-                  className="h-10 min-w-0 shrink justify-start gap-1 px-2 text-base font-semibold md:pointer-fine:h-[34px] md:pointer-fine:text-[0.9375rem]"
+                  className="h-10 min-w-0 shrink justify-start gap-1 border-0 text-sm font-semibold"
                   aria-label={[title, tr("Chat filters")].join(", ")}
                   title={title}
                 />
@@ -599,7 +625,7 @@ export function ChatList(context: Selection) {
           </Tooltip>
         </div>
         {searching && (
-          <div className="relative mx-1 min-w-0 shrink-0">
+          <div className="relative min-w-0 shrink-0">
             <Search className="pointer-events-none absolute start-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
             <Input
               type="search"
@@ -721,7 +747,10 @@ export function ChatList(context: Selection) {
             </div>
           </div>
         ) : (
-          <div className="min-h-12 flex-1 overflow-y-auto overscroll-contain px-1.5 pb-1 [overflow-anchor:none]">
+          <div
+            data-chat-groups=""
+            className="min-h-12 flex-1 overflow-y-auto overscroll-contain [overflow-anchor:none]"
+          >
             {grouped.map((section) => {
               const hidden = !query && collapsed.includes(section.key);
               const pinned = section.key === "Pinned";
@@ -738,8 +767,12 @@ export function ChatList(context: Selection) {
                   ? section.rows[0].row.source.name
                   : undefined;
               return (
-                <section key={section.key} className="mb-2">
-                  <div className="relative flex items-center">
+                <section
+                  key={section.key}
+                  data-chat-group={projectGroup ? "project" : "time"}
+                  className="mb-2"
+                >
+                  <div className="chat-section-title relative flex items-center">
                     <h3 className="m-0 min-w-0 flex-1">
                       <Button
                         type="button"
@@ -751,7 +784,7 @@ export function ChatList(context: Selection) {
                         aria-description={
                           waiting ? statusLabel("waiting", tr) : undefined
                         }
-                        className="flex h-auto min-h-9 w-full min-w-0 items-center justify-start gap-1.5 border-0 px-2.5 py-1 text-start text-xs font-semibold text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-foreground/[0.045] md:pointer-fine:min-h-7 md:pointer-fine:text-[0.6875rem]"
+                        className="flex h-auto w-full min-w-0 items-center justify-start border-0 py-1 text-start aria-expanded:bg-transparent aria-expanded:hover:bg-foreground/[0.045]"
                         onClick={() =>
                           fold((keys) =>
                             hidden
@@ -760,8 +793,26 @@ export function ChatList(context: Selection) {
                           )
                         }
                       >
-                        {projectGroup ? (
+                        <ChevronDown
+                          className={
+                            hidden
+                              ? "size-3 -rotate-90 motion-safe:transition-transform"
+                              : "size-3 motion-safe:transition-transform"
+                          }
+                        />
+                        {projectGroup && !context.statusBar ? (
                           <ProjectLabel project={repo} name={heading} />
+                        ) : projectGroup ? (
+                          <>
+                            <Folder className="size-3.5" />
+                            <bdi
+                              dir="auto"
+                              className="truncate"
+                              title={heading}
+                            >
+                              {heading}
+                            </bdi>
+                          </>
                         ) : (
                           <>
                             {pinned ? (
@@ -774,7 +825,7 @@ export function ChatList(context: Selection) {
                             <span className="truncate">{heading}</span>
                           </>
                         )}
-                        {!active && !pinned && (
+                        {!active && !pinned && (!projectGroup || hidden) && (
                           <span className="shrink-0 font-normal tabular-nums">
                             {section.rows.length}
                           </span>
@@ -785,22 +836,31 @@ export function ChatList(context: Selection) {
                             data-chat-status="waiting"
                           />
                         )}
-                        <span className="h-px flex-1 bg-border" />
                         {machine && (
-                          <bdi className="max-w-[38%] truncate font-normal">
+                          <bdi className="ms-auto max-w-[38%] truncate font-normal">
                             {machine}
                           </bdi>
                         )}
-                        {active && <span className="w-9 md:pointer-fine:w-5" />}
-                        <ChevronDown
-                          className={
-                            hidden
-                              ? "size-3 motion-safe:transition-transform"
-                              : "size-3 rotate-180 motion-safe:transition-transform"
-                          }
-                        />
                       </Button>
                     </h3>
+                    {projectGroup && repo && context.newChat && (
+                      <Button
+                        type="button"
+                        size="icon"
+                        variant="ghost"
+                        className="size-9 shrink-0 text-muted-foreground md:pointer-fine:size-8"
+                        aria-label={tr("Start chat in {name}", {
+                          name: heading,
+                        })}
+                        title={tr("Start chat in {name}", { name: heading })}
+                        disabled={busy || repo.source.offline}
+                        onClick={() =>
+                          context.newChat?.(repo.workspace.id, repo.source.peer)
+                        }
+                      >
+                        <Plus className="size-3.5" />
+                      </Button>
+                    )}
                     {active && (
                       <Popover open={sorting} onOpenChange={setSorting}>
                         <PopoverTrigger
@@ -811,7 +871,7 @@ export function ChatList(context: Selection) {
                               size="icon"
                               aria-label={tr("Sort chats")}
                               title={tr("Sort chats")}
-                              className={`absolute end-7 size-9 md:pointer-fine:size-6 ${waitingFirst ? "text-foreground" : "text-muted-foreground"}`}
+                              className={`size-9 md:pointer-fine:size-8 ${waitingFirst ? "text-foreground" : "text-muted-foreground"}`}
                             />
                           }
                         >
@@ -853,8 +913,9 @@ export function ChatList(context: Selection) {
           </div>
         )}
         <section
+          data-chat-archive=""
           aria-label={tr("Archived chats")}
-          className="flex max-h-1/2 shrink-0 flex-col px-1.5 py-2"
+          className="flex max-h-1/2 shrink-0 flex-col"
         >
           <h3 className="m-0 shrink-0">
             <Button
@@ -862,22 +923,17 @@ export function ChatList(context: Selection) {
               variant="ghost"
               aria-label={tr("Archive")}
               aria-expanded={archiveOpen}
-              className="h-10 w-full justify-start gap-1.5 border-0 px-2.5 text-xs font-semibold text-muted-foreground aria-expanded:bg-transparent aria-expanded:text-muted-foreground aria-expanded:hover:bg-foreground/[0.045] md:pointer-fine:h-9 md:pointer-fine:text-[0.6875rem]"
+              className="w-full justify-start border-0 aria-expanded:bg-transparent aria-expanded:hover:bg-foreground/[0.045]"
               onClick={() => setArchiveOpen((open) => !open)}
             >
               <Archive className="size-3.5" />
               {tr("Archive")}
               {archived.length > 0 && (
-                <span className="tabular-nums">({archived.length})</span>
+                <span className="ms-auto tabular-nums">
+                  ({archived.length})
+                </span>
               )}
-              <span className="h-px flex-1 bg-border" />
-              <ChevronDown
-                className={
-                  archiveOpen
-                    ? "size-3 rotate-180 motion-safe:transition-transform"
-                    : "size-3 motion-safe:transition-transform"
-                }
-              />
+              {archiveOpen && <ChevronDown className="size-3 rotate-180" />}
             </Button>
           </h3>
           {archiveOpen && (
@@ -898,7 +954,11 @@ export function ChatList(context: Selection) {
           )}
         </section>
       </div>
-      <Limits sources={sources} />
+      {context.statusBar ? (
+        context.statusBar.start(<Limits sources={sources} inline />)
+      ) : (
+        <Limits sources={sources} />
+      )}
       {dialog && (
         <EditChat
           {...dialog}

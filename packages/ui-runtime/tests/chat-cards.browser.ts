@@ -311,6 +311,7 @@ test("Active shows a checkout and its child requests together, and can sort wait
     await page.addInitScript(() => {
       Object.defineProperty(navigator, "language", { value: "en-US" });
       localStorage.setItem("inf.workbench.sidebar-width", "340");
+      localStorage.setItem("inf.chat-list.grouping", "active");
     });
     await connect(page, async (method, raw) => {
       if (method === "network.list")

@@ -7,7 +7,7 @@
   flex-direction: column;
   font-size: 13px;
   padding-bottom: env(safe-area-inset-bottom);
-  --task-line: color-mix(in srgb, var(--foreground) 8%, transparent);
+  --task-line: var(--separator, var(--border));
 }
 .auto-top,
 .auto-controls,
@@ -27,7 +27,7 @@
 .auto-controls,
 .auto-chips {
   flex: none;
-  padding: 9px 22px;
+  padding: var(--panel-gutter, 8px) var(--board-inset, 20px);
   border-bottom: 1px solid var(--task-line);
 }
 .auto-project {
@@ -71,13 +71,14 @@
   row-gap: 0;
 }
 .auto-tabs {
-  gap: 21px;
+  gap: 20px;
   max-width: 100%;
   overflow-x: auto;
   scrollbar-width: none;
   align-self: stretch;
 }
 .auto-tabs button {
+  flex: none;
   position: relative;
   color: var(--muted-foreground);
   min-height: 44px;
@@ -100,7 +101,7 @@
   max-width: 100%;
 }
 .auto-search {
-  height: 31px;
+  height: var(--bar-action, 32px);
   border: 1px solid var(--input);
   border-radius: var(--radius-lg);
   padding: 0 9px;
@@ -161,7 +162,7 @@
 }
 .auto-table th,
 .auto-table td {
-  padding: 11px 8px;
+  padding: 12px 8px;
   border-bottom: 1px solid var(--task-line);
   color: var(--muted-foreground);
   font-weight: 400;
@@ -180,7 +181,7 @@
   text-transform: uppercase;
 }
 .auto-table :is(td, th):first-child {
-  padding-inline-start: 22px;
+  padding-inline-start: var(--board-inset, 20px);
 }
 .auto-table tbody tr {
   position: relative;
@@ -258,16 +259,11 @@
     border-top: 1px solid var(--task-line);
     flex: none;
   }
-  .auto-top,
-  .auto-controls,
-  .auto-chips {
-    padding-inline: 14px;
-  }
   .auto-controls {
     display: block;
   }
   .auto-tabs {
-    gap: clamp(12px, 3cqw, 21px);
+    gap: clamp(12px, 3cqw, 20px);
   }
   .auto-search {
     flex: 1;
@@ -304,7 +300,7 @@
   }
   .auto-table :is(th, td):not(.auto-id):first-child,
   .auto-id + :is(th, td) {
-    padding-inline-start: 14px;
+    padding-inline-start: var(--board-inset, 20px);
   }
 }
 @container task-list (max-width: 450px) {

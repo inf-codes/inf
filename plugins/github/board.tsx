@@ -421,28 +421,6 @@ export function Board({
           </form>
         </div>
       </div>
-      {!directory && (filter.state !== "OPEN" || filter.query) && (
-        <div className="gh-chips">
-          {filter.state !== "OPEN" && (
-            <button
-              type="button"
-              onClick={() => apply({ ...filter, state: "OPEN" })}
-            >
-              {tr("Status:")} <strong>{labels[filter.state]}</strong>
-              <X className="size-3" />
-            </button>
-          )}
-          {filter.query && (
-            <button
-              type="button"
-              onClick={() => apply({ ...filter, query: "" })}
-            >
-              <span className="truncate">{filter.query}</span>
-              <X className="size-3" />
-            </button>
-          )}
-        </div>
-      )}
       {!data || error ? (
         <div className="p-5">
           <Feedback loading={loading} error={error} retry={refresh} />

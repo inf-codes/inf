@@ -22,6 +22,49 @@ fn read(core: &Core, id: &str) -> Result<Value> {
 }
 
 #[test]
+fn a_local_view_version_wakes_peers_without_advertising_unsigned_code() -> Result<()> {
+    let profile = std::env::temp_dir().join(format!("inf-view-{}", uuid::Uuid::new_v4()));
+    fs::create_dir(&profile)?;
+    let catalog = profile.join("plugins.json");
+    fs::write(&catalog, json!([plugin("inf.memory", "old")]).to_string())?;
+    let core = Core::open(&profile, env!("CARGO_BIN_EXE_inf-core").into(), &catalog)?;
+    let get = || core.call("views.list", json!({"clientVersion":"1.3.0"}));
+    let id = "inf.chat-assist";
+    core.call("views.enable", json!({"id":id,"enabled":false}))?;
+    let before = get()?;
+    let version = "9.0.0";
+    for rejected in ["unknown.view", "inf.memory"] {
+        assert!(core.reload_bundled_view(rejected, version).is_err());
+    }
+    assert!(core.reload_bundled_view(id, "invalid").is_err());
+    assert_eq!(get()?["revision"], before["revision"]);
+    core.reload_bundled_view(id, version)?;
+    let current = get()?;
+    assert_ne!(current["revision"], before["revision"]);
+    let row = current["views"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|r| r["id"] == id)
+        .unwrap();
+    assert_eq!(row["bundledVersion"], version);
+    assert_eq!(row["enabled"], false);
+    assert!(row.get("version").is_none());
+    assert_eq!(
+        core.call(
+            "views.get",
+            json!({"id":id,"version":version,"clientVersion":"1.3.0"})
+        )
+        .unwrap_err()
+        .code,
+        "view_invalid"
+    );
+    core.reload_bundled_view(id, version)?;
+    assert_eq!(get()?["revision"], current["revision"]);
+    Ok(())
+}
+
+#[test]
 fn replaces_only_bundled_servers_in_memory_and_preserves_selection() -> Result<()> {
     let profile = std::env::temp_dir().join(format!("inf-reload-{}", uuid::Uuid::new_v4()));
     fs::create_dir(&profile)?;

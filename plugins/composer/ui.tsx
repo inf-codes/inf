@@ -15,6 +15,7 @@ import {
 } from "@inf.codes/ui/components/icons";
 import { Textarea } from "@inf.codes/ui/components/textarea";
 import {
+  type ComposerActions,
   type ComposerContext,
   defineView,
   errorMessage,
@@ -32,6 +33,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
+import { createPortal } from "react-dom";
 import { type Draft, Drafts } from "./drafts";
 import {
   type Attachment,
@@ -124,6 +126,7 @@ function Editor({
   const undo = useRef<
     { before: Draft; after: Draft; caret: number } | undefined
   >(undefined);
+  const [actions, setActions] = useState<HTMLFieldSetElement | null>(null);
   const [composing, setComposing] = useState(false);
   const [automationHint, setAutomationHint] = useState(false);
   const [reading, setReading] = useState(false);
@@ -445,9 +448,6 @@ function Editor({
             text,
             operationId: operation.id,
             ...(attachments.length ? { attachments } : {}),
-            ...(providerId === "inf.dots"
-              ? { model: draft.model ?? savedModel }
-              : {}),
             ...(isCodex || isAcp
               ? {
                   model: draft.model ?? savedModel,
@@ -903,22 +903,35 @@ function Editor({
         ? tr("Provider unavailable on this computer.")
         : tr("Provider unavailable. Choose a different provider.")
       : "");
+  const renderAction: ComposerActions["renderAction"] = (content) =>
+    actions && createPortal(content, actions);
+  const bar = selection.statusBar;
+  const meter = usage && <Usage {...usage} inline={!!bar} />;
   return (
     <div
       ref={fresh ? undefined : measureComposer}
       data-chat-composer=""
       data-new-chat={fresh ? "" : undefined}
-      className="pointer-events-none relative flex min-h-0 max-h-[calc(100%-5rem)] shrink-0 flex-col bg-linear-to-t from-background/60 to-transparent to-[3.5rem] px-[var(--chat-gutter,0.75rem)] pb-1 text-(length:--text-ui) sm:pb-2"
+      className="pointer-events-none relative flex min-h-0 max-h-[calc(100%-5rem)] shrink-0 flex-col px-[var(--chat-gutter,0.75rem)] pb-1 text-(length:--text-ui) sm:pb-2"
     >
       <div
         data-chat-widgets=""
         className="pointer-events-auto relative mx-auto max-h-[35cqh] w-full max-w-3xl space-y-2 overflow-y-auto overscroll-contain empty:hidden"
       >
-        <Slot name="chat.widgets/v1" context={{ chat: selection.chat, turn }} />
+        <Slot
+          name="chat.widgets/v1"
+          context={{
+            chat: selection.chat,
+            turn,
+            renderAction,
+            rightPanel: selection.rightPanel,
+          }}
+        />
         <Slot
           name="composer.context/v1"
           context={{
             ...selection,
+            renderAction,
             insertText(text: string) {
               if (locked || waiting || !text || !input.current) return false;
               const current = store.get(draftKey);
@@ -943,6 +956,11 @@ function Editor({
             }
           />
         )}
+        <fieldset
+          data-composer-actions=""
+          ref={setActions}
+          aria-label={tr("Chat actions")}
+        />
       </div>
       <div
         data-chat-field=""
@@ -951,7 +969,7 @@ function Editor({
         <form
           ref={form}
           aria-label={tr("Message composer")}
-          className="pointer-events-auto relative min-w-0 rounded-[14px] border border-input bg-card/55 p-1.5 shadow-sm transition-[border-color] duration-200 ease-out focus-within:border-foreground/25 motion-reduce:transition-none"
+          className="pointer-events-auto relative min-w-0 rounded-2xl border border-border bg-card p-2 transition-[border-color] duration-150 ease-out motion-reduce:transition-none"
           onSubmit={(event) => {
             event.preventDefault();
             input.current?.focus();
@@ -1422,7 +1440,7 @@ function Editor({
                   />
                 )}
 
-                {usage && <Usage {...usage} />}
+                {bar ? bar.end(meter) : meter}
                 <Slot
                   name="composer.voice/v1"
                   context={{
@@ -1545,7 +1563,7 @@ function Editor({
         </form>
         <div
           data-chat-destination=""
-          className="pointer-events-auto flex min-h-[30px] min-w-0 items-center gap-0.5 px-1.5 text-[0.6875rem] leading-4 text-muted-foreground"
+          className="pointer-events-auto flex min-h-[30px] min-w-0 items-center gap-1 px-1 text-xs leading-4 text-muted-foreground"
         >
           <Destination
             selection={selection}

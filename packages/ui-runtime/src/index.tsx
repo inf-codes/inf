@@ -41,6 +41,7 @@ export {
   useI18n,
   type Variables,
 } from "./i18n";
+export { pluginIcon } from "./isolated/surface";
 export { type Area, PageOutlet, type PageProps } from "./navigation";
 export * from "./updates";
 
@@ -76,10 +77,33 @@ export interface Selection {
   draft?: { workspaceId?: string; id: string };
   openRepository(): void;
   closeRepository?(): void;
+  /** Desktop targets for controls already owned by another trusted view.
+   * Standalone indicators should contribute to workbench.status/v1. */
+  statusBar?: {
+    start(content: ReactNode): ReactNode;
+    end(content: ReactNode): ReactNode;
+  };
+  /** Independent from the persistent connection area (workbench.bottom/v1). */
+  bottomPanel?: {
+    active?: string;
+    show(id?: string): void;
+  };
   /** Shared by the tool rail, trailing header actions and the right pane. */
   rightPanel?: {
     active?: string;
     compact: boolean;
+    /** Render first in the split pane and in the sheet, in place of a local close button. */
+    header?(closeLabel: string): ReactNode;
+    /** A trusted widget can contribute a tab for the lifetime of its data.
+     * Register in a layout effect, returning its disposer. The host owns the
+     * tab bar, resize handle and compact overlay. */
+    attach?(tab: {
+      id: string;
+      name: string;
+      closeLabel: string;
+      icon: { body: string; width?: number; height?: number };
+    }): () => void;
+    render?(id: string, content: ReactNode): ReactNode;
     /** In compact mode apply this style and render the divider inside the right sheet. */
     sheet?: { style: { width: number; maxWidth: string }; divider: ReactNode };
     show(id?: string): void;
@@ -95,6 +119,12 @@ export interface AttachmentPreviewProps {
 /** chat.composer/v1. Older chat views only provide the selection. */
 export interface ComposerContext extends Selection {
   AttachmentPreview?: ComponentType<AttachmentPreviewProps>;
+}
+
+/** Optional inline action target shared by trusted chat.widgets/v1 and
+ * composer.context/v1 views. Full messages and forms stay in the widget stack. */
+export interface ComposerActions extends Pick<Selection, "rightPanel"> {
+  renderAction?(content: ReactNode): ReactNode;
 }
 
 interface ViewAPI extends NavigationAPI {
@@ -485,9 +515,12 @@ function ViewLanguage({ id, children }: { id: string; children: ReactNode }) {
 export function Slot<P extends object>({
   name,
   context,
+  owner,
 }: {
   name: string;
   context: P;
+  /** A tabbed panel mounts just the selected contribution. */
+  owner?: string;
 }) {
   const { registry } = useSession();
   const snapshot = () => registry.get(name);
@@ -501,17 +534,19 @@ export function Slot<P extends object>({
   return (
     <>
       {inspecting && <template data-inf-slot-start={name} />}
-      {views.map((view) => (
-        <Boundary
-          key={view.key}
-          plugin={view.id}
-          onError={() => registry.reportRenderError(name, view)}
-        >
-          <ViewLanguage id={view.id}>
-            <view.View {...context} />
-          </ViewLanguage>
-        </Boundary>
-      ))}
+      {views.map((view) =>
+        owner !== undefined && owner !== view.id ? null : (
+          <Boundary
+            key={view.key}
+            plugin={view.id}
+            onError={() => registry.reportRenderError(name, view)}
+          >
+            <ViewLanguage id={view.id}>
+              <view.View {...context} />
+            </ViewLanguage>
+          </Boundary>
+        ),
+      )}
       {inspecting && <template data-inf-slot-end={name} />}
     </>
   );

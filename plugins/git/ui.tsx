@@ -1,4 +1,5 @@
 import caret from "@iconify-icons/ph/caret-right";
+import branchIcon from "@iconify-icons/ph/git-branch";
 import gitDiff from "@iconify-icons/ph/git-diff";
 import { Button } from "@inf.codes/ui/components/button";
 import {
@@ -7,6 +8,7 @@ import {
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
 import {
+  type ComposerActions,
   defineView,
   Icon,
   type Selection,
@@ -27,9 +29,14 @@ export type PaneProps = {
   review: Review;
   panel: NonNullable<Selection["rightPanel"]>;
 };
-type Composer = Selection & { insertText(text: string): boolean };
+type Composer = Selection &
+  ComposerActions & { insertText(text: string): boolean };
 
-function Header({ review, panel }: PaneProps) {
+function Header({
+  review,
+  panel,
+  statusBar,
+}: PaneProps & Pick<Selection, "statusBar">) {
   const { t: tr } = useI18n("ui");
   const { state, error } = useCore();
   const current = useSyncExternalStore(
@@ -79,7 +86,8 @@ function Header({ review, panel }: PaneProps) {
         event.shiftKey ||
         !(event.metaKey || event.ctrlKey) ||
         event.key.toLowerCase() !== "d" ||
-        !button.current?.getClientRects().length ||
+        (!button.current?.getClientRects().length &&
+          !button.current?.closest(".workspace-title-menu")) ||
         document.querySelector(
           '[role="menu"],[role="dialog"]:not([data-git-panel])',
         )
@@ -93,40 +101,70 @@ function Header({ review, panel }: PaneProps) {
   }, [panel, active]);
   const summary =
     count === undefined
-      ? "Review Git changes"
+      ? tr("Review Git changes")
       : count === 0
-        ? "Working tree clean"
-        : `${count} changed ${count === 1 ? "file" : "files"}`;
+        ? tr("Working tree clean")
+        : tr(count === 1 ? "{count} changed file" : "{count} changed files", {
+            count,
+          });
+  const branch = error ? undefined : current.status?.branch;
   return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
+    <>
+      {statusBar &&
+        branch &&
+        statusBar.start(
           <Button
-            ref={button}
-            type="button"
-            aria-label={tr("Open Git changes")}
-            aria-description={summary}
-            aria-pressed={active}
-            aria-keyshortcuts="Meta+d Control+d"
-            variant="ghost"
+            data-status-branch=""
             size="sm"
-            className="h-9 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:h-7"
-            onPointerEnter={warm}
-            onFocus={warm}
+            variant="ghost"
+            title={branch}
+            aria-label={tr("Git branch · {name}", { name: branch })}
+            className="min-w-0 max-w-[32%] gap-1.5 px-1.5 text-xs font-normal text-muted-foreground"
             onClick={() => panel.show(active ? undefined : id)}
-          />
-        }
-      >
-        <Icon glyph={gitDiff} size={16} />
-        <span className="hidden md:inline">{tr("Changes")}</span>
-        {!!count && (
-          <span className="rounded-md bg-foreground/10 px-1.5 text-[11px] leading-4 text-foreground tabular-nums max-[380px]:hidden">
-            {count}
-          </span>
+          >
+            <Icon glyph={branchIcon} size={14} />
+            <bdi dir="ltr" className="truncate">
+              {branch}
+            </bdi>
+          </Button>,
         )}
-      </TooltipTrigger>
-      <TooltipContent side="bottom">{summary}</TooltipContent>
-    </Tooltip>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <Button
+              ref={button}
+              data-summary=""
+              type="button"
+              aria-label={tr("Open Git changes")}
+              aria-description={summary}
+              aria-pressed={active}
+              aria-keyshortcuts="Meta+d Control+d"
+              variant="ghost"
+              size="sm"
+              className="h-9 shrink-0 gap-1.5 px-2 text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-foreground md:h-7"
+              onPointerEnter={warm}
+              onFocus={warm}
+              onClick={() => panel.show(active ? undefined : id)}
+            />
+          }
+        >
+          <Icon glyph={gitDiff} size={16} />
+          {current.status && count ? (
+            <span className="git-header-counts">
+              <Counts files={current.status.files} />
+            </span>
+          ) : (
+            <span className="hidden md:inline">{tr("Changes")}</span>
+          )}
+          {!!count && (
+            <span className="git-file-count rounded-md bg-foreground/10 px-1.5 text-[11px] leading-4 text-foreground tabular-nums max-[380px]:hidden">
+              {count}
+            </span>
+          )}
+        </TooltipTrigger>
+        <TooltipContent side="bottom">{summary}</TooltipContent>
+      </Tooltip>
+    </>
   );
 }
 
@@ -134,7 +172,8 @@ function Summary({
   review,
   panel,
   insertText,
-}: PaneProps & Pick<Composer, "insertText">) {
+  renderAction,
+}: PaneProps & Pick<Composer, "insertText" | "renderAction">) {
   const { t: tr } = useI18n("ui");
   const { status } = useSyncExternalStore(
     review.subscribe,
@@ -151,57 +190,72 @@ function Summary({
     panel.show(id);
     setExpanded(false);
   }
+  const controls = (
+    <div className="git-actions flex min-w-0 items-center">
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        className="size-8 pointer-coarse:size-10"
+        aria-label={tr("List changed files")}
+        aria-expanded={expanded}
+        onClick={() => setExpanded(!expanded)}
+      >
+        <span className={expanded ? "flex rotate-90" : "flex"}>
+          <Icon glyph={caret} size={14} />
+        </span>
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        className="h-8 min-w-0 flex-1 justify-start gap-2 px-1 text-xs pointer-coarse:h-10"
+        aria-label={tr("Review working tree changes")}
+        onPointerEnter={() => review.prepare()}
+        onFocus={() => review.prepare()}
+        onClick={() => show()}
+      >
+        <Icon glyph={gitDiff} size={15} />
+        <span className="git-summary-count min-w-0 truncate">
+          {tr(files.length === 1 ? "{count} file" : "{count} files", {
+            count: files.length,
+          })}
+        </span>
+        <span className="git-short-count">{files.length}</span>
+        <Counts files={files} />
+        <bdi
+          dir="ltr"
+          className="git-summary-branch ml-auto truncate px-1 font-normal text-muted-foreground"
+        >
+          {branch ?? tr("Detached HEAD")}
+        </bdi>
+      </Button>
+    </div>
+  );
+  const details = expanded && (
+    <div className="git-list max-h-36 overflow-y-auto overscroll-contain border-t pt-1">
+      {files.map((file) => (
+        <FileRow
+          key={file.path}
+          file={file}
+          local
+          preload={() => review.preload({}, file.path)}
+          open={() => show(file.path)}
+        />
+      ))}
+    </div>
+  );
+  if (renderAction)
+    return (
+      <>
+        {details}
+        {renderAction(controls)}
+      </>
+    );
   return (
-    <div className="rounded-xl border bg-card px-1 py-0.5">
-      <div className="flex min-w-0 items-center">
-        <Button
-          type="button"
-          variant="ghost"
-          size="icon-sm"
-          className="size-8 pointer-coarse:size-10"
-          aria-label={tr("List changed files")}
-          aria-expanded={expanded}
-          onClick={() => setExpanded(!expanded)}
-        >
-          <span className={expanded ? "flex rotate-90" : "flex"}>
-            <Icon glyph={caret} size={14} />
-          </span>
-        </Button>
-        <Button
-          type="button"
-          variant="ghost"
-          size="sm"
-          className="h-8 min-w-0 flex-1 justify-start gap-2 px-1 text-xs pointer-coarse:h-10"
-          aria-label={tr("Review working tree changes")}
-          onPointerEnter={() => review.prepare()}
-          onFocus={() => review.prepare()}
-          onClick={() => show()}
-        >
-          <Icon glyph={gitDiff} size={15} />
-          {files.length} {tr("changed")}{" "}
-          {files.length === 1 ? tr("file") : tr("files")}
-          <Counts files={files} />
-          <bdi
-            dir="ltr"
-            className="ml-auto truncate px-1 font-normal text-muted-foreground"
-          >
-            {branch ?? tr("Detached HEAD")}
-          </bdi>
-        </Button>
-      </div>
-      {expanded && (
-        <div className="max-h-36 overflow-y-auto overscroll-contain border-t pt-1">
-          {files.map((file) => (
-            <FileRow
-              key={file.path}
-              file={file}
-              local
-              preload={() => review.preload({}, file.path)}
-              open={() => show(file.path)}
-            />
-          ))}
-        </div>
-      )}
+    <div className="git-summary rounded-xl border bg-card px-1 py-0.5">
+      {controls}
+      {details}
     </div>
   );
 }
@@ -219,7 +273,13 @@ export default defineView((ui) => {
     "workbench.header.trailing/v1",
     function Toggle(selection) {
       const props = usePane(selection);
-      return props ? <Header key={props.review.key} {...props} /> : null;
+      return props ? (
+        <Header
+          key={props.review.key}
+          {...props}
+          statusBar={selection.statusBar}
+        />
+      ) : null;
     },
   );
   ui.slots.add<Composer>("composer.context/v1", function Context(selection) {
@@ -228,6 +288,7 @@ export default defineView((ui) => {
       <Summary
         key={props.review.key}
         {...props}
+        renderAction={selection.renderAction}
         insertText={selection.insertText}
       />
     ) : null;

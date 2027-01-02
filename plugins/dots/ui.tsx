@@ -3,48 +3,26 @@ import { Button } from "@inf.codes/ui/components/button";
 import { Label } from "@inf.codes/ui/components/label";
 import { SelectField } from "@inf.codes/ui/components/select";
 import { useSettingsRefresh } from "@inf.codes/ui/hooks/use-settings-refresh";
-import { defineView, useCore, useI18n } from "@inf.codes/ui-runtime";
-import { useCallback, useId, useRef, useState } from "react";
+import {
+  defineView,
+  type Selection,
+  useCore,
+  useI18n,
+} from "@inf.codes/ui-runtime";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
+import { Avatar } from "./avatar";
+import { AccessPanel } from "./control/review";
 import { type Attempt, GatewayToken, SignInPanel } from "./credentials";
-import { type Entry, record, type Status } from "./protocol";
+import { Link } from "./mcp/link";
+import { Overlay } from "./overlay";
+import { record, type Status } from "./protocol";
 
 const id = "inf.dots";
 const area = "settings.pages/v1";
 
-function History({ items, name }: { items: Entry[]; name: string }) {
-  const { t: tr, locale } = useI18n("ui");
-  if (!items.length)
-    return <p className="ui-empty">{tr("No recent text messages.")}</p>;
-  return (
-    <ol aria-label={tr("Recent messages")} className="grid min-w-0 gap-4">
-      {items.map((item) => (
-        <li key={item.id} className="grid min-w-0 gap-1">
-          <div className="flex flex-wrap items-baseline gap-x-2">
-            <bdi className="text-sm font-medium wrap-anywhere">
-              {item.mine ? tr("You") : name}
-            </bdi>
-            <time
-              className="text-xs text-muted-foreground"
-              dateTime={new Date(item.at).toISOString()}
-            >
-              {new Date(item.at).toLocaleString(locale, {
-                dateStyle: "medium",
-                timeStyle: "short",
-              })}
-            </time>
-          </div>
-          <p dir="auto" className="whitespace-pre-wrap text-sm wrap-anywhere">
-            {item.text}
-          </p>
-        </li>
-      ))}
-    </ol>
-  );
-}
-
-function Settings({ url }: { url: string | null }) {
+function Settings({ url, bus }: { url: string | null; bus: Link }) {
   const { t: tr } = useI18n("ui");
-  const { state, query, plugin, selected, metadata, local } = useCore();
+  const { state, query, plugin, selected, local } = useCore();
   const panel = useRef<HTMLDivElement>(null);
   const [editing, edit] = useState<number>();
   const [attempt, signIn] = useState<Attempt>();
@@ -52,11 +30,6 @@ function Settings({ url }: { url: string | null }) {
   const selectId = useId();
   const [data, receive] = useState<Status>();
   const [draft, choose] = useState<{ revision: number; id: string }>();
-  const [history, show] = useState<{
-    revision: number;
-    dot: string;
-    items: Entry[];
-  }>();
   const [error, fail] = useState("");
   const [loadError, failed] = useState(false);
   const [busy, working] = useState("");
@@ -71,9 +44,8 @@ function Settings({ url }: { url: string | null }) {
     [query],
   );
   function update(next: Status) {
-    const info = state?.plugins.find((item) => item.id === id);
-    if (info && state && next.revision !== data?.revision)
-      metadata.invalidate(metadata.key(state.identity, info, "catalog"));
+    if (data?.revision !== next.revision)
+      bus.dispatchEvent(new Event("change"));
     if (next.loaded) edit(undefined);
     receive(next);
     failed(false);
@@ -88,15 +60,16 @@ function Settings({ url }: { url: string | null }) {
     onError() {
       if (saving.current) return;
       failed(true);
-      show(undefined);
     },
   });
+  useEffect(() => {
+    bus.addEventListener("change", refresh);
+    return () => bus.removeEventListener("change", refresh);
+  }, [bus, refresh]);
   const choice =
     (draft?.revision === data?.revision ? draft?.id : undefined) ??
     data?.selected;
   const dot = data?.dots.find((d) => d.id === choice && !d.paused);
-  const showHistory =
-    history && history.dot === choice && history.revision === data?.revision;
   const firstConnection = !data?.loaded || !data.dots.some((d) => !d.paused);
   const credentialsRequired = data && !data.token && !!url;
   const localAccount = !url && selected === null;
@@ -109,7 +82,11 @@ function Settings({ url }: { url: string | null }) {
     if (!localAccount || current.loaded) return;
     fail("");
     offerRetry(false);
-    signIn({action, expectedRevision:current.revision, secretRevision:current.secretRevision});
+    signIn({
+      action,
+      expectedRevision: current.revision,
+      secretRevision: current.secretRevision,
+    });
   }
 
   function finish(result: { connected: Status } | { error: unknown }) {
@@ -120,19 +97,32 @@ function Settings({ url }: { url: string | null }) {
     } else {
       const code = record(result.error) ? result.error.code : undefined;
       offerRetry(code !== "revision_conflict" && code !== "companion_missing");
-      fail(code === "dots_denied" ? tr("Use a personal ChatGPT account with access to Dots.")
-        : code === "dots_transport" ? tr("Could not load your Dots. Check your connection and try again.")
-        : code === "revision_conflict" ? tr("Settings changed on another device. Check them and try again.")
-        : code === "companion_missing" ? tr("Update Inf on the selected computer and try again.")
-        : tr("ChatGPT sign-in failed or expired. Try again or use a device code."));
+      fail(
+        code === "dots_denied"
+          ? tr("Use a personal ChatGPT account with access to Dots.")
+          : code === "dots_transport"
+            ? tr(
+                "Could not load your Dots. Check your connection and try again.",
+              )
+            : code === "revision_conflict"
+              ? tr(
+                  "Settings changed on another device. Check them and try again.",
+                )
+              : code === "companion_missing"
+                ? tr("Update Inf on the selected computer and try again.")
+                : tr(
+                    "ChatGPT sign-in failed or expired. Try again or use a device code.",
+                  ),
+      );
     }
     refresh();
   }
 
   async function act(
-    method: "refresh" | "configure" | "history",
-    model?: string,
+    method: "refresh" | "configure",
+    dot?: string,
     credentials?: string,
+    control?: boolean,
   ) {
     if (
       !data ||
@@ -145,7 +135,6 @@ function Settings({ url }: { url: string | null }) {
     working(method);
     fail("");
     offerRetry(false);
-    show(undefined);
     let writing = credentials !== undefined;
     try {
       // The host may have saved credentials while a paired device was waiting.
@@ -157,7 +146,8 @@ function Settings({ url }: { url: string | null }) {
       }
       const params = {
         expectedRevision: current.revision,
-        ...(model !== undefined && { model }),
+        ...(dot !== undefined && { dot }),
+        ...(control !== undefined && { control }),
       };
       let secretRevision = current.secretRevision;
       if (credentials !== undefined) {
@@ -171,14 +161,7 @@ function Settings({ url }: { url: string | null }) {
         writing = false;
         secretRevision = saved.revision;
       }
-      if (method === "history" && model) {
-        const items = await query<Entry[]>("plugin.call", {
-          plugin: id,
-          method,
-          params,
-        });
-        show({ revision: data.revision, dot: model, items });
-      } else {
+      {
         const next = await plugin<Status>(
           id,
           method,
@@ -187,6 +170,10 @@ function Settings({ url }: { url: string | null }) {
             : params,
         );
         if (!panel.current?.isConnected) return;
+        if (data.control && !next.control) {
+          bus.revoke();
+          bus.dispatchEvent(new Event("revoke"));
+        }
         update(next);
         if (next.needsAccount && localAccount) begin(next, "browser");
         else edit(next.needsAccount ? next.secretRevision : undefined);
@@ -205,9 +192,19 @@ function Settings({ url }: { url: string | null }) {
       } else if (code === "dots_access" || code === "dots_token") {
         if (localAccount) {
           offerRetry(true);
-          fail(tr("Sign in again with a personal ChatGPT account that has access to Dots."));
+          fail(
+            tr(
+              "Sign in again with a personal ChatGPT account that has access to Dots.",
+            ),
+          );
         } else {
-          fail(url ? tr("Check your account details and reconnect.") : tr("Sign in to ChatGPT in Settings → Dots on the host computer."));
+          fail(
+            url
+              ? tr("Check your account details and reconnect.")
+              : tr(
+                  "Sign in to ChatGPT in Settings → Dots on the host computer.",
+                ),
+          );
           if (!credentials) edit(data.secretRevision);
         }
       } else {
@@ -224,7 +221,7 @@ function Settings({ url }: { url: string | null }) {
     }
   }
   return (
-    <div ref={panel} className="@container/dots grid min-w-0 gap-5">
+    <div ref={panel} className="@container/dots grid min-w-0 gap-6">
       <section className="grid min-w-0 gap-2">
         <h3 className="ui-heading wrap-anywhere">
           {url ? tr("Gateway") : tr("Personal account")}
@@ -239,7 +236,7 @@ function Settings({ url }: { url: string | null }) {
         {loadError ? (
           <div
             role="alert"
-            className="flex flex-wrap items-center gap-2 text-sm"
+            className="settings-actions flex flex-wrap items-center gap-2 text-sm"
           >
             {tr("Could not read settings.")}
             <Button variant="outline" onClick={refresh}>
@@ -253,8 +250,13 @@ function Settings({ url }: { url: string | null }) {
         ) : (
           <div className="ui-group" aria-busy={!!busy}>
             {attempt && localAccount ? (
-              <SignInPanel key={attempt.action} attempt={attempt} finish={finish}
-                cancel={() => signIn(undefined)} useDevice={() => begin(data, "device")} />
+              <SignInPanel
+                key={attempt.action}
+                attempt={attempt}
+                finish={finish}
+                cancel={() => signIn(undefined)}
+                useDevice={() => begin(data, "device")}
+              />
             ) : entering && selected === null && url ? (
               <GatewayToken
                 key={data.secretRevision}
@@ -272,11 +274,15 @@ function Settings({ url }: { url: string | null }) {
             ) : entering ? (
               <div className="ui-row">
                 <p className="min-w-0 flex-[1_1_12rem] text-sm" role="status">
-                  {url ? tr("Enter the gateway token in Settings → Dots on the host computer.")
-                       : tr("Sign in to ChatGPT in Settings → Dots on the host computer.")}
+                  {url
+                    ? tr(
+                        "Enter the gateway token in Settings → Dots on the host computer.",
+                      )
+                    : tr(
+                        "Sign in to ChatGPT in Settings → Dots on the host computer.",
+                      )}
                 </p>
                 <Button
-                  className="min-h-11 sm:min-h-9"
                   variant="outline"
                   disabled={!!busy}
                   onClick={() => act("refresh")}
@@ -286,6 +292,14 @@ function Settings({ url }: { url: string | null }) {
               </div>
             ) : (
               <div className="ui-row">
+                {data.selected && (
+                  <Avatar
+                    look={
+                      data.dots.find((d) => d.id === data.selected)?.appearance
+                    }
+                    size={46}
+                  />
+                )}
                 <div className="grid min-w-0 flex-[1_1_12rem] gap-1">
                   <p className="text-sm font-medium" role="status">
                     {data.loaded
@@ -301,24 +315,37 @@ function Settings({ url }: { url: string | null }) {
                   <p className="ui-hint">
                     {data.loaded
                       ? firstConnection
-                        ? url ? tr("Create or resume a Dot in your service, then refresh the directory.")
-                        : tr("Create or resume a Dot at chatgpt.com/dots, then refresh the directory.")
-                        : tr(
-                            "Your messages go to a personal Dot in its existing room. A Dot can act on your requests.",
-                          )
+                        ? url
+                          ? tr(
+                              "Create or resume a Dot in your service, then refresh the directory.",
+                            )
+                          : tr(
+                              "Create or resume a Dot at chatgpt.com/dots, then refresh the directory.",
+                            )
+                        : tr("A Dot can act on your requests.")
                       : localAccount && (!data.token || retry)
-                        ? tr("Confirm in your browser. Connecting sends no messages.")
+                        ? tr(
+                            "Confirm in your browser. Connecting sends no messages.",
+                          )
                         : tr(
-                          "Connecting sends no messages. You can change the default before you chat.",
-                        )}
+                            "Connecting sends no messages. You can change the default before you chat.",
+                          )}
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {!data.loaded && url &&
+                <div className="settings-actions flex flex-wrap items-center gap-2">
+                  {data.selected && (
+                    <Button
+                      disabled={!!busy}
+                      onClick={() => bus.dispatchEvent(new Event("open"))}
+                    >
+                      {tr("Open chat")}
+                    </Button>
+                  )}
+                  {!data.loaded &&
+                    url &&
                     (data.token || data.revision > 0 || !!error) &&
                     selected === null && (
                       <Button
-                        className="min-h-11 sm:min-h-9"
                         variant="ghost"
                         disabled={!!busy}
                         onClick={() => {
@@ -330,16 +357,22 @@ function Settings({ url }: { url: string | null }) {
                       </Button>
                     )}
                   {!data.loaded && localAccount && (data.token || retry) && (
-                    <Button className="min-h-11 sm:min-h-9" variant="ghost" disabled={!!busy}
-                      onClick={() => begin(data, retry ? "device" : "browser")}>
+                    <Button
+                      variant="ghost"
+                      disabled={!!busy}
+                      onClick={() => begin(data, retry ? "device" : "browser")}
+                    >
                       {retry ? tr("Use a device code") : tr("Switch account")}
                     </Button>
                   )}
                   <Button
-                    className="min-h-11 sm:min-h-9"
                     variant={data.loaded ? "outline" : "default"}
                     disabled={!!busy}
-                    onClick={() => localAccount && retry && !data.loaded ? begin(data, "browser") : act("refresh")}
+                    onClick={() =>
+                      localAccount && retry && !data.loaded
+                        ? begin(data, "browser")
+                        : act("refresh")
+                    }
                   >
                     {busy === "refresh"
                       ? data.loaded
@@ -348,11 +381,71 @@ function Settings({ url }: { url: string | null }) {
                       : data.loaded
                         ? tr("Refresh directory")
                         : localAccount && (!data.token || retry)
-                        ? tr("Sign in with ChatGPT")
-                        : tr("Connect Dots")}
+                          ? tr("Sign in with ChatGPT")
+                          : tr("Connect Dots")}
                   </Button>
                 </div>
               </div>
+            )}
+            {data.loaded && !attempt && (
+              <>
+                {!firstConnection && (
+                  <div className="ui-row">
+                    <div className="grid min-w-0 flex-[1_1_15rem] gap-1">
+                      <Label htmlFor={selectId}>{tr("Default Dot")}</Label>
+                      <p className="ui-hint">
+                        {tr(
+                          "The floating button opens the selected Dot’s existing conversation.",
+                        )}
+                      </p>
+                    </div>
+                    <div className="dots-chooser">
+                      <SelectField
+                        id={selectId}
+                        className="w-full min-w-0"
+                        value={choice || null}
+                        placeholder={tr("Choose a Dot")}
+                        disabled={!!busy}
+                        items={data.dots.map((d) => ({
+                          value: d.id,
+                          label: d.paused
+                            ? tr("{name} (paused)", { name: d.name })
+                            : d.name,
+                          disabled: d.paused,
+                        }))}
+                        onValueChange={(value) => {
+                          choose({ revision: data.revision, id: value });
+                          fail("");
+                        }}
+                      />
+                      {(!data.selected || choice !== data.selected) && (
+                        <Button
+                          disabled={!dot || !!busy || choice === data.selected}
+                          className="w-full @min-[28rem]/dots:w-auto"
+                          onClick={() => act("configure", choice)}
+                        >
+                          {data.selected ? tr("Save default") : tr("Connect")}
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                )}
+                <div className="ui-row">
+                  <p className="ui-hint min-w-0 flex-[1_1_12rem]">
+                    {tr(
+                      "Disconnecting clears the directory. Your chats and credentials stay on the computer.",
+                    )}
+                  </p>
+                  <Button
+                    className="shrink-0"
+                    variant="outline"
+                    disabled={!!busy}
+                    onClick={() => act("configure", "")}
+                  >
+                    {tr("Disconnect")}
+                  </Button>
+                </div>
+              </>
             )}
           </div>
         )}
@@ -362,110 +455,37 @@ function Settings({ url }: { url: string | null }) {
           {error}
         </p>
       )}
-      {!loadError && data?.loaded && (
-        <section className="grid min-w-0 gap-3">
-          {!firstConnection && (
-            <>
-              <Label htmlFor={selectId}>{tr("Default Dot")}</Label>
-              <div className="grid min-w-0 gap-2 @min-[26rem]/dots:grid-cols-[minmax(0,1fr)_auto]">
-                <SelectField
-                  id={selectId}
-                  className="h-11 w-full min-w-0 sm:h-9"
-                  value={choice || null}
-                  placeholder={tr("Choose a Dot")}
-                  disabled={!!busy}
-                  items={data.dots.map((d) => ({
-                    value: d.id,
-                    label: d.paused
-                      ? tr("{name} (paused)", { name: d.name })
-                      : d.name,
-                    disabled: d.paused,
-                  }))}
-                  onValueChange={(value) => {
-                    choose({ revision: data.revision, id: value });
-                    show(undefined);
-                    fail("");
-                  }}
-                />
-                <Button
-                  disabled={!dot || !!busy || choice === data.selected}
-                  className="min-h-11 sm:min-h-9"
-                  onClick={() => act("configure", choice)}
-                >
-                  {data.selected ? tr("Save default") : tr("Connect")}
-                </Button>
-              </div>
-              <p className="ui-hint">
-                {tr(
-                  "You can pick a different Dot in a new chat. Each chat stays linked to its first Dot. Keep the chat private.",
-                )}
-              </p>
-            </>
-          )}
-          {data.selected && dot && (
-            <section className="grid min-w-0 gap-3 border-t border-border pt-4">
-              <h3 className="ui-heading wrap-anywhere">
-                {tr("Recent messages with")} <bdi>{dot.name}</bdi>
-              </h3>
-              <p className="ui-hint">
-                {tr(
-                  "Shows text from the last 20 room messages. Loading history sends no message.",
-                )}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  className="min-h-11 sm:min-h-9"
-                  variant="outline"
-                  disabled={!!busy}
-                  onClick={() => act("history", choice)}
-                >
-                  {busy === "history"
-                    ? tr("Loading…")
-                    : showHistory
-                      ? tr("Refresh history")
-                      : tr("Load history")}
-                </Button>
-                {showHistory && (
-                  <Button
-                    variant="ghost"
-                    className="min-h-11 sm:min-h-9"
-                    onClick={() => show(undefined)}
-                  >
-                    {tr("Hide history")}
-                  </Button>
-                )}
-              </div>
-              {showHistory && <History items={history.items} name={dot.name} />}
-            </section>
-          )}
-          <div className="flex flex-wrap items-center gap-3 border-t border-border pt-4">
-            <p className="ui-hint min-w-0 flex-[1_1_12rem]">
-              {tr(
-                "Disconnecting clears the directory. Your chats and credentials stay on the computer.",
-              )}
-            </p>
-            <Button
-              className="min-h-11 sm:min-h-9"
-              variant="outline"
-              disabled={!!busy}
-              onClick={() => act("configure", "")}
-            >
-              {tr("Disconnect")}
-            </Button>
-          </div>
-        </section>
+      {!loadError && data?.loaded && data.selected && (
+        <AccessPanel
+          key={data.connection}
+          bus={bus}
+          data={data}
+          disabled={!!busy}
+          onChange={(value) =>
+            act("configure", data.selected, undefined, value)
+          }
+        />
       )}
     </div>
   );
 }
 
 export default defineView((ui) => {
+  const bus = new Link();
+  // The pre-i18n host shipped Dots with only its settings and navigation
+  // slots. It rejects the entire update if we add a third contribution.
+  const legacyOverlay = !ui.i18n;
+  if (!legacyOverlay)
+    ui.slots.add<Selection>("workbench.overlay/v1", (selection) => (
+      <Overlay bus={bus} selection={selection} />
+    ));
   const page = ui.pages.register({
     area,
     id: "settings",
-    render: function Page({ active }) {
+    render: function Page({ active, legacyOverlay }) {
       const { t: tr } = useI18n("ui");
       const { state, error, selected } = useCore();
+      if (legacyOverlay) return <Overlay bus={bus} selection={legacyOverlay} />;
       if (!active) return null;
       const item = state?.plugins.find((p) => p.id === id);
       if (!state || error || !item || item.enabled === false)
@@ -480,6 +500,7 @@ export default defineView((ui) => {
       return (
         <Settings
           url={endpoint}
+          bus={bus}
           key={JSON.stringify([state.identity.nodeId, selected, endpoint])}
         />
       );
@@ -491,5 +512,6 @@ export default defineView((ui) => {
     page,
     icon: dots,
     order: 7,
+    legacyOverlay,
   });
 });

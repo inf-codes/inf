@@ -4,6 +4,8 @@ import type { CompanionFrame } from "@inf.codes/plugin-sdk/server";
 import { type Account, parseAccount } from "./account.ts";
 import { authorize, type Login, loginProvider, session } from "./auth.ts";
 import { Changed, Denied, dots, type Transport } from "./gateway/dots.ts";
+import { VoiceFailure } from "./gateway/voice.ts";
+import { deviceProof } from "./mcp/device.ts";
 import { isOperation, record, type SignInPrompt } from "./protocol.ts";
 
 export async function account(home: string): Promise<Account> {
@@ -37,15 +39,18 @@ export async function execute(
   config: () => Promise<Account>,
   transport: Transport,
   privateValues: string[] = [],
+  open?: Login["open"],
 ) {
   if (!isOperation(input)) return failure(400);
   try {
     const credentials = await config();
-    const run = dots(credentials, transport);
+    const run = dots(credentials, transport, open);
     try {
       const body = await run(
         input,
-        AbortSignal.timeout(input.op === "wait" ? 78000 : 9000),
+        AbortSignal.timeout(
+          input.op === "voice" || input.op === "connector" ? 18000 : 9000,
+        ),
       );
       const text = JSON.stringify(body);
       if (
@@ -57,7 +62,13 @@ export async function execute(
       return { status: 200, body };
     } catch (error) {
       return failure(
-        error instanceof Denied ? 403 : error instanceof Changed ? 409 : 502,
+        error instanceof VoiceFailure
+          ? error.status
+          : error instanceof Denied
+            ? 403
+            : error instanceof Changed
+              ? 409
+              : 502,
       );
     }
   } catch {
@@ -65,51 +76,91 @@ export async function execute(
   }
 }
 
-// Only a directly requested directory or history read may run outside a turn.
-// Core supplies both the calling method and the live turn ID.
+// Only direct plugin RPCs, never a provider turn or an agent task.
+const allowed = {
+  directory: "refresh",
+  history: "history",
+  send: "message",
+  voice: "voice",
+  connector: "connector",
+};
 export async function companion(
   { input, method, turnId, secret, interactive }: CompanionFrame,
   transport: Transport = (url, init) => fetch(url, init),
   login: () => Login = loginProvider,
   prompt?: (data: SignInPrompt) => void,
 ) {
-  if (secret?.set !== "dots" || secret.key !== "account" || typeof interactive !== "boolean")
+  if (
+    method === "connector" &&
+    secret?.set === "dots" &&
+    secret.key === "mcp" &&
+    turnId === null &&
+    interactive === false
+  ) {
+    try {
+      const { $secret, ...body } = deviceProof(input, secret.value);
+      return { status: 200, body, ...($secret && { $secret }) };
+    } catch {
+      return failure(400);
+    }
+  }
+  if (
+    turnId !== null ||
+    secret?.set !== "dots" ||
+    secret.key !== "account" ||
+    typeof interactive !== "boolean"
+  )
     return failure(400);
   if (interactive) {
-    if (!prompt || method !== "authorize" || turnId !== null || secret.value !== null ||
-        !record(input) || input.op !== "signIn" || typeof input.device !== "boolean" ||
-        Object.keys(input).length !== 2) return failure(400);
+    if (
+      !prompt ||
+      method !== "authorize" ||
+      secret.value !== null ||
+      !record(input) ||
+      input.op !== "signIn" ||
+      typeof input.device !== "boolean" ||
+      Object.keys(input).length !== 2
+    )
+      return failure(400);
     try {
       const signed = await authorize(input.device, prompt, login());
-      const verified = await execute({ op: "directory" }, async () => signed.account, transport, [signed.refresh]);
+      const verified = await execute(
+        { op: "directory" },
+        async () => signed.account,
+        transport,
+        [signed.refresh],
+      );
       // Only a verified personal directory may replace a saved account.
-      return verified.status === 200 ? { ...verified, $secret: signed.replacement } : verified;
+      return verified.status === 200
+        ? { ...verified, $secret: signed.replacement }
+        : verified;
     } catch {
       return failure(401);
     }
   }
-  if (
-    !isOperation(input) ||
-    (input.op === "directory"
-      ? method !== "refresh" || turnId !== null
-      : input.op === "history"
-        ? method !== "history" || turnId !== null
-        : method !== "provider.run" || turnId !== input.request)
-  )
-    return failure(400);
+  if (!isOperation(input) || allowed[input.op] !== method) return failure(400);
   if (secret.value !== null) {
     try {
       const saved: unknown = JSON.parse(secret.value);
       if (record(saved) && saved.type === "oauth") {
         const signed = await session(saved, login);
-        const result = await execute(input, async () => signed.account, transport, signed.privateValues);
+        const result = await execute(
+          input,
+          async () => signed.account,
+          transport,
+          signed.privateValues,
+          input.op === "connector" ? login().open : undefined,
+        );
         // A refresh token may have rotated even if the room request failed.
-        return signed.replacement ? { ...result, $secret: signed.replacement } : result;
+        return signed.replacement
+          ? { ...result, $secret: signed.replacement }
+          : result;
       }
     } catch {
       return failure(412);
     }
   }
+  if (input.op === "voice" || input.op === "connector") return failure(403);
   return execute(
     input,
     async () =>

@@ -1,0 +1,49 @@
+name: inf-dots-mcp
+services:
+  broker:
+    image: inf-dots-mcp:${DOTS_MCP_TAG:-local}
+    build:
+      context: ../..
+      dockerfile: deployment/dots-mcp/Dockerfile
+      labels:
+        org.opencontainers.image.revision: ${DOTS_MCP_TAG:-local}
+    pull_policy: never
+    # A single loopback listener on the Linux nginx host. No public container ports.
+    network_mode: host
+    user: bun
+    restart: unless-stopped
+    init: true
+    read_only: true
+    volumes:
+      - grants:/var/lib/inf-dots
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 64
+    mem_limit: 512m
+    cpus: 2
+    ulimits:
+      nofile:
+        soft: 16384
+        hard: 16384
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - --no-env-file
+        - -e
+        - |
+          const res = await fetch("http://127.0.0.1:7768/dots/healthz");
+          const json = await res.json();
+          if (!res.ok || json.service !== "inf-dots-mcp" || json.version !== 1) process.exit(1);
+      interval: 15s
+      start_period: 5s
+      start_interval: 1s
+      timeout: 3s
+      retries: 3
+    logging:
+      driver: local
+      options:
+        max-size: "10m"
+        max-file: "3"
+volumes:
+  grants:

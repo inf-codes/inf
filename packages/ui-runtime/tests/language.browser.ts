@@ -36,7 +36,7 @@ test("system changes update mounted chat controls without rewriting drafts, titl
     await changeSystem("ru-RU");
     await page.locator('html[lang="ru-RU"]').waitFor();
     await button("Настройки").waitFor();
-    await button("Активные").waitFor();
+    await button("Все проекты, Фильтры чатов").waitFor();
     await button("Open chat").waitFor();
     await input("Сообщение").waitFor();
     expect(await input("Сообщение").inputValue()).toBe(

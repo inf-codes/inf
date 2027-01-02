@@ -132,7 +132,7 @@ export function Status({ turn }: { turn: Turn }) {
       return (
         <p
           role="status"
-          className="whitespace-pre-wrap rounded-xl border border-border px-3 py-2 font-[550]"
+          className="select-text whitespace-pre-wrap rounded-xl border border-border px-3 py-2 font-[550]"
         >
           {turn.question || tr("Waiting for your reply")}
         </p>
@@ -345,7 +345,7 @@ export function TurnRow({
             <MessageBubble variant="soft" animateIn={false}>
               <MessageBubbleContent
                 dir="auto"
-                className="rounded-ee-md whitespace-pre-wrap max-sm:max-w-full"
+                className="rounded-ee-md select-text whitespace-pre-wrap max-sm:max-w-full"
               >
                 <AnnotatedText
                   text={message.text}
@@ -397,10 +397,26 @@ export function TurnRow({
       .filter(Boolean)
       .join(" · ");
   const footer = (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground">
+    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 px-1 text-xs text-muted-foreground @max-[30rem]/editor-pane:flex-1 @max-[30rem]/editor-pane:px-0">
       {tokens && (
-        <span className="tabular-nums">
-          {tokens} {tr("tokens")}
+        <span className="tabular-nums @max-[30rem]/editor-pane:order-last @max-[30rem]/editor-pane:ms-auto">
+          <span className="@max-[30rem]/editor-pane:sr-only">
+            {tokens} {tr("tokens")}
+          </span>
+          <span
+            data-compact-usage=""
+            aria-hidden="true"
+            className="hidden @max-[30rem]/editor-pane:inline"
+          >
+            {[
+              usage.input !== undefined &&
+                tr("In {value}", { value: usage.input }),
+              usage.output !== undefined &&
+                tr("Out {value}", { value: usage.output }),
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
         </span>
       )}
       {message && (
@@ -439,13 +455,13 @@ export function TurnRow({
             )}
           </MessageHeader>
         )}
-        <div className="w-full min-w-0 space-y-3 text-(length:--text-ui)">
+        <div data-reply="" className="w-full min-w-0 text-(length:--text-ui)">
           {firstReply && <ActivityWidgets turn={turn} />}
           <StreamingResponse
             status={status}
             announce={false}
             copyText={text}
-            labels={{ copy: "Copy message" }}
+            labels={{ copy: tr("Copy message"), copied: tr("Copied") }}
             sources={sources}
             sourcesOpen={sourceState.open}
             onSourcesOpenChange={sourceState.onOpenChange}
