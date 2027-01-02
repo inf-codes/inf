@@ -3,6 +3,13 @@ import { providerMark } from "@inf.codes/ui/components/provider-icons";
 import { cloneElement, useId } from "react";
 import type { Target } from "./mentions";
 
+const providerColors = new Map([
+  ["inf.provider-codex", "light-dark(#087f64, #41d5ab)"],
+  ["inf.provider-freehand", "light-dark(#a56508, #f7bd55)"],
+  ["inf.provider-claude", "light-dark(#bf5736, #e98b6b)"],
+  ["inf.provider-acp", "light-dark(#7052c9, #b5a0ff)"],
+]);
+
 export function TargetIcon({ target }: { target: Target }) {
   if (target.kind === "computer")
     return <Laptop aria-hidden className="size-4" />;
@@ -12,13 +19,13 @@ export function TargetIcon({ target }: { target: Target }) {
 export function AgentIcon({ providerId }: { providerId: string }) {
   const gradient = useId();
   const icon = providerMark(providerId);
-  if (!icon) return <Bot aria-hidden className="size-4" />;
-  if (providerId === "inf.provider-claude")
-    return cloneElement(icon, { fill: "#d97757" });
+  if (!icon) return <Bot aria-hidden className="size-4 shrink-0" />;
+  const fill = providerColors.get(providerId);
+  if (fill) return cloneElement(icon, { fill });
   if (providerId !== "inf.provider-antigravity") return icon;
   return cloneElement(
     icon,
-    { fill: "url(#" + gradient + ")" },
+    { fill: `url(#${gradient})` },
     <defs>
       <linearGradient id={gradient} x1="30%" y1="0%" x2="46%" y2="100%">
         <stop stopColor="#ea5043" />

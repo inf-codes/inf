@@ -1,5 +1,5 @@
-import { Bot, MessageSquareOff } from "@inf.codes/ui/components/icons";
-import { providerMark } from "@inf.codes/ui/components/provider-icons";
+import { AgentIcon } from "@inf.codes/plugin-inf-control/agent-mention";
+import { MessageSquareOff } from "@inf.codes/ui/components/icons";
 import { type Turn, useArea, useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useMemo, useState } from "react";
 import { useModelLoader } from "./catalog";
@@ -14,8 +14,9 @@ import {
 } from "./models";
 
 function glyph(id: string) {
-  const Glyph = id === notes ? MessageSquareOff : Bot;
-  return providerMark(id) ?? <Glyph aria-hidden className="size-4 shrink-0" />;
+  if (id === notes)
+    return <MessageSquareOff aria-hidden className="size-4 shrink-0" />;
+  return <AgentIcon providerId={id} />;
 }
 
 // Some adapters fill an absent display name with the wire identifier.

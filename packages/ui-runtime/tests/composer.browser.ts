@@ -421,8 +421,19 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     );
     await button("Model and reasoning").click();
     await button("Show models for Codex").click();
+    const iconFill = (label: string) =>
+      button(label)
+        .locator('[data-slot="provider-icon"]')
+        .evaluate((icon) => getComputedStyle(icon).fill);
+    const fills = await Promise.all(
+      ["Codex", "ACP", "Claude Code"].map((name) =>
+        iconFill(`Show models for ${name}`),
+      ),
+    );
+    expect(new Set(fills).size).toBe(3);
     await button("Example").click();
     await button("Read only").waitFor();
+    expect(await iconFill("Model and reasoning")).toBe(fills[0]);
     expect(skillLookups).toBe(0);
     const content = await input.inputValue();
     await input.fill(`${content}\n$rev`);
