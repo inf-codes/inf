@@ -1,5 +1,6 @@
 import { useCore } from "@inf.codes/ui-runtime";
 import { useEffect, useRef, useState } from "react";
+import { isLanguage, type Language } from "./preferences";
 import { codeOf, isObject } from "./rpc";
 
 type Status = "available" | "ready" | "downloading" | "failed" | "invalid";
@@ -10,6 +11,8 @@ export interface Model {
   bytes: number;
   received: number;
   status: Status;
+  languages: Language[];
+  preview?: "stream" | "window";
 }
 
 export function readModels(value: unknown): Model[] | null {
@@ -40,7 +43,27 @@ export function readModels(value: unknown): Model[] | null {
         status !== "invalid")
     )
       return null;
-    models.push({ id, name, licence, bytes, received, status });
+    // Older hosts only support a language override on Whisper and never
+    // receive preview traffic. Capability discovery is per selected host.
+    const languages: Language[] = Array.isArray(item.languages)
+      ? [...new Set(item.languages.filter(isLanguage))]
+      : id.startsWith("whisper-")
+        ? ["ru", "en"]
+        : [];
+    const preview =
+      item.preview === "stream" || item.preview === "window"
+        ? item.preview
+        : undefined;
+    models.push({
+      id,
+      name,
+      licence,
+      bytes,
+      received,
+      status,
+      languages,
+      preview,
+    });
   }
   return models;
 }

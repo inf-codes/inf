@@ -1,6 +1,6 @@
 {
   "id": "inf.preferences",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "name": "Shared preferences",
   "description": "Keep interface settings in sync across devices using this computer.",
   "author": "inf.codes",
@@ -14,13 +14,17 @@
     "read": {
       "type": "object",
       "additionalProperties": false,
-      "properties": { "includeLocale": { "type": "boolean" } }
+      "properties": {
+        "includeLocale": { "type": "boolean" },
+        "includeVoiceLanguages": { "type": "boolean" }
+      }
     },
     "patch": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
         "includeLocale": { "type": "boolean" },
+        "includeVoiceLanguages": { "type": "boolean" },
         "expectedRevision": { "type": "integer", "minimum": 0 },
         "changes": { "type": "object" }
       },

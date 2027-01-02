@@ -1,5 +1,19 @@
 use serde_json::{Value, json};
-use std::{env, fs, path::PathBuf};
+use std::{collections::HashSet, env, fs, path::PathBuf};
+
+fn speech_name(value: &Value) -> &str {
+    let name = value.as_str().expect("Invalid speech asset name");
+    assert!(
+        !name.starts_with('.')
+            && !name.is_empty()
+            && !name.contains("..")
+            && name
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_.".contains(&c)),
+        "Unsafe speech asset name {name}"
+    );
+    name
+}
 
 // The node's built-in UI policy must work headlessly, without any signed
 // releases or an installed web frontend. Only compile the small manifests.
@@ -11,6 +25,8 @@ fn main() {
     let policy = read("../../packages/ui-runtime/distribution.json");
     let required_views = policy["required"].as_array().unwrap();
     let mut bundled = json!({});
+    let mut speech = Vec::new();
+    let mut speech_ids = HashSet::new();
     for (id, folder) in policy["views"].as_object().unwrap() {
         let manifest = read(&format!(
             "../../plugins/{}/plugin.json",
@@ -24,6 +40,11 @@ fn main() {
                 && manifest["optional"] != true
                 && manifest["provider"]["optional"] != true);
         let default_enabled = manifest["defaultEnabled"] != false;
+        let permissions = if unified {
+            &manifest["viewPermissions"]
+        } else {
+            &manifest["permissions"]
+        };
         assert!(
             default_enabled || (!required && !unified),
             "Only optional UI-only plugins can default to disabled: {id}"
@@ -32,11 +53,42 @@ fn main() {
             "required": required,
             "default_enabled": default_enabled,
             "version": manifest["version"],
-            "permissions": if unified { &manifest["viewPermissions"] } else { &manifest["permissions"] },
+            "permissions": permissions,
             "unified": unified,
         });
+        // Only a bundled view with download permission can contribute pins
+        // at build time. Installed plugins and RPCs cannot supply URLs.
+        let pins = format!(
+            "../../plugins/{}/speech-models.json",
+            folder.as_str().unwrap()
+        );
+        if permissions
+            .as_array()
+            .is_some_and(|p| p.iter().any(|v| v == "voice.download"))
+            && std::path::Path::new(&pins).is_file()
+        {
+            let catalog = read(&pins);
+            for mut model in catalog["models"].as_array().unwrap().iter().cloned() {
+                let id = speech_name(&model["id"]);
+                assert!(
+                    speech_ids.insert(id.to_owned()),
+                    "Duplicate speech model {id}"
+                );
+                let entries = model["files"].as_array_mut().unwrap();
+                assert!(!entries.is_empty(), "Missing speech assets");
+                for entry in entries {
+                    let name = speech_name(entry);
+                    let mut asset = catalog["files"][name].clone();
+                    assert!(asset.is_object(), "Missing speech asset {name}");
+                    asset["name"] = json!(name);
+                    *entry = asset;
+                }
+                speech.push(model);
+            }
+        }
     }
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    fs::write(out.join("speech-models.json"), json!(speech).to_string()).unwrap();
     let retired = policy["retired"].as_array().unwrap();
     for id in retired {
         assert!(

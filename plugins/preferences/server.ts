@@ -4,7 +4,7 @@ import {
   PluginError,
 } from "@inf.codes/plugin-sdk/server";
 
-import { validPreferences } from "./contract.ts";
+import { legacyVoiceModel, validPreferences } from "./contract.ts";
 
 const storage = { scope: "profile", key: "preferences" } as const;
 
@@ -17,18 +17,19 @@ export default definePlugin((ctx) => {
     return { revision: saved?.revision ?? 0, values };
   }
 
-  // Older clients reject the entire snapshot if they see an unfamiliar key.
+  // Older clients reject the entire snapshot on an unknown key or language.
   function project(
     snapshot: Awaited<ReturnType<typeof read>>,
-    includeLocale: unknown,
+    input: Record<string, unknown>,
   ) {
-    if (includeLocale === true) return snapshot;
-    const { ["inf.codes.locale"]: _locale, ...values } = snapshot.values;
+    const values = { ...snapshot.values };
+    if (input.includeLocale !== true) delete values["inf.codes.locale"];
+    const key = "inf.codes.voice.model";
+    if (input.includeVoiceLanguages !== true && values[key])
+      values[key] = legacyVoiceModel(values[key]);
     return { revision: snapshot.revision, values };
   }
-  ctx.rpc.handle("read", async (input) =>
-    project(await read(), input.includeLocale),
-  );
+  ctx.rpc.handle("read", async (input) => project(await read(), input));
   ctx.rpc.handle("patch", async (input) => {
     const expectedRevision = integer(input, "expectedRevision");
     const changes = input.changes;
@@ -46,13 +47,13 @@ export default definePlugin((ctx) => {
       else values[key] = value;
       changed = true;
     }
-    if (!changed) return project(current, input.includeLocale);
+    if (!changed) return project(current, input);
     // The store checks the revision again inside the SQLite transaction.
     const saved = await ctx.values.set({
       ...storage,
       value: values,
       expectedRevision,
     });
-    return project({ revision: saved.revision, values }, input.includeLocale);
+    return project({ revision: saved.revision, values }, input);
   });
 });

@@ -37,6 +37,8 @@ rubato = { version = "0.16.2", default-features = false }
 symphonia = { version = "0.6.1", default-features = false, features = ["aac", "isomp4", "mkv", "ogg"] }
 symphonia-adapter-libopus = "0.3.0"
 transcribe-cpp = "0.6.0"
+# Apache-2.0 upstream c2e03f26 without the 1.4 GB model repository.
+tinyasr = { package = "fswtch-rs-tinyasr-src", version = "=0.20.0" }
 tokio = { version = "1", features = ["rt", "process", "io-util", "time"] }
 
 [target.'cfg(unix)'.dependencies]

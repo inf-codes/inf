@@ -34,6 +34,15 @@ function buttons(value: unknown) {
 
 const flag = (value: string) => value === "true" || value === "false";
 
+// Use only on a validated value. Preserve the selected model for clients
+// whose preference validator only knows the original Whisper languages.
+export function legacyVoiceModel(value: string) {
+  const { model, language } = JSON.parse(value);
+  return ["auto", "ru", "en"].includes(language)
+    ? value
+    : JSON.stringify({ model, language: "auto" });
+}
+
 // Only these UI settings are shared. Never accept arbitrary browser storage
 // or node-specific keys from a paired device.
 const allowed: Record<string, (value: string) => boolean> = {
@@ -79,7 +88,10 @@ const allowed: Record<string, (value: string) => boolean> = {
     256,
     ({ model, language, ...extra }) =>
       Object.keys(extra).length === 0 &&
-      (language === "auto" || language === "ru" || language === "en") &&
+      typeof language === "string" &&
+      ["auto", "ru", "en", "uk", "es", "it", "pt", "fr", "de"].includes(
+        language,
+      ) &&
       (model === undefined ||
         (typeof model === "string" &&
           /^[a-z0-9][a-z0-9.-]{0,95}$/.test(model))),

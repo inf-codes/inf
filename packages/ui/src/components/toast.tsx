@@ -18,6 +18,7 @@ function Messages({ close, notifications }: Labels) {
   return (
     <Toast.Portal>
       <Toast.Viewport
+        data-slot="toast-viewport"
         aria-label={notifications}
         className="pointer-events-none fixed inset-x-0 top-[calc(3.25rem+env(safe-area-inset-top))] z-[100] mx-auto flex w-[min(22rem,calc(100%-1.5rem))] flex-col gap-2 outline-none"
       >

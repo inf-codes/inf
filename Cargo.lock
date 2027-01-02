@@ -1464,6 +1464,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "fswtch-rs-tinyasr-src"
+version = "0.20.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8669b5add832328ec817aee8964b1860128d3544f01aa3c64c7037547b3f6006"
+
+[[package]]
 name = "futures-channel"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2216,6 +2222,7 @@ dependencies = [
  "croner",
  "ed25519-dalek",
  "flate2",
+ "fswtch-rs-tinyasr-src",
  "inf-plugin-host",
  "inf-relay",
  "inf-transport",

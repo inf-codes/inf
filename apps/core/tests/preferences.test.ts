@@ -215,3 +215,37 @@ test("preferences reject unrecognized keys, unsafe values and malformed patches 
     await core.stop();
   }
 });
+
+test("new dictation languages survive an older client's unrelated writes", async () => {
+  const launch = await setup();
+  const core = launch();
+  const model = "tinyasr-en-ru-uk";
+  const current = { includeVoiceLanguages: true };
+  const choice = JSON.stringify({ model, language: "uk" });
+  const legacy = JSON.stringify({ model, language: "auto" });
+  try {
+    expect(
+      await core.plugin(id, "patch", {
+        ...current,
+        expectedRevision: 0,
+        changes: { [voice]: choice },
+      }),
+    ).toEqual({ revision: 1, values: { [voice]: choice } });
+    expect(await core.plugin(id, "read", { includeLocale: true })).toEqual({
+      revision: 1,
+      values: { [voice]: legacy },
+    });
+    expect(
+      await core.plugin(id, "patch", {
+        expectedRevision: 1,
+        changes: { [theme]: "dark" },
+      }),
+    ).toEqual({ revision: 2, values: { [voice]: legacy, [theme]: "dark" } });
+    expect(await core.plugin(id, "read", current)).toEqual({
+      revision: 2,
+      values: { [voice]: choice, [theme]: "dark" },
+    });
+  } finally {
+    await core.stop();
+  }
+});

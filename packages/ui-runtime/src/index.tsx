@@ -1,4 +1,5 @@
 import { ChatLocale } from "@inf.codes/ui/components/chat-locale";
+import { Toaster } from "@inf.codes/ui/components/toast";
 import {
   Component,
   type ComponentType,
@@ -19,7 +20,13 @@ import {
   type Project,
   type Workspace,
 } from "./client";
-import { type Catalog, fallbackTags, I18nContext, textDirection } from "./i18n";
+import {
+  type Catalog,
+  fallbackTags,
+  I18nContext,
+  textDirection,
+  translator,
+} from "./i18n";
 import { LanguageStore } from "./language";
 import {
   type Definitions,
@@ -567,14 +574,16 @@ export function Runtime(session: Session) {
   const tags = useMemo(() => fallbackTags(locale), [locale]);
   const [shell] = session.registry.get(root);
   if (!shell) throw Error("Missing required root view");
+  const catalog = language.catalog(shell.id);
+  const tr = translator(catalog ?? noMessages, locale, "ui");
   return (
     <Context.Provider value={session}>
-      <ChatLocale
-        locale={locale}
-        catalog={language.catalog(shell.id)}
-        tags={tags}
-      >
+      <ChatLocale locale={locale} catalog={catalog} tags={tags}>
         <Slot name={root} context={{}} />
+        <Toaster
+          close={tr("Dismiss notification")}
+          notifications={tr("Notifications")}
+        />
       </ChatLocale>
     </Context.Provider>
   );

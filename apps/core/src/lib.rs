@@ -90,10 +90,11 @@ impl Core {
 
     /// Trusted local client interface. Plugin callbacks use the narrower SDK dispatcher.
     pub fn call(&self, method: &str, params: Value) -> Result<Value> {
-        self.dispatch(method, params, true)
+        self.dispatch(method, params, None)
     }
 
-    fn dispatch(&self, method: &str, params: Value, local: bool) -> Result<Value> {
+    fn dispatch(&self, method: &str, params: Value, sender: Option<&str>) -> Result<Value> {
+        let local = sender.is_none();
         let object = params
             .as_object()
             .ok_or_else(|| Error::invalid("Expected params object"))?;
@@ -127,7 +128,7 @@ impl Core {
             "state.snapshot" => self.snapshot(),
             "voice.transcribe" => self.dictate(params),
             "voice.transcribeLocal" | "voice.models" | "voice.download" => {
-                self.0.voice.call(method, params)
+                self.0.voice.call_from(method, params, sender)
             }
             "binaries.discover" if local => {
                 self.discover_binaries(None)?;

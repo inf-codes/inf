@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
-import { createVoiceStore } from "../preferences";
+import type { Model } from "../models";
+import { createVoiceStore, languageFor } from "../preferences";
 
 test("voice preferences apply mode and per-host model changes without echoing them", () => {
   const saved = new Map<string, string>();
@@ -49,4 +50,21 @@ test("voice preferences apply mode and per-host model changes without echoing th
   expect(voice.preference("desktop")).toEqual({ model, language: "en" });
   expect(edited).toHaveLength(2);
   unsubscribe();
+});
+
+test("a model only receives the languages it advertises on this computer", () => {
+  const voice = createVoiceStore();
+  const model = {
+    id: "tinyasr-en-ru-uk",
+    languages: ["en", "ru", "uk"],
+  } as Model;
+  const french = { id: "tinyasr-fr-de", languages: ["fr", "de"] } as Model;
+  voice.choose("mac", model.id, "uk");
+  expect(languageFor(model, voice.preference("mac"))).toBe("uk");
+  expect(languageFor(model, voice.preference("phone"))).toBe("auto");
+  voice.choose("mac", french.id);
+  expect(languageFor(french, voice.preference("mac"))).toBe("auto");
+  voice.choose("mac", french.id, "de");
+  expect(languageFor(french, voice.preference("mac"))).toBe("de");
+  expect(languageFor(model, voice.preference("mac"))).toBe("auto");
 });

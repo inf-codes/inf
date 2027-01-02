@@ -6,7 +6,7 @@ import { useVoiceLabels } from "./i18n";
 import { type Model, useModels } from "./models";
 import {
   type Language,
-  languagesFor,
+  languageFor,
   selectedModel,
   usePreference,
   voice,
@@ -45,7 +45,10 @@ function Catalog({
   const preference = usePreference(node);
   const { models, pending, error, refresh, download } = useModels("settings");
   const selected = selectedModel(models, preference);
-  const languages = selected ? languagesFor(selected) : [];
+  const languages = selected?.languages ?? [];
+  const languageLabel = t(
+    selected?.id.startsWith("whisper-") ? "language" : "packLanguage",
+  );
   const downloads = models?.filter((m) => m.status === "downloading");
   const active = pending || !!downloads?.length;
   const failure = !showList
@@ -90,19 +93,23 @@ function Catalog({
           </p>
           {showList && selected && languages.length > 0 && (
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-(length:--text-ui)">{t("language")}</span>
+              <span className="text-(length:--text-ui)">{languageLabel}</span>
               <SelectField<Language>
-                aria-label={t("language")}
+                aria-label={languageLabel}
                 className="h-10 w-full sm:h-8 sm:w-40"
-                value={preference.language}
+                value={languageFor(selected, preference)}
                 onValueChange={(language) =>
-                  voice.choose(node, selected, language)
+                  voice.choose(node, selected.id, language)
                 }
                 items={(["auto", ...languages] as const).map((value) => ({
                   value,
                   label: t(value),
                 }))}
               />
+              {selected.preview === "stream" &&
+                languageFor(selected, preference) === "auto" && (
+                  <p className="ui-hint w-full">{t("autoHint")}</p>
+                )}
             </div>
           )}
           <ul className="ui-group">
@@ -110,7 +117,7 @@ function Catalog({
               <ModelRow
                 key={m.id}
                 model={m}
-                selected={selected === m.id}
+                selected={selected?.id === m.id}
                 disabled={!!active && m.status !== "ready"}
                 choose={() => voice.choose(node, m.id)}
                 download={() => void download(m.id)}
@@ -145,12 +152,19 @@ function ModelRow({
   return (
     <li className="flex flex-wrap items-center justify-between gap-2 py-3">
       <div className="min-w-0 flex-1">
-        <p
-          className="text-sm font-medium [overflow-wrap:anywhere]"
-          title={model.licence}
-        >
-          {name}
-        </p>
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+          <p
+            className="text-sm font-medium [overflow-wrap:anywhere]"
+            title={model.licence}
+          >
+            {name}
+          </p>
+          {model.preview && (
+            <span className="rounded-md bg-muted px-1.5 py-0.5 text-[11px] leading-4 text-muted-foreground">
+              {t(model.preview === "stream" ? "live" : "phrases")}
+            </span>
+          )}
+        </div>
         <p className="mt-0.5 text-xs leading-5 text-muted-foreground">
           {size} · {hint}
         </p>

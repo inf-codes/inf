@@ -41,7 +41,7 @@ impl Models {
     }
 
     fn path(&self, model: &Model) -> PathBuf {
-        self.dir.join(format!("{}.gguf", model.id))
+        self.dir.join(model.name_on_disk())
     }
 
     fn status(&self, model: &Model, state: &State) -> &'static str {
@@ -51,14 +51,8 @@ impl Models {
         if self.dir.is_symlink() {
             return "invalid";
         }
-        match self.path(model).symlink_metadata() {
-            Ok(meta)
-                if meta.is_file()
-                    && meta.len() == model.weights.bytes
-                    && !state.corrupt.contains(model.id) =>
-            {
-                "ready"
-            }
+        match model.modified(&self.path(model)) {
+            Ok(_) if !state.corrupt.contains(model.id) => "ready",
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                 if state.failed.contains(model.id) {
                     "failed"
@@ -89,14 +83,21 @@ impl Models {
 
     pub fn list(&self) -> Value {
         let state = self.state.lock().expect("voice models");
-        let models: Vec<_> = MODELS.iter().map(|model| {
-            let received = state.active.as_ref().filter(|a| a.id == model.id)
-                .map_or(0, |a| a.received.load(Ordering::Relaxed));
-            json!({
-                "id":model.id, "name":model.name, "licence":model.licence,
-                "bytes":model.weights.bytes, "received":received, "status":self.status(model, &state)
+        let models: Vec<_> = MODELS
+            .iter()
+            .map(|model| {
+                let received = state
+                    .active
+                    .as_ref()
+                    .filter(|a| a.id == model.id)
+                    .map_or(0, |a| a.received.load(Ordering::Relaxed));
+                json!({
+                    "id":model.id, "name":model.name, "licence":model.licence,
+                    "bytes":model.bytes(), "received":received, "status":self.status(model, &state),
+                    "languages":model.languages, "preview":model.preview()
+                })
             })
-        }).collect();
+            .collect();
         json!({ "models": models })
     }
 
@@ -123,7 +124,7 @@ impl Models {
                     .build()
                     .is_ok_and(|runtime| {
                         runtime
-                            .block_on(download::run(model.weights, &path, &progress))
+                            .block_on(download::run(model, &path, &progress))
                             .is_ok()
                     });
                 let mut state = models.state.lock().expect("voice models");

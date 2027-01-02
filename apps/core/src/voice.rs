@@ -4,8 +4,10 @@ mod catalog;
 mod download;
 mod local;
 mod models;
+mod preview;
 #[cfg(test)]
 mod tests;
+mod tzf;
 
 use crate::{Error, Result};
 use base64::prelude::{BASE64_STANDARD, Engine as _};
@@ -56,20 +58,36 @@ pub(crate) fn validate_recording(params: Value) -> Result<(String, String)> {
     Ok((recording.audio, recording.mime_type))
 }
 
-pub(crate) struct Voice(Arc<models::Models>);
+pub(crate) struct Voice {
+    models: Arc<models::Models>,
+    previews: preview::Previews,
+}
 
 impl Voice {
     pub(crate) fn new(profile: &Path) -> Self {
-        Self(Arc::new(models::Models::new(profile)))
+        Self {
+            models: Arc::new(models::Models::new(profile)),
+            previews: Default::default(),
+        }
     }
 
-    pub(crate) fn call(&self, method: &str, params: Value) -> Result<Value> {
+    #[cfg(test)]
+    fn call(&self, method: &str, params: Value) -> Result<Value> {
+        self.call_from(method, params, None)
+    }
+
+    pub(crate) fn call_from(
+        &self,
+        method: &str,
+        params: Value,
+        sender: Option<&str>,
+    ) -> Result<Value> {
         match method {
             "voice.models" => {
                 if params != json!({}) {
                     return Err(Error::invalid("Unexpected speech catalog parameters"));
                 }
-                Ok(self.0.list())
+                Ok(self.models.list())
             }
             "voice.download" => {
                 #[derive(Deserialize)]
@@ -78,14 +96,17 @@ impl Voice {
                     model: String,
                 }
                 let selection: Selection = serde_json::from_value(params)?;
-                Ok(self.0.start(catalog::find(&selection.model)?))
+                Ok(self.models.start(catalog::find(&selection.model)?))
             }
-            "voice.transcribeLocal" => self.transcribe(params),
+            "voice.transcribeLocal" if params.get("preview").is_some() => {
+                self.previews.call(&self.models, params, sender)
+            }
+            "voice.transcribeLocal" => self.transcribe(params, sender),
             _ => Err(Error::new("method_not_found", "Unknown speech operation")),
         }
     }
 
-    fn transcribe(&self, mut params: Value) -> Result<Value> {
+    fn transcribe(&self, mut params: Value, owner: Option<&str>) -> Result<Value> {
         let input = params
             .as_object_mut()
             .ok_or_else(|| Error::invalid("Expected recording"))?;
@@ -101,18 +122,28 @@ impl Voice {
             Some(Value::String(lang)) if model.accepts_language(&lang) => Some(lang),
             _ => return Err(Error::invalid("Unsupported speech model language")),
         };
+        let session = match input.remove("previewSession") {
+            None => None,
+            Some(Value::String(id)) if model.stream.is_some() && preview::valid_id(&id) => Some(id),
+            _ => return Err(Error::invalid("Invalid preview session")),
+        };
         let (_, bytes) = Recording::parse(params)?;
-        let path = match self.0.installed(model) {
+        let path = match self.models.installed(model) {
             Ok(path) => path,
             Err(code) => return Ok(json!({"error":code})),
         };
+        // A final pass has priority over the same client's preview, even
+        // when close is delayed or its reply went missing on a phone.
+        if let Some(session) = session {
+            self.previews.close(owner, &session);
+        }
         let Ok(lease) = download::lease(&path) else {
             return Ok(json!({"error":"busy"}));
         };
         let (sender, receiver) = mpsc::channel();
         let cancel = CancelToken::new();
         let token = cancel.clone();
-        let models = self.0.clone();
+        let models = self.models.clone();
         std::thread::Builder::new()
             .name("voice-local".into())
             .spawn(move || {

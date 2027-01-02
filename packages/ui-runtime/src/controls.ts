@@ -38,6 +38,7 @@ import * as statusDot from "@inf.codes/ui/components/status-dot";
 import * as toggle from "@inf.codes/ui/components/switch";
 import * as tabs from "@inf.codes/ui/components/tabs";
 import * as textarea from "@inf.codes/ui/components/textarea";
+import * as toast from "@inf.codes/ui/components/toast";
 import * as tooltip from "@inf.codes/ui/components/tooltip";
 
 // Trusted plugins share the host's component implementations and React context.
@@ -82,6 +83,7 @@ export const controls = {
   "@inf.codes/ui/components/switch": toggle,
   "@inf.codes/ui/components/tabs": tabs,
   "@inf.codes/ui/components/select": select,
+  "@inf.codes/ui/components/toast": toast,
   "@inf.codes/ui/components/tooltip": tooltip,
 };
 export const primitives = new Set<unknown>(

@@ -142,6 +142,22 @@ Built-in views report explicit edits with `preferenceEdited(key, value)` from `@
 
 An open **Voice input** page also watches `voice.models` on the selected computer. A transfer started by a different client appears even if the microphone is off. Only the device where you pressed **Download** submits the download request.
 
+## Notifications in trusted views
+
+The shell mounts one notification viewport. Import `toast` from `@inf.codes/ui/components/toast` and call `toast.add({ title, type: "error", priority: "high", timeout: 5000 })` with a localized message. Keep the returned ID to dismiss an obsolete message with `toast.close(id)` when the user retries. Signed views that also support earlier shells should check for the shared manager before using it.
+
+## Local speech recognition
+
+Use the existing `voice.models`, `voice.download` and `voice.transcribeLocal` permissions for the matching RPCs. Capturing microphone audio also requires `microphone` and an explicit user gesture. Keep the whole recording on the same selected computer. Model IDs refer to the host's built-in catalog. Callers cannot supply URLs or paths.
+
+1. Read `voice.models({})`. Each entry includes `id`, `status`, optional `languages` for manual selection and optional `preview`. A `stream` model has a streaming decoder. A `window` model reprocesses a bounded phrase. Skip preview for any other value, including older hosts. Start a requested download with `voice.download({ model })` and wait for `ready`.
+2. Record immediately. For optional preview, generate a fresh random 128-bit `session` as 32 hexadecimal characters and call `voice.transcribeLocal({ preview: "open", model, language, session })` alongside recording. Omit `language` for automatic selection. Only feed audio after an `{ ok: true }` reply. Keep the session private to the recording and the calling device.
+3. Call `voice.transcribeLocal({ preview: "feed", session, sequence, pcm })` in order, starting at sequence zero. Encode 100–4000 ms of mono 16 kHz signed 16-bit little-endian PCM in standard base64. The built-in view sends 320 ms for streams or 800 ms for windows. Each `partial` replaces the entire previous preview. An empty string clears it. Stop preview on failure and never replay uncertain frames.
+4. On stop or cancellation, send `voice.transcribeLocal({ preview: "close", session })`. The host allows one active preview, expires it after eight idle seconds and bounds the audio to 122 seconds including padding. The view limits recording to two minutes.
+5. On explicit confirmation, send the full original `voice.transcribeLocal({ model, language, mimeType, audio })`. Use base64 WebM, Ogg or MP4 up to 680,000 decoded bytes. When previewing, also pass `previewSession: session` to retire that recording’s preview even if the close reply is delayed. Only its final `text` belongs in the draft. Cancellation discards partials and late replies. Local processing never switches to `voice.transcribe`.
+
+The host build reads `speech-models.json` only from bundled views with `voice.download`. See the [catalog](../../plugins/voice/speech-models.json) for the model IDs, language overrides, decoder settings and asset layout. A GGUF entry references one file. A TZF pack references the recognizer, voice activity detector and language detector in that order. Pin each source to a revision, byte count and SHA-256 digest. For gzip transfers the nested `gzip` record pins the installed bytes as well. Catalog changes require a new host build.
+
 ## Custom themes
 
 Open **Settings → Appearance → New theme** to start with the current palette. The editor previews the colors and adjusts contrast for readability. On a phone, swipe through the palette while the save and cancel controls stay in reach.

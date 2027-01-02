@@ -127,8 +127,17 @@ function Waveform({
 type Props = {
   state: Exclude<CaptureState, { phase: "error" }>;
   disabled: boolean;
+  canRecord: boolean;
   statusLabel?: string;
-  labels: { record: string; recording: string; discard: string; send: string };
+  labels: {
+    record: string;
+    recording: string;
+    muted: string;
+    discard: string;
+    send: string;
+    preview: string;
+    previewUnavailable: string;
+  };
   level(): number;
   onRecordStart(): void;
   onDiscard(): void;
@@ -138,6 +147,7 @@ type Props = {
 export function VoiceNote({
   state,
   disabled,
+  canRecord,
   statusLabel,
   labels,
   level,
@@ -148,9 +158,26 @@ export function VoiceNote({
   const reduce = useReducedMotion() ?? false;
   const open = state.phase !== "idle";
   const recording = state.phase === "recording";
+  const touch = window.matchMedia("(pointer: coarse)").matches;
   const [form, setForm] = useState<HTMLFormElement | null>(null);
   const discardRef = useRef<HTMLButtonElement>(null);
   const mic = useRef<HTMLButtonElement>(null);
+  const preview = useRef<HTMLDivElement>(null);
+  const press = useRef<AbortController | null>(null);
+  const openingTouch = useRef(false);
+  const notice =
+    recording &&
+    (state.muted
+      ? labels.muted
+      : state.partial === null
+        ? labels.previewUnavailable
+        : undefined);
+  const partial = notice || state.partial;
+  useLayoutEffect(() => {
+    const element = preview.current;
+    if (element && partial) element.scrollTop = element.scrollHeight;
+  }, [partial]);
+  useLayoutEffect(() => () => press.current?.abort(), []);
   useLayoutEffect(() => {
     if (open) setForm(mic.current?.form ?? null);
   }, [open]);
@@ -163,7 +190,7 @@ export function VoiceNote({
       data-voice-active={open ? "" : undefined}
       className="relative flex size-9 shrink-0 items-center justify-center sm:size-8"
     >
-      <Tooltip>
+      <Tooltip disabled={touch}>
         <TooltipTrigger
           render={
             <Button
@@ -173,7 +200,45 @@ export function VoiceNote({
               size="icon"
               aria-label={labels.record}
               disabled={disabled || open}
-              onClick={onRecordStart}
+              onPointerDown={(event) => {
+                if (
+                  !canRecord ||
+                  !event.isPrimary ||
+                  event.button !== 0 ||
+                  event.ctrlKey
+                )
+                  return;
+                // Begin at contact. Don't wait for a long press, touch-up, or
+                // the synthetic click. Keyboard and assistive clicks still work.
+                const pointer = event.pointerId;
+                openingTouch.current = event.pointerType !== "mouse";
+                const bounds = event.currentTarget.getBoundingClientRect();
+                press.current?.abort();
+                const controller = new AbortController();
+                press.current = controller;
+                const end = (up: PointerEvent) => {
+                  if (up.pointerId !== pointer) return;
+                  controller.abort();
+                  if (
+                    up.type === "pointercancel" ||
+                    up.clientX < bounds.left ||
+                    up.clientX > bounds.right ||
+                    up.clientY < bounds.top ||
+                    up.clientY > bounds.bottom
+                  )
+                    onDiscard();
+                };
+                const options = { capture: true, signal: controller.signal };
+                window.addEventListener("pointercancel", end, options);
+                window.addEventListener("pointerup", end, options);
+                onRecordStart();
+              }}
+              onClick={(event) => {
+                if (!canRecord || !window.PointerEvent || event.detail === 0) {
+                  openingTouch.current = false;
+                  onRecordStart();
+                }
+              }}
               className="size-full rounded-full text-muted-foreground hover:text-foreground motion-safe:active:scale-95"
             />
           }
@@ -189,6 +254,22 @@ export function VoiceNote({
               <motion.div
                 data-inf-view="inf.voice"
                 data-voice-panel=""
+                // Mobile browsers retarget the opening tap's synthetic click to
+                // the new button under the finger. A fresh press or a keyboard
+                // click must still work immediately, even for a very fast stop.
+                onPointerDownCapture={() => {
+                  openingTouch.current = false;
+                }}
+                onMouseDownCapture={(event) => {
+                  if (openingTouch.current) event.preventDefault();
+                }}
+                onClickCapture={(event) => {
+                  if (!openingTouch.current) return;
+                  openingTouch.current = false;
+                  if (event.detail === 0) return;
+                  event.preventDefault();
+                  event.stopPropagation();
+                }}
                 initial={reduce ? false : { opacity: 0, scale: 0.97, y: 5 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{
@@ -200,14 +281,13 @@ export function VoiceNote({
                 transition={{
                   duration: reduce ? 0 : 0.19,
                   ease: EASE_OUT,
-                  delay: reduce ? 0 : 0.035,
                 }}
                 className="absolute inset-0 z-10 flex min-w-0 origin-bottom items-center gap-2 rounded-[inherit] px-2 sm:gap-3"
               >
                 <span aria-live="polite" className="sr-only">
                   {recording ? labels.recording : statusLabel}
                 </span>
-                <Tooltip>
+                <Tooltip disabled={touch}>
                   <TooltipTrigger
                     render={
                       <Button
@@ -225,25 +305,46 @@ export function VoiceNote({
                   </TooltipTrigger>
                   <TooltipContent>{labels.discard}</TooltipContent>
                 </Tooltip>
-                {recording ? (
-                  <Waveform
-                    label={labels.recording}
-                    startedAt={state.startedAt}
-                    level={level}
-                  />
-                ) : (
-                  <span
-                    className="flex min-w-0 flex-1 items-center justify-center gap-2 text-xs text-muted-foreground"
-                    aria-hidden="true"
-                  >
-                    {state.phase !== "ready" && (
-                      <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" />
-                    )}
-                    <span className="truncate">{statusLabel}</span>
-                  </span>
-                )}
+                <div className="flex h-full min-w-0 flex-1 flex-col justify-center gap-1 py-1">
+                  {partial && (
+                    <div
+                      ref={preview}
+                      role="status"
+                      aria-label={labels.preview}
+                      aria-atomic="true"
+                      data-voice-preview=""
+                      dir="auto"
+                      className={
+                        notice
+                          ? "truncate text-center text-xs text-muted-foreground"
+                          : "max-h-10 overflow-y-auto overscroll-contain text-sm leading-5 text-foreground [overflow-wrap:anywhere] [scrollbar-width:none]"
+                      }
+                    >
+                      {partial}
+                    </div>
+                  )}
+                  {recording ? (
+                    <span className="flex min-w-0 shrink-0 items-center gap-2">
+                      <Waveform
+                        label={labels.recording}
+                        startedAt={state.startedAt}
+                        level={level}
+                      />
+                    </span>
+                  ) : (
+                    <span
+                      className="flex h-9 min-w-0 shrink-0 items-center justify-center gap-2 text-xs text-muted-foreground"
+                      aria-hidden="true"
+                    >
+                      {state.phase !== "ready" && (
+                        <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" />
+                      )}
+                      <span className="truncate">{statusLabel}</span>
+                    </span>
+                  )}
+                </div>
                 {(recording || state.phase === "ready") && (
-                  <Tooltip>
+                  <Tooltip disabled={touch}>
                     <TooltipTrigger
                       render={
                         <Button

@@ -1,0 +1,213 @@
+{
+  "models": [
+    {
+      "id": "parakeet-tdt-0.6b-v3-int8",
+      "name": "Parakeet TDT v3",
+      "licence": "CC-BY-4.0",
+      "format": "gguf",
+      "files": ["parakeet-tdt-0.6b-v3-int8.gguf"],
+      "stream": "window"
+    },
+    {
+      "id": "tinyasr-en-ru-uk",
+      "name": "Telegram TinyASR (EN/RU/UK)",
+      "licence": "Apache-2.0",
+      "format": "tzf",
+      "files": ["en-ru-uk.tzf", "silero_vad.onnx", "tinylid.bin"],
+      "languages": ["en", "ru", "uk"],
+      "stream": "native"
+    },
+    {
+      "id": "gigaam-v4-e2e-rnnt",
+      "name": "Sber GigaAM v4",
+      "licence": "MIT",
+      "format": "gguf",
+      "files": ["gigaam-v4-e2e-rnnt.gguf"],
+      "stream": "window"
+    },
+    {
+      "id": "gigaam-v3-e2e-rnnt",
+      "name": "Sber GigaAM v3 E2E RNNT",
+      "licence": "MIT",
+      "format": "gguf",
+      "files": ["gigaam-v3-e2e-rnnt.gguf"],
+      "stream": "window"
+    },
+    {
+      "id": "gigaam-v3-e2e-ctc",
+      "name": "Sber GigaAM v3 E2E CTC",
+      "licence": "MIT",
+      "format": "gguf",
+      "files": ["gigaam-v3-e2e-ctc.gguf"],
+      "stream": "window"
+    },
+    {
+      "id": "whisper-tiny",
+      "name": "Whisper Tiny",
+      "licence": "Apache-2.0",
+      "format": "gguf",
+      "files": ["whisper-tiny.gguf"],
+      "languages": ["ru", "en"]
+    },
+    {
+      "id": "whisper-large-v3-turbo",
+      "name": "Whisper Large v3 Turbo",
+      "licence": "MIT",
+      "format": "gguf",
+      "files": ["whisper-large-v3-turbo.gguf"],
+      "languages": ["ru", "en"]
+    },
+    {
+      "id": "nemotron-3.5-asr-streaming-0.6b",
+      "name": "Nemotron 3.5",
+      "licence": "OpenMDW-1.1",
+      "format": "gguf",
+      "files": ["nemotron-3.5-asr-streaming-0.6b.gguf"],
+      "stream": {
+        "rightFrames": 3
+      }
+    },
+    {
+      "id": "parakeet-unified-en-0.6b",
+      "name": "Parakeet Unified EN",
+      "licence": "NVIDIA Open Model License",
+      "format": "gguf",
+      "files": ["parakeet-unified-en-0.6b.gguf"],
+      "stream": {
+        "leftMs": 5600,
+        "chunkMs": 160,
+        "rightMs": 400
+      }
+    },
+    {
+      "id": "parakeet-tdt-0.6b-v2-int8",
+      "name": "Parakeet TDT v2",
+      "licence": "CC-BY-4.0",
+      "format": "gguf",
+      "files": ["parakeet-tdt-0.6b-v2-int8.gguf"],
+      "stream": "window"
+    },
+    {
+      "id": "sense-voice-zh-en-ja-ko-yue",
+      "name": "SenseVoice",
+      "licence": "FunASR Model License",
+      "format": "gguf",
+      "files": ["sense-voice-zh-en-ja-ko-yue.gguf"]
+    },
+    {
+      "id": "tinyasr-en-es-it-pt",
+      "name": "Telegram TinyASR (EN/ES/IT/PT)",
+      "licence": "Apache-2.0",
+      "format": "tzf",
+      "files": ["en-es-it-pt.tzf", "silero_vad.onnx", "tinylid.bin"],
+      "languages": ["en", "es", "it", "pt"],
+      "stream": "native"
+    },
+    {
+      "id": "tinyasr-fr-de",
+      "name": "Telegram TinyASR (FR/DE)",
+      "licence": "Apache-2.0",
+      "format": "tzf",
+      "files": ["fr-de.tzf", "silero_vad.onnx", "tinylid.bin"],
+      "languages": ["fr", "de"],
+      "stream": "native"
+    }
+  ],
+  "files": {
+    "parakeet-tdt-0.6b-v3-int8.gguf": {
+      "url": "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/85ac09ea12fc4b1112fa76810059364bc6adc9de/parakeet-tdt-0.6b-v3-Q8_0.gguf?download=true",
+      "bytes": 739508576,
+      "digest": "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7"
+    },
+    "whisper-tiny.gguf": {
+      "url": "https://huggingface.co/handy-computer/whisper-tiny-gguf/resolve/6687f30c99641ee265df421e582354adbc8848fc/whisper-tiny-Q8_0.gguf?download=true",
+      "bytes": 45981088,
+      "digest": "325b9c7997cd1eff81ef709d55766565e71be696130cc3a3d444713798706834"
+    },
+    "whisper-large-v3-turbo.gguf": {
+      "url": "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/5eaf945c7978e564bae5b28a5b1639dd93c2bfb1/whisper-large-v3-turbo-Q8_0.gguf?download=true",
+      "bytes": 886381760,
+      "digest": "b2e30cc286bc9f3aba4db9099fc7403543497c05ce7100d0d83091ddfd25a183"
+    },
+    "nemotron-3.5-asr-streaming-0.6b.gguf": {
+      "url": "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/6d44e540bc31b0de1dbe174a3cea87f53a7f22fb/nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf?download=true",
+      "bytes": 751094240,
+      "digest": "b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c"
+    },
+    "parakeet-unified-en-0.6b.gguf": {
+      "url": "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-Q8_0.gguf?download=true",
+      "bytes": 731357568,
+      "digest": "4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795"
+    },
+    "parakeet-tdt-0.6b-v2-int8.gguf": {
+      "url": "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/07cee0616125a08ef619729bb47f40ef747e4bc4/parakeet-tdt-0.6b-v2-Q8_0.gguf?download=true",
+      "bytes": 729574912,
+      "digest": "f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa"
+    },
+    "sense-voice-zh-en-ja-ko-yue.gguf": {
+      "url": "https://huggingface.co/handy-computer/SenseVoiceSmall-gguf/resolve/4a08b8e900b38a977e32eb08d5d0697d6e72ba04/SenseVoiceSmall-Q8_0.gguf?download=true",
+      "bytes": 252684608,
+      "digest": "6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29"
+    },
+    "en-ru-uk.tzf": {
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/cff162d1ec1a8cd3bd18ad1ac893c5718f9a4f98/models/en-ru-uk.tzf.gz?download=true",
+      "bytes": 33400935,
+      "digest": "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53",
+      "gzip": {
+        "bytes": 38257705,
+        "digest": "78ab8bfdf294829dcc804ec9403283bb9ce4e69483ea59812c49ea5934b7ee69"
+      }
+    },
+    "en-es-it-pt.tzf": {
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/cff162d1ec1a8cd3bd18ad1ac893c5718f9a4f98/models/en-es-it-pt.tzf.gz?download=true",
+      "bytes": 32201841,
+      "digest": "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20",
+      "gzip": {
+        "bytes": 36923569,
+        "digest": "93d31b5893148bc52012611ad0075fd84d1b51eee5b32bac8fca39fa1c8afdf3"
+      }
+    },
+    "fr-de.tzf": {
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/cff162d1ec1a8cd3bd18ad1ac893c5718f9a4f98/models/fr-de.tzf.gz?download=true",
+      "bytes": 32274593,
+      "digest": "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226",
+      "gzip": {
+        "bytes": 37013290,
+        "digest": "18d414e8063fc51930fde88790432d1072043f8a23962c494371471d3cdbb4dc"
+      }
+    },
+    "silero_vad.onnx": {
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/cff162d1ec1a8cd3bd18ad1ac893c5718f9a4f98/models/silero_vad.onnx.gz?download=true",
+      "bytes": 1936861,
+      "digest": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13",
+      "gzip": {
+        "bytes": 2204103,
+        "digest": "f6f4407b41e05e277e7f5cfd9b9ae957b1dfe763c6076a934734c0b448e09b31"
+      }
+    },
+    "tinylid.bin": {
+      "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/cff162d1ec1a8cd3bd18ad1ac893c5718f9a4f98/models/tinylid.bin.gz?download=true",
+      "bytes": 3877996,
+      "digest": "40237963d6012b31ac8a62a3efe887f0a1a1a07ed6dd99bf0b3e48b739029876",
+      "gzip": {
+        "bytes": 4443098,
+        "digest": "fd4535843d26625a3267b5ca269e145007c62188da718672930bb409653e64bc"
+      }
+    },
+    "gigaam-v4-e2e-rnnt.gguf": {
+      "url": "https://huggingface.co/handy-computer/gigaam-v4-e2e-rnnt-gguf/resolve/442d9ac7b0e71f6db48ad8021600a51bf48509c8/gigaam-v4-e2e-rnnt-Q8_0.gguf?download=true",
+      "bytes": 255076352,
+      "digest": "debd6179b9948beba5c60c0944285e577f732610dd50dee1233884e4b46e3e29"
+    },
+    "gigaam-v3-e2e-rnnt.gguf": {
+      "url": "https://huggingface.co/handy-computer/gigaam-v3-e2e-rnnt-gguf/resolve/3efd5b39882ceadca5570a8fb9fa1a2c801d6d6d/gigaam-v3-e2e-rnnt-Q8_0.gguf?download=true",
+      "bytes": 273724832,
+      "digest": "78d63b47723b7f8d78c6113a6ef983b5a86e2a86f6c273e1f5cb6967b1c4467a"
+    },
+    "gigaam-v3-e2e-ctc.gguf": {
+      "url": "https://huggingface.co/handy-computer/gigaam-v3-e2e-ctc-gguf/resolve/59717de63d50dd9dd93b3249da6ad3f2f1c4ad6b/gigaam-v3-e2e-ctc-Q8_0.gguf?download=true",
+      "bytes": 272151136,
+      "digest": "9ccce4750dc813a493d96ca15ee251712bedec15ac9a02fa3d2bd732f08ae5eb"
+    }
+  }
+}

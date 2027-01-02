@@ -1,23 +1,120 @@
-//! Only a pinned model identifier crosses the client boundary.
+//! The package build resolves the trusted plugins' model pins. Only IDs, languages,
+//! capabilities and progress cross the RPC boundary, never URLs or file names.
 use crate::{Error, Result};
+use serde::Deserialize;
+use std::{path::Path, sync::LazyLock, time::SystemTime};
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Model {
     pub id: &'static str,
     pub name: &'static str,
     pub licence: &'static str,
-    pub weights: Download,
+    pub format: Format,
+    pub files: Vec<Download>,
+    #[serde(default)]
+    pub languages: Vec<&'static str>,
+    pub stream: Option<Stream>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Deserialize, Eq, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum Format {
+    Gguf,
+    Tzf,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(untagged, rename_all_fields = "camelCase", deny_unknown_fields)]
+pub enum Stream {
+    Mode(Mode),
+    Cached {
+        right_frames: i32,
+    },
+    Buffered {
+        left_ms: i32,
+        chunk_ms: i32,
+        right_ms: i32,
+    },
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Mode {
+    Native,
+    Window,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Download {
+    pub name: &'static str,
+    pub url: &'static str,
     pub bytes: u64,
     pub digest: &'static str,
-    pub url: &'static str,
+    pub gzip: Option<Content>,
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Content {
+    pub bytes: u64,
+    pub digest: &'static str,
+}
+
+impl Download {
+    pub fn installed(self) -> Content {
+        self.gzip.unwrap_or(Content {
+            bytes: self.bytes,
+            digest: self.digest,
+        })
+    }
 }
 
 impl Model {
+    pub fn preview(&self) -> Option<&'static str> {
+        self.stream.map(|s| match s {
+            Stream::Mode(Mode::Window) => "window",
+            _ => "stream",
+        })
+    }
+
+    pub fn bytes(&self) -> u64 {
+        self.files.iter().map(|f| f.bytes).sum()
+    }
+
     pub fn accepts_language(&self, language: &str) -> bool {
-        self.id.starts_with("whisper-") && matches!(language, "ru" | "en")
+        self.languages.contains(&language)
+    }
+
+    // Existing single-file models keep their original path. Multi-file models
+    // are published atomically as a directory; no partial pack is ever ready.
+    pub fn name_on_disk(&self) -> &'static str {
+        match self.format {
+            Format::Gguf => self.files[0].name,
+            Format::Tzf => self.id,
+        }
+    }
+
+    pub fn modified(&self, path: &Path) -> std::io::Result<Vec<SystemTime>> {
+        let invalid = || std::io::Error::from(std::io::ErrorKind::InvalidData);
+        let meta = path.symlink_metadata()?;
+        let mut times = Vec::with_capacity(self.files.len());
+        for file in &self.files {
+            let item = match self.format {
+                Format::Gguf => &meta,
+                Format::Tzf if meta.is_dir() => &path
+                    .join(file.name)
+                    .symlink_metadata()
+                    .map_err(|_| invalid())?,
+                Format::Tzf => return Err(invalid()),
+            };
+            if !item.is_file() || item.len() != file.installed().bytes {
+                return Err(invalid());
+            }
+            times.push(item.modified()?);
+        }
+        Ok(times)
     }
 }
 
@@ -28,75 +125,7 @@ pub fn find(id: &str) -> Result<&'static Model> {
         .ok_or_else(|| Error::invalid("Unknown speech model"))
 }
 
-pub const MODELS: &[Model] = &[
-    Model {
-        id: "parakeet-tdt-0.6b-v3-int8",
-        name: "Parakeet TDT v3",
-        licence: "CC-BY-4.0",
-        weights: Download {
-            bytes: 739_508_576,
-            digest: "5859f77944efcd8eafa23a6350731960b2b55b2203df51f319665c807d802cc7",
-            url: "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v3-gguf/resolve/85ac09ea12fc4b1112fa76810059364bc6adc9de/parakeet-tdt-0.6b-v3-Q8_0.gguf?download=true",
-        },
-    },
-    Model {
-        id: "whisper-tiny",
-        name: "Whisper Tiny",
-        licence: "Apache-2.0",
-        weights: Download {
-            bytes: 45_981_088,
-            digest: "325b9c7997cd1eff81ef709d55766565e71be696130cc3a3d444713798706834",
-            url: "https://huggingface.co/handy-computer/whisper-tiny-gguf/resolve/6687f30c99641ee265df421e582354adbc8848fc/whisper-tiny-Q8_0.gguf?download=true",
-        },
-    },
-    Model {
-        id: "whisper-large-v3-turbo",
-        name: "Whisper Large v3 Turbo",
-        licence: "MIT",
-        weights: Download {
-            bytes: 886_381_760,
-            digest: "b2e30cc286bc9f3aba4db9099fc7403543497c05ce7100d0d83091ddfd25a183",
-            url: "https://huggingface.co/handy-computer/whisper-large-v3-turbo-gguf/resolve/5eaf945c7978e564bae5b28a5b1639dd93c2bfb1/whisper-large-v3-turbo-Q8_0.gguf?download=true",
-        },
-    },
-    Model {
-        id: "nemotron-3.5-asr-streaming-0.6b",
-        name: "Nemotron 3.5",
-        licence: "OpenMDW-1.1",
-        weights: Download {
-            bytes: 751_094_240,
-            digest: "b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c",
-            url: "https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf/resolve/6d44e540bc31b0de1dbe174a3cea87f53a7f22fb/nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf?download=true",
-        },
-    },
-    Model {
-        id: "parakeet-unified-en-0.6b",
-        name: "Parakeet Unified EN",
-        licence: "NVIDIA Open Model License",
-        weights: Download {
-            bytes: 731_357_568,
-            digest: "4b50b6dd862bf6e346929aaf4f5eaacec003bfa3f56462d6c874b41ef2f38795",
-            url: "https://huggingface.co/handy-computer/parakeet-unified-en-0.6b-gguf/resolve/843b1b175ace04f5a89d379c79e2518c0d065b25/parakeet-unified-en-0.6b-Q8_0.gguf?download=true",
-        },
-    },
-    Model {
-        id: "parakeet-tdt-0.6b-v2-int8",
-        name: "Parakeet TDT v2",
-        licence: "CC-BY-4.0",
-        weights: Download {
-            bytes: 729_574_912,
-            digest: "f0d0e99cebb6d3b83f1f7069b82b5d3c2e39a54545b0da039cb4bafd9c4e5caa",
-            url: "https://huggingface.co/handy-computer/parakeet-tdt-0.6b-v2-gguf/resolve/07cee0616125a08ef619729bb47f40ef747e4bc4/parakeet-tdt-0.6b-v2-Q8_0.gguf?download=true",
-        },
-    },
-    Model {
-        id: "sense-voice-zh-en-ja-ko-yue",
-        name: "SenseVoice",
-        licence: "FunASR Model License",
-        weights: Download {
-            bytes: 252_684_608,
-            digest: "6c759ee4c9748c9b3f7a5a60ca74f0f7e685fb9d45d1378fce7cfd62f59adf29",
-            url: "https://huggingface.co/handy-computer/SenseVoiceSmall-gguf/resolve/4a08b8e900b38a977e32eb08d5d0697d6e72ba04/SenseVoiceSmall-Q8_0.gguf?download=true",
-        },
-    },
-];
+pub static MODELS: LazyLock<Vec<Model>> = LazyLock::new(|| {
+    let source = include_str!(concat!(env!("OUT_DIR"), "/speech-models.json"));
+    serde_json::from_str(source).expect("Invalid built-in speech catalog")
+});

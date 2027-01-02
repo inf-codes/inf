@@ -717,7 +717,7 @@ jobs:
         run: |
           set -euo pipefail
           tar -czf inf-codes-linux-x86_64.tar.gz -C target/release inf-relay inf-core inf-voice \
-            -C ../../apps/desktop/dist plugins.json catalog -C ../../../scripts/voice LICENSE.bb
+            -C ../../apps/desktop/dist plugins.json catalog -C ../../../scripts/voice LICENSE.bb LICENSE.tinyasr
           tools=$(mktemp -d "$RUNNER_TEMP/inf-tools.XXXXXXXX")
           tar -xzf inf-codes-linux-x86_64.tar.gz -C "$tools"
           test -x "$tools/inf-relay"

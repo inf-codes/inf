@@ -13,3 +13,7 @@ sha2 = "0.10.9"
 tauri = "2.13.1"
 tauri-build = "2.8.1"
 uuid = { version = "1.30.0", features = ["v4"] }
+
+# The INT4 kernels run on the audio path even in a local debug build.
+[profile.dev.package.fswtch-rs-tinyasr-src]
+opt-level = 3

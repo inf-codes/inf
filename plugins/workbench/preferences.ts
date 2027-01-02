@@ -1,4 +1,5 @@
 import {
+  legacyVoiceModel,
   preferenceKeys,
   validPreference,
   validPreferences,
@@ -109,6 +110,7 @@ export function usePreferences() {
   const enabled = !!installed;
   const [major, minor] = installed?.version?.split(".").map(Number) ?? [];
   const supportsLocale = major > 1 || (major === 1 && minor >= 2);
+  const supportsVoiceLanguages = major > 1 || (major === 1 && minor >= 3);
   const schedule = useRef<((delay: number) => void) | undefined>(undefined);
   useLayoutEffect(() => {
     if (!node || !enabled) return;
@@ -125,7 +127,11 @@ export function usePreferences() {
       const call = {
         plugin,
         method,
-        params: supportsLocale ? { ...params, includeLocale: true } : params,
+        params: {
+          ...params,
+          ...(supportsLocale && { includeLocale: true }),
+          ...(supportsVoiceLanguages && { includeVoiceLanguages: true }),
+        },
       };
       return checked(
         selected === null
@@ -170,6 +176,8 @@ export function usePreferences() {
         }
         // Keep local language edits pending until the selected host upgrades.
         if (!supportsLocale) delete changes[locale];
+        if (!supportsVoiceLanguages && changes[model])
+          changes[model] = legacyVoiceModel(changes[model]);
         const saved = Object.keys(changes).some(
           (name) => remote.values[name] !== changes[name],
         )
@@ -230,7 +238,7 @@ export function usePreferences() {
       window.removeEventListener("focus", wake);
       document.removeEventListener("visibilitychange", wake);
     };
-  }, [node, enabled, local, selected, supportsLocale]);
+  }, [node, enabled, local, selected, supportsLocale, supportsVoiceLanguages]);
   // Successful plugin writes advance the Core cursor on every connected client.
   // Read a known preference edit on this poll. Unrelated chat activity can
   // still coalesce, and older event sources only need to provide a cursor.

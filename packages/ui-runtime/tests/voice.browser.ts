@@ -7,12 +7,27 @@ import { mobileHarness } from "./mobile-harness";
 // Exercise Chrome's real recorder and analyser using generated audio.
 // The test never opens the host microphone or sends audio to a provider.
 function generatedAudio() {
+  // The recorder is live before the first encoded bytes exist. Only tests
+  // that need to submit a nonempty payload should wait for this event.
+  const start = MediaRecorder.prototype.start;
+  MediaRecorder.prototype.start = function (timeslice) {
+    document.body.dataset.encoded = "";
+    this.addEventListener("dataavailable", ({ data }) => {
+      if (this.state === "recording" && data.size)
+        document.body.dataset.encoded = "yes";
+    });
+    start.call(this, timeslice);
+  };
   Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
     value: async () => {
+      if (document.body.dataset.deny)
+        throw new DOMException("Permission denied", "NotAllowedError");
       const context = new AudioContext();
       const signal = context.createOscillator();
       const output = context.createMediaStreamDestination();
-      signal.connect(output);
+      const gain = context.createGain();
+      gain.gain.value = document.body.dataset.silence ? 0 : 1;
+      signal.connect(gain).connect(output);
       signal.start();
       await context.resume();
       const track = output.stream.getAudioTracks()[0];
@@ -89,7 +104,7 @@ test("voice input records locally and inserts only a confirmed transcript into i
       if (method === "voice.transcribeLocal")
         return requests.length === 1
           ? { text: "  Dictated phrase.  " }
-          : { error: "model_load" };
+          : { error: requests.length === 2 ? "model_load" : "invalid_audio" };
       if (method === "voice.transcribe") return late.promise;
       throw Error("Unexpected voice operation");
     });
@@ -99,6 +114,10 @@ test("voice input records locally and inserts only a confirmed transcript into i
     const draft = page.getByRole("textbox", { name: "Message", exact: true });
     const record = button("Start voice input on this computer");
     const stop = button("Stop and transcribe on this computer");
+    const submit = async () => {
+      await page.locator('body[data-encoded="yes"]').waitFor();
+      await stop.click();
+    };
     const timer = page.getByRole("timer", { name: "Recording time" });
     const close = button("Close settings");
     const settings = async () => {
@@ -147,7 +166,7 @@ test("voice input records locally and inserts only a confirmed transcript into i
 
     await record.click();
     await timer.waitFor();
-    await stop.click();
+    await submit();
     await draft.waitFor();
     expect(await draft.inputValue()).toBe("Keep me Dictated phrase.");
     expect(requests).toEqual([
@@ -155,8 +174,48 @@ test("voice input records locally and inserts only a confirmed transcript into i
     ]);
     await record.click();
     await timer.waitFor();
-    await stop.click();
-    await page.getByText(/could not load the model/i).waitFor();
+    await submit();
+    const toast = page.locator('[data-slot="toast"]');
+    await toast.filter({ hasText: /could not load the model/i }).waitFor();
+    expect(
+      await page
+        .locator("form")
+        .getByText(/could not load the model/i)
+        .count(),
+    ).toBe(0);
+    await toast.locator('button[aria-label="Dismiss notification"]').click();
+    await toast.waitFor({ state: "detached" });
+    await page.evaluate(() => {
+      document.body.dataset.silence = "yes";
+    });
+    await record.click();
+    await timer.waitFor({ timeout: 1500 });
+    expect(await page.getByText("Preparing microphone…").count()).toBe(0);
+    await submit();
+    await toast.filter({ hasText: /No speech detected/i }).waitFor();
+    expect(
+      await toast.evaluate((el) => {
+        const { x, y, width, height } = el.getBoundingClientRect();
+        return (
+          !el.closest("form") &&
+          x > 0 &&
+          y > 0 &&
+          y < innerHeight / 2 &&
+          el.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+        );
+      }),
+    ).toBe(true);
+    await shot("no-speech");
+    await page.evaluate(() => {
+      document.body.dataset.silence = "";
+      document.body.dataset.deny = "yes";
+    });
+    await record.click();
+    await toast.filter({ hasText: /allow microphone access/i }).waitFor();
+    await expect.poll(() => toast.count()).toBe(1);
+    await page.evaluate(() => {
+      document.body.dataset.deny = "";
+    });
     expect(methods).not.toContain("voice.transcribe");
     expect(await draft.inputValue()).toBe("Keep me Dictated phrase.");
 
@@ -166,9 +225,9 @@ test("voice input records locally and inserts only a confirmed transcript into i
     await close.click();
     await record.click();
     await timer.waitFor();
-    await stop.click();
+    await submit();
     await button("Discard transcription").waitFor();
-    await expect.poll(() => requests.length).toBe(3);
+    await expect.poll(() => requests.length).toBe(4);
     await button("Discard transcription").click();
     late.resolve({ text: "Must not appear" });
     await draft.waitFor();
@@ -189,9 +248,21 @@ test("the packaged phone UI transcribes on the selected host, without cloud fall
     await core.useEchoFixture();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.addInitScript(generatedAudio);
-    await page.addInitScript(() =>
-      localStorage.setItem("inf.codes.voice", "local"),
-    );
+    await page.addInitScript(() => {
+      localStorage.setItem("inf.codes.voice", "local");
+      // An older phone can receive a new signed view from the computer.
+      // Simulate the shell before it exported the shared toast manager.
+      Object.defineProperty(window, "__INF_UI__", {
+        configurable: true,
+        set(value: { modules: Record<string, unknown> }) {
+          value.modules["@inf.codes/ui/components/toast"] = undefined;
+          Object.defineProperty(window, "__INF_UI__", {
+            value,
+            writable: true,
+          });
+        },
+      });
+    });
     const model = "parakeet-tdt-0.6b-v3-int8";
     const requests: object[] = [];
     await connect(async (method, params) => {
@@ -226,6 +297,7 @@ test("the packaged phone UI transcribes on the selected host, without cloud fall
         const { audio, ...detail } = rpc.params;
         requests.push({ method: rpc.method, ...detail });
         if (!audio) throw Error("Missing audio");
+        if (requests.length > 1) return { error: "invalid_audio" };
         return { text: "From the selected laptop" };
       }
       return core.call(rpc.method, rpc.params);
@@ -242,6 +314,7 @@ test("the packaged phone UI transcribes on the selected host, without cloud fall
         animations: "disabled",
       });
     }
+    await page.locator('body[data-encoded="yes"]').waitFor();
     await button("Stop and transcribe on laptop").tap();
     const draft = page.getByRole("textbox", { name: "Message", exact: true });
     await draft.waitFor();
@@ -249,10 +322,162 @@ test("the packaged phone UI transcribes on the selected host, without cloud fall
     expect(requests).toEqual([
       { method: "voice.transcribeLocal", model, mimeType: "audio/webm" },
     ]);
+    await button("Start voice input on laptop").tap();
+    await page.getByRole("timer").waitFor();
+    await page.locator('body[data-encoded="yes"]').waitFor();
+    await button("Stop and transcribe on laptop").tap();
+    const notice = page
+      .locator('[data-slot="toast"]')
+      .filter({ hasText: /No speech detected/i });
+    await notice.waitFor();
+    expect(await notice.evaluate((el) => !el.closest("form"))).toBe(true);
+    await button("Dismiss voice input error").tap();
+    await notice.waitFor({ state: "detached" });
+    expect(await draft.inputValue()).toBe("From the selected laptop");
     expect(await page.locator("body").getAttribute("data-mic")).toBe("closed");
     expect((await core.call("state.snapshot")).chats).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
+    await browser.close();
+    await core.stop();
+  }
+}, 30_000);
+
+test("live dictation starts at pointer down and keeps revisions out of the draft", async () => {
+  const { browser, connect, errors } = await desktopHarness();
+  const page = browser.pages()[0];
+  const core = start();
+  const model = "tinyasr-en-ru-uk";
+  const late = Promise.withResolvers<{ partial: string }>();
+  const sessions = new Set<string>();
+  let opens = 0,
+    closes = 0,
+    finals = 0;
+  let frames = 0;
+  try {
+    await page.addInitScript(generatedAudio);
+    await page.addInitScript(() =>
+      localStorage.setItem("inf.codes.voice", "local"),
+    );
+    await connect(page, async (method, input) => {
+      if (!method.startsWith("voice.")) return core.call(method, input);
+      if (method === "voice.models")
+        return {
+          models: [
+            {
+              id: model,
+              name: "Telegram TinyASR",
+              bytes: 100,
+              received: 0,
+              licence: "Apache-2.0",
+              status: "ready",
+              languages: ["en", "ru", "uk"],
+              preview: "stream",
+            },
+            {
+              id: "gigaam-v4-e2e-rnnt",
+              name: "Sber GigaAM v4",
+              bytes: 120,
+              received: 0,
+              licence: "MIT",
+              status: "available",
+              languages: [],
+              preview: "window",
+            },
+          ],
+        };
+      if (method !== "voice.transcribeLocal") throw Error(method);
+      const params = input as {
+        preview?: string;
+        session: string;
+        sequence: number;
+        pcm: string;
+        audio: string;
+      };
+      if (params.preview === "open") {
+        expect(input).toMatchObject({ model, preview: "open", language: "uk" });
+        expect(params.session).toMatch(/^[a-f0-9]{32}$/);
+        sessions.add(params.session);
+        expect(sessions.size).toBe(++opens);
+        frames = 0;
+        return { ok: true };
+      }
+      if (params.preview === "close") {
+        closes++;
+        return { ok: true };
+      }
+      if (params.preview === "feed") {
+        expect(sessions.has(params.session)).toBe(true);
+        expect(params.sequence).toBe(frames++);
+        const pcm = Buffer.from(params.pcm, "base64");
+        expect(pcm.length).toBeGreaterThanOrEqual(10240);
+        expect(pcm.length % 2).toBe(0);
+        expect(pcm.some((b) => b !== 0)).toBe(true);
+        if (opens === 1 && frames > 1) return late.promise;
+        return { partial: frames === 1 ? "First draft" : "Revised phrase" };
+      }
+      expect(params).toMatchObject({
+        previewSession: [...sessions].at(-1),
+        model,
+        language: "uk",
+        mimeType: "audio/webm",
+      });
+      expect(atob(params.audio).length).toBeGreaterThan(100);
+      finals++;
+      return { text: "Final phrase." };
+    });
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const record = button("Start voice input on this computer");
+    const draft = page.getByRole("textbox", { name: "Message", exact: true });
+    const partial = page.getByRole("status", { name: "Live transcript" });
+    await record.waitFor();
+    await draft.fill("Existing");
+    await button("Settings").click();
+    await button("Voice input").click();
+    await page.getByText("Live", { exact: true }).waitFor();
+    await page.getByText("In phrases", { exact: true }).waitFor();
+    await page.getByLabel("Dictation language", { exact: true }).click();
+    await page.getByRole("option", { name: "Українська" }).click();
+    await button("Close settings").click();
+    const mountedDraft = await draft.elementHandle();
+    await record.hover();
+    await page.mouse.down();
+    await page.getByRole("timer").waitFor();
+    await partial.filter({ hasText: "First draft" }).waitFor();
+    await page.mouse.up();
+    await expect.poll(() => frames).toBeGreaterThan(1);
+    expect(opens).toBe(1);
+    expect(await mountedDraft.inputValue()).toBe("Existing");
+    await page.keyboard.press("Escape");
+    await draft.waitFor();
+    late.resolve({ partial: "Late old draft" });
+    await expect.poll(() => closes).toBe(1);
+    expect(await draft.inputValue()).toBe("Existing");
+    expect(finals).toBe(0);
+
+    await record.press("Enter");
+    await partial.filter({ hasText: "Revised phrase" }).waitFor();
+    expect(await partial.textContent()).toBe("Revised phrase");
+    await button("Stop and transcribe on this computer").click();
+    await draft.waitFor();
+    expect(await draft.inputValue()).toBe("Existing Final phrase.");
+    expect(finals).toBe(1);
+    await expect.poll(() => closes).toBe(2);
+
+    await record.hover();
+    await page.mouse.down();
+    await page.getByRole("timer").waitFor();
+    await page.mouse.move(10, 10);
+    await page.mouse.up();
+    await draft.waitFor();
+    await expect.poll(() => closes).toBe(3);
+    expect(await draft.inputValue()).toBe("Existing Final phrase.");
+    expect(finals).toBe(1);
+    expect(await page.locator("body").getAttribute("data-mic")).toBe("closed");
+    expect(errors).toEqual([]);
+  } finally {
+    late.resolve({ partial: "" });
     await browser.close();
     await core.stop();
   }

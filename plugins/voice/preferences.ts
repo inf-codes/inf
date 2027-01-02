@@ -3,14 +3,21 @@ import type { Model } from "./models";
 import { isObject } from "./rpc";
 
 type Mode = "off" | "codex" | "local";
-export type Language = "auto" | "ru" | "en";
+const codes = ["ru", "en", "uk", "es", "it", "pt", "fr", "de"] as const;
+export type Language = "auto" | (typeof codes)[number];
+
+export function isLanguage(value: unknown): value is Exclude<Language, "auto"> {
+  return codes.some((lang) => lang === value);
+}
 interface Preference {
   model?: string;
   language: Language;
 }
 
-export function languagesFor(model: string): readonly Language[] {
-  return model.startsWith("whisper-") ? ["ru", "en"] : [];
+export function languageFor(model: Model, preference: Preference): Language {
+  return model.languages.includes(preference.language)
+    ? preference.language
+    : "auto";
 }
 
 const key = "inf.codes.voice";
@@ -25,7 +32,7 @@ function parseModel(value: string | null | undefined): Preference | undefined {
     const lang = parsed.language;
     if (parsed.model === undefined) {
       if (lang === "auto") return empty;
-      if (lang === "ru" || lang === "en") return { language: lang };
+      if (isLanguage(lang)) return { language: lang };
       return;
     }
     if (
@@ -35,7 +42,7 @@ function parseModel(value: string | null | undefined): Preference | undefined {
       return;
     return {
       model: parsed.model,
-      language: lang === "ru" || lang === "en" ? lang : "auto",
+      language: isLanguage(lang) ? lang : "auto",
     };
   } catch {
     // A damaged preference never changes the transcription service.
@@ -136,12 +143,7 @@ export function createVoiceStore(
     preference,
     choose(node: string, model: string, language?: Language) {
       const next = { ...preference(node), model };
-      if (
-        language &&
-        (language === "auto" || languagesFor(model).includes(language))
-      ) {
-        if (model.startsWith("whisper-")) next.language = language;
-      }
+      if (language === "auto" || isLanguage(language)) next.language = language;
       preferences.set(node, next);
       save(modelKey(node), JSON.stringify(next));
     },
@@ -170,8 +172,8 @@ export function selectedModel(
 ) {
   const ready = models?.filter((m) => m.status === "ready");
   return (
-    ready?.find((m) => m.id === preference.model)?.id ??
-    ready?.find((m) => m.id === "parakeet-tdt-0.6b-v3-int8")?.id ??
-    ready?.[0]?.id
+    ready?.find((m) => m.id === preference.model) ??
+    ready?.find((m) => m.id === "parakeet-tdt-0.6b-v3-int8") ??
+    ready?.[0]
   );
 }

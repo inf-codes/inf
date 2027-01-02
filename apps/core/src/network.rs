@@ -234,7 +234,7 @@ impl Core {
                 serde_json::from_value(params)?,
                 &[format!("device:{sender}")],
             ),
-            _ if public(method) => self.dispatch(method, params, false).map_err(|err| {
+            _ if public(method) => self.dispatch(method, params, Some(sender)).map_err(|err| {
                 if (method.starts_with("market.") || method.starts_with("views."))
                     && matches!(err.code.as_str(), "io_error" | "db_error")
                 {
