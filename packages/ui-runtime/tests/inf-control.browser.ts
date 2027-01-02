@@ -336,9 +336,18 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
           animations: "disabled",
           style: `[data-virtual-row] { background-color: ${color} }`,
         });
-      const dark = await sample("black");
-      const light = await sample("white");
-      expect(dark.equals(light), surface.toString()).toBe(true);
+      // Linux Chromium can vary corner antialiasing even on the same
+      // background. Wait for a byte-identical pair across both colors.
+      await expect
+        .poll(
+          async () => {
+            const dark = await sample("black");
+            const light = await sample("white");
+            return dark.equals(light);
+          },
+          { message: surface.toString(), timeout: 3000 },
+        )
+        .toBe(true);
     }
     await jump.click();
     await jump.waitFor({ state: "hidden" });
