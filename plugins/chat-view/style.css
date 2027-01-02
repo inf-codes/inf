@@ -118,7 +118,8 @@
     inset: auto 0 0;
     height: calc(var(--message-overlap) + var(--jump-gap));
     pointer-events: none;
-    background: linear-gradient(transparent, var(--background) var(--jump-gap));
+    background: var(--background);
+    mask-image: linear-gradient(transparent, black var(--jump-gap));
   }
 }
 .chat-history .chat-viewport {
