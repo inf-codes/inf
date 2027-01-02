@@ -118,7 +118,7 @@ The [public types](src/server.ts) describe the method inputs and outputs. A meth
 | `provider.run`                       | `providers.register`, `turn.delta`, `turn.skills`, `turn.tools`, `turn.callTool`  |
 | `skills.provide`                     | Publish a skill and optionally bind it to a declared RPC method                   |
 | `context.provide`                    | Supply read-only context for a provider request from a trusted local plugin       |
-| `peers.read`                         | List paired computers with `ctx.peers.list()`                                    |
+| `peers.read`                         | List paired computers with `ctx.peers.list()`                                     |
 | `peers.call`                         | Call this plugin on a specific paired computer with `ctx.peers.call`              |
 | `peers.receive`                      | Register the private `peer.handle` method with `ctx.peers.register`               |
 | `turn.ask`                           | Use `turn.ask` or `turn.askForm` in a trusted tool handler                        |
@@ -229,13 +229,16 @@ Trusted server plugins can exchange JSON objects with the same enabled plugin on
 
 ```ts
 ctx.peers.register(({ peer, params }) => {
-  if (params.action !== "ping") throw new PluginError("invalid_params", "Unknown action");
+  if (params.action !== "ping")
+    throw new PluginError("invalid_params", "Unknown action");
   return { receivedFrom: peer.deviceId };
 });
 
 // Use the identity selected by the user from await ctx.peers.list().
 const reply = await ctx.peers.call<{ receivedFrom: string }>({
-  deviceId, fingerprint, params: { action: "ping" },
+  deviceId,
+  fingerprint,
+  params: { action: "ping" },
 });
 ```
 
