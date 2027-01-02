@@ -218,11 +218,12 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
       await waitFor("completed");
       await core.call("views.rollback", rollback);
       expect(await overview()).toEqual(initial);
+      const nextMigration = builtin.manifest.migrations.length + 1;
       const broken = await publish(upgrade(2), {
         migrations: [
           ...builtin.manifest.migrations,
           {
-            version: 2,
+            version: nextMigration,
             sql: ["UPDATE policy SET quota=0", "INSERT INTO missing VALUES(1)"],
           },
         ],
@@ -234,7 +235,10 @@ test.skipIf(process.env.INF_UNIFIED_TEST !== "1")(
       const next = await publish(upgrade(3), {
         migrations: [
           ...builtin.manifest.migrations,
-          { version: 2, sql: ["CREATE TABLE extra(id INTEGER PRIMARY KEY)"] },
+          {
+            version: nextMigration,
+            sql: ["CREATE TABLE extra(id INTEGER PRIMARY KEY)"],
+          },
         ],
       });
       await core.call("views.install", next.request);

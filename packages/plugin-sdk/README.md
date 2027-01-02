@@ -118,6 +118,9 @@ The [public types](src/server.ts) describe the method inputs and outputs. A meth
 | `provider.run`                       | `providers.register`, `turn.delta`, `turn.skills`, `turn.tools`, `turn.callTool`  |
 | `skills.provide`                     | Publish a skill and optionally bind it to a declared RPC method                   |
 | `context.provide`                    | Supply read-only context for a provider request from a trusted local plugin       |
+| `peers.read`                         | List paired computers with `ctx.peers.list()`                                    |
+| `peers.call`                         | Call this plugin on a specific paired computer with `ctx.peers.call`              |
+| `peers.receive`                      | Register the private `peer.handle` method with `ctx.peers.register`               |
 | `turn.ask`                           | Use `turn.ask` or `turn.askForm` in a trusted tool handler                        |
 | `db.own`                             | `db.run`, `db.get`, `db.all`, `db.batch`                                          |
 | `values.own`                         | `values.get`, `values.set` scoped to the plugin                                   |
@@ -213,6 +216,30 @@ Use `"fallbackFor": "questions"` inside `tool` for a questionnaire that suppleme
 A trusted server plugin can declare `"context": { "method": "context" }`, include `context` in `methods` and grant `context.provide`. Register the private handler with `ctx.rpc.handle`. Core supplies `{ chatId, workspaceId, projectId, turnId }` for a live request. The handler can read its own storage using `db.get`, `db.all` and `values.get` with the corresponding permissions. It has a two-second worker timeout. Return `{ text: string }` with up to 3,900 Unicode characters. An empty string contributes nothing.
 
 Core passes up to eight valid contributions to the provider as `input.pluginContext`. Disabled and failing hooks are skipped. A job can receive context from its own plugin only. The [shared adapter](src/tools.ts) quotes contributions as untrusted data. A contribution's optional `revision` changes when its text or plugin activation changes. Codex passes the current quotes as untrusted App Server context. A restored ACP session can refer to an unchanged set by revision. Skills stay in the current user request. Core leaves the saved message untouched. The provider may retain previously sent text in its own session, so avoid secrets and sensitive details. See [Memory](../../plugins/memory/) for a project-scoped example.
+
+### Context selected for one turn
+
+Set `"selectedOnly": true` alongside `method` to skip this hook on ordinary requests. A trusted client can prepare a selection through a plugin RPC, then pass `contextRef: { plugin, id }` to `turns.start` or `turns.queue`. Use an opaque ID of 1–128 ASCII letters, digits, hyphens or underscores. The owning plugin must validate the ID, chat, provider, lifetime and any other authorization in its own storage. The private hook receives the ID as `contextRef` and the selected `providerId`. The plugin's own `tool.run` also receives that ID from Core.
+
+Core requires the referenced hook to return a valid contribution at execution time. A missing, disabled or failing selection stops the request. The key stays out of the provider input, public turn and message text. A job or a restricted caller can select only its own context.
+
+## Paired computer calls
+
+Trusted server plugins can exchange JSON objects with the same enabled plugin on an enrolled execution node. Register `peer.handle` in `methods` with `peers.receive`. Core supplies the authenticated sender separately from the request body.
+
+```ts
+ctx.peers.register(({ peer, params }) => {
+  if (params.action !== "ping") throw new PluginError("invalid_params", "Unknown action");
+  return { receivedFrom: peer.deviceId };
+});
+
+// Use the identity selected by the user from await ctx.peers.list().
+const reply = await ctx.peers.call<{ receivedFrom: string }>({
+  deviceId, fingerprint, params: { action: "ping" },
+});
+```
+
+Listing and calling require their respective grants and a direct client action, a live tool invocation or a job. The receiving handler cannot forward calls to another peer. Its descendant turns run read-only with tools scoped to its plugin. Public RPC, provider requests and phone clients cannot invoke the private handler directly. Validate the payload and bind follow-ups to both sender ID and fingerprint. A device name is only a display label. Calls have no automatic retry. Use stable operation IDs and reconcile an unknown outcome before repeating a side effect.
 
 ## Background jobs
 

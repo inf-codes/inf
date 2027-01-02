@@ -161,6 +161,7 @@ pub(crate) struct Request {
 struct RpcScope<'a> {
     worker: Option<&'a str>,
     skill: Option<skills::Scope<'a>>,
+    peer: bool,
 }
 
 enum Invocation<'a> {
@@ -168,6 +169,7 @@ enum Invocation<'a> {
     Admission,
     Schedule,
     Worker,
+    Peer,
     Context,
     Provider(&'a str),
     Tool {
@@ -218,6 +220,9 @@ fn valid_permission(s: &str) -> bool {
                 | "companion.interactive"
                 | "skills.provide"
                 | "context.provide"
+                | "peers.read"
+                | "peers.call"
+                | "peers.receive"
                 | "turn.ask"
         )
         || s.strip_prefix("rpc:")
@@ -295,6 +300,12 @@ impl Manifest {
         skills::validate(self)?;
         admission::validate(self)?;
         context::validate(self)?;
+        if self.has("peers.receive") != self.methods.iter().any(|name| name == "peer.handle") {
+            return Err(Error::new(
+                "invalid_manifest",
+                "Invalid peer handler registration",
+            ));
+        }
         if self.tool.is_some() != self.methods.iter().any(|name| name == "tool.run")
             || (self.has("turn.ask") && self.tool.is_none())
             || self
@@ -567,6 +578,7 @@ impl Core {
                         !name.starts_with("provider.")
                             && !name.starts_with("worker.")
                             && *name != "tool.run"
+                            && *name != "peer.handle"
                             && !m.is_admission(name)
                             && !m.is_scheduler(name)
                             && !m.is_context_method(name)
@@ -759,6 +771,26 @@ impl Core {
         self.invoke_method(request, ancestors, Invocation::Rpc(RpcScope::default()))
     }
 
+    pub(crate) fn receive_plugin_call(
+        &self,
+        peer: &inf_transport::Peer,
+        plugin: &str,
+        params: Value,
+    ) -> Result<Value> {
+        if !self.0.plugins.contains_key(plugin) || !params.is_object() {
+            return Err(denied());
+        }
+        self.invoke_method(
+            Request {
+                plugin: plugin.into(),
+                method: "peer.handle".into(),
+                params: json!({"peer":peer,"params":params}),
+            },
+            &[format!("device:{}", peer.device_id)],
+            Invocation::Peer,
+        )
+    }
+
     pub(crate) fn worker_call(&self, plugin: &str, job: &str, params: Value) -> Result<Value> {
         self.require_job(plugin, job)?;
         self.invoke_method(
@@ -797,6 +829,7 @@ impl Core {
         if method.starts_with("provider.") != turn_id.is_some()
             || method.starts_with("worker.") != worker
             || (method == "tool.run") != matches!(invocation, Invocation::Tool { .. })
+            || (method == "peer.handle") != matches!(invocation, Invocation::Peer)
         {
             return Err(denied());
         }
@@ -861,9 +894,10 @@ impl Core {
         let mut chain = ancestors.to_vec();
         chain.push(id);
         let scope = match invocation {
-            Invocation::Worker => RpcScope {
+            Invocation::Worker | Invocation::Peer => RpcScope {
                 worker: Some(&m.id),
                 skill: None,
+                peer: matches!(invocation, Invocation::Peer),
             },
             Invocation::Rpc(scope) => scope,
             _ => RpcScope::default(),
@@ -947,6 +981,17 @@ impl Core {
                     && ancestors.iter().all(|id| id.starts_with("device:"))
                     && scope.skill.is_none()
                     && scope.worker.is_none();
+                if op.starts_with("peers.") {
+                    if !(direct || worker || matches!(invocation, Invocation::Tool { .. })) {
+                        return Err(json!(denied()));
+                    }
+                    return match op {
+                        "peers.list" if m.has("peers.read") => self.plugin_peers(),
+                        "peers.call" if m.has("peers.call") => self.plugin_peer_call(&m.id, &args),
+                        _ => Err(denied()),
+                    }
+                    .map_err(|e| json!(e));
+                }
                 if op.starts_with("companion.") {
                     if !m.has("companion.request")
                         || !(direct || turn_id.is_some())
@@ -1068,7 +1113,7 @@ impl Core {
         let untrusted = chain
             .iter()
             .find(|id| !id.starts_with("device:") && !self.0.plugins.contains_key(id));
-        if (untrusted.is_some() || scope.skill.is_some())
+        if (untrusted.is_some() || scope.skill.is_some() || scope.peer)
             && ((matches!(method, "turns.start" | "turns.queue")
                 && params.get("permission").is_some_and(|v| v != "read-only"))
                 || matches!(method, "turns.respond" | "turns.steer" | "turns.retry"))

@@ -31,6 +31,7 @@ import { ImagePreview } from "./annotate";
 import { attachmentBytes, maxInputBytes } from "./attachment-bytes";
 import { Equation } from "./math";
 import { formulas } from "./math-source";
+import { useMentionParts } from "./mentions";
 
 type Dispatch = ReturnType<typeof useCore>["query"];
 // Keep capacity free on the relay for a live turn and stops/approvals.
@@ -113,6 +114,7 @@ export const AnnotatedText = memo(function AnnotatedText({
       />
     ),
   }));
+  annotations.push(...useMentionParts(text, true));
   for (const match of text.matchAll(/\[(Image|File) #([1-9]\d?)\]/g)) {
     const index = Number(match[2]);
     const file = attachments?.[index - 1];

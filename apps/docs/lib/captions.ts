@@ -11,6 +11,7 @@ type Namespace<T> = T extends `ctx.${infer Group}.${string}` ? Group : never;
 export const namespaces = {
   rpc: ["Вызовы методов", "RPC methods"],
   runtime: ["Сеанс плагина", "Plugin session"],
+  peers: ["Связанные компьютеры", "Paired computers"],
   values: ["Значения и ревизии", "Values and revisions"],
   db: ["Таблицы SQLite", "SQLite tables"],
   projects: ["Проекты", "Projects"],
@@ -31,6 +32,15 @@ export const namespaces = {
 } satisfies Record<Namespace<keyof typeof api.ctx>, Caption>;
 
 export const captions = {
+  "ctx.peers.list": ["Найти связанные компьютеры", "Find paired computers"],
+  "ctx.peers.call": [
+    "Вызвать этот же плагин на другом компьютере",
+    "Call the same plugin on another computer",
+  ],
+  "ctx.peers.register": [
+    "Обработать вызов со связанного компьютера",
+    "Handle a call from a paired computer",
+  ],
   "ctx.rpc.handle": [
     "Зарегистрировать обработчик метода",
     "Register an RPC handler",
@@ -360,6 +370,10 @@ export const captions = {
   UploadedAttachment: [
     "Ссылка на загруженное вложение",
     "Reference to a staged attachment",
+  ],
+  ExecutionPeer: [
+    "Компьютер для выполнения запроса",
+    "Computer available for execution",
   ],
   CompanionFrame: [
     "Входные данные встроенного обработчика",

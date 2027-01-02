@@ -53,6 +53,8 @@ export interface Delivery {
   chainId: string;
   coordinator: string;
   worker: string;
+  workerTitle?: string;
+  workerPeer?: string;
   from: string;
   to: string;
   text: string;

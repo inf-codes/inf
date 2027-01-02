@@ -178,12 +178,20 @@ export type Turn = Omit<TurnOptions, "attachments" | "model" | "effort"> & {
   error: string | null;
 };
 export type TurnRequest = TurnOptions & {
+  /** Private, opaque lookup key for a single plugin's required turn context. */
+  contextRef?: { plugin: string; id: string };
   chatId: string;
   expectedLastTurnId?: string | null;
   expectedChatRevision?: number;
   providerId: string;
   text: string;
   operationId: string;
+};
+export type ExecutionPeer = {
+  deviceId: string;
+  fingerprint: string;
+  online: boolean;
+  displayName?: string;
 };
 export type ProviderFile =
   | (Omit<Attachment, "data"> & { attachmentIndex: number; size: number })
@@ -195,7 +203,7 @@ export type ProviderFile =
     };
 export type ProviderRequest = Omit<
   TurnRequest,
-  "operationId" | "attachments"
+  "operationId" | "attachments" | "contextRef"
 > & {
   attachments?: ProviderFile[];
   turnId: string;
@@ -246,6 +254,8 @@ export type ToolCall = {
 };
 /** Core supplies the origin. Fields in arguments are always untrusted model input. */
 export type ToolRequest = {
+  /** Supplied only to the owner of the selected context. */
+  contextRef?: string;
   turnId: string;
   chatId: string;
   providerId: string;
@@ -415,6 +425,25 @@ function createContext(handle: (method: string, handler: Handler) => void) {
     runtime: {
       /** Stable across worker processes until the plugin is disabled or Core restarts. */
       sessionId: () => call<string>("runtime.sessionId", {}),
+    },
+    peers: {
+      list: () => call<ExecutionPeer[]>("peers.list", {}),
+      /** Call the same plugin's handler on the exact enrolled computer. */
+      call: <T = Json>(
+        input: Pick<ExecutionPeer, "deviceId" | "fingerprint"> & {
+          params: Input;
+        },
+      ) => call<T>("peers.call", input),
+      register(
+        handler: (request: { peer: ExecutionPeer; params: Input }) => unknown,
+      ) {
+        handle("peer.handle", (input) =>
+          handler({
+            peer: input.peer as ExecutionPeer,
+            params: input.params as Input,
+          }),
+        );
+      },
     },
     jobs: {
       register(job: string, worker: (input: WorkerInput) => unknown) {
@@ -602,6 +631,9 @@ function createContext(handle: (method: string, handler: Handler) => void) {
             chatId: text(input, "chatId"),
             providerId: text(input, "providerId"),
             callId: text(input, "callId"),
+            ...(input.contextRef !== undefined && {
+              contextRef: text(input, "contextRef"),
+            }),
             arguments: input.arguments as Input,
             models: input.models as ToolRequest["models"],
             fallback: input.fallback,

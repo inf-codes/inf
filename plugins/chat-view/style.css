@@ -1,5 +1,6 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind v4 utilities are compiled per plugin. */
 @tailwind utilities;
+@source "../inf-control/agent-mention.tsx";
 
 @layer components {
   .chat-wordmark {

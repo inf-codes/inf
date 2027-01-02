@@ -31,6 +31,15 @@ import {
   replyTarget,
   stop,
 } from "./mail.ts";
+import {
+  assignmentStatus,
+  context,
+  prepare,
+  recordReport,
+  relations,
+  startStage,
+} from "./routes.ts";
+import { worker } from "./workers.ts";
 
 async function overview(s: State) {
   const { ctx, policy, session } = s;
@@ -100,6 +109,22 @@ async function link(s: Call, chat: Chat) {
 async function execute(s: Call, approved?: string) {
   const { ctx, origin, args } = s;
   const { action, offset } = args;
+  if (origin.tool?.contextRef) {
+    if (action === "tasks") return assignmentStatus(s);
+    if (origin.turn?.promptMode === "plan")
+      fail("Leave plan mode to change chats.", "read_only");
+    if (action === "reply") return recordReport(s);
+    if (action !== "start")
+      fail(
+        "Only the selected assignment is available on this turn.",
+        "not_assigned",
+      );
+    const previous = await incoming(s);
+    const chain = await chainFor(s, previous);
+    const { stage, target, agent } = await startStage(s, previous);
+    if (!stage.peer) await link(s, target);
+    return deliver(s, chain, target, agent, undefined, stage);
+  }
   const source = await ctx.chats.get({ chatId: origin.chatId });
   const matches = (...parts: string[]) =>
     parts.some((value) =>
@@ -472,6 +497,19 @@ async function decide(s: State, input: Input) {
 }
 
 export default definePlugin((ctx) => {
+  ctx.rpc.handle("computers", () => ctx.peers.list());
+  ctx.rpc.handle("relations", async (input) =>
+    relations(await readState(ctx), input),
+  );
+  ctx.rpc.handle("prepare", async (input) =>
+    prepare(await readState(ctx), input),
+  );
+  ctx.rpc.handle("context", async (input) =>
+    context(await readState(ctx), input),
+  );
+  ctx.peers.register(async ({ peer, params }) =>
+    worker(await readState(ctx), params, peer),
+  );
   ctx.tools.register(async (tool) => {
     try {
       return await submit(await readState(ctx), {}, tool);

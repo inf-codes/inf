@@ -189,6 +189,21 @@ impl Node {
     /// Synchronous, with no retry. A caller receiving outcome_unknown must
     /// reconcile using its application-level operation ID.
     pub fn request(&self, peer: &str, payload: Value) -> Result<Value> {
+        self.request_bound(peer, None, payload)
+    }
+
+    /// Resolve the reviewed identity and its route under the same membership
+    /// lock. A new computer reusing an old device ID must never get the call.
+    pub fn request_node(&self, peer: &str, fingerprint: &str, payload: Value) -> Result<Value> {
+        self.request_bound(peer, Some(fingerprint), payload)
+    }
+
+    fn request_bound(
+        &self,
+        peer: &str,
+        fingerprint: Option<&str>,
+        payload: Value,
+    ) -> Result<Value> {
         let route = self
             .state
             .config
@@ -196,7 +211,10 @@ impl Node {
             .unwrap()
             .trusted
             .iter()
-            .find(|p| p.device_id == peer)
+            .find(|p| {
+                p.device_id == peer
+                    && fingerprint.is_none_or(|fp| p.role == Role::Node && p.fingerprint() == fp)
+            })
             .map(|p| p.route.clone())
             .ok_or(Error::Untrusted)?;
         let (session, commands) = self

@@ -1,5 +1,6 @@
 //! Trusted plugins can contribute read-only context for a single provider request.
-//! Never add plugin data to the saved user message, turn options or fork history.
+//! Only an opaque reference may be stored in turn options. Keep the actual
+//! contribution out of the saved user message and fork history.
 use super::{Core, Error, Invocation, Manifest, Request, Result, denied, tools};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -9,6 +10,15 @@ use sha2::{Digest, Sha256};
 #[serde(deny_unknown_fields)]
 pub(super) struct Definition {
     method: String,
+    #[serde(default, rename = "selectedOnly")]
+    selected_only: bool,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Reference<'a> {
+    plugin: &'a str,
+    id: &'a str,
 }
 
 impl Manifest {
@@ -26,7 +36,7 @@ pub(super) fn validate(manifest: &Manifest) -> Result<()> {
             || !manifest.methods.contains(&hook.method)
             || hook.method.starts_with("provider.")
             || hook.method.starts_with("worker.")
-            || hook.method == "tool.run")
+            || matches!(hook.method.as_str(), "tool.run" | "peer.handle"))
     {
         return Err(Error::new(
             "invalid_manifest",
@@ -46,25 +56,62 @@ fn contribution(value: &Value) -> Option<&str> {
 }
 
 impl Core {
+    pub(crate) fn check_context_ref(
+        &self,
+        db: &rusqlite::Connection,
+        reference: &Value,
+        owner: Option<&str>,
+    ) -> Result<()> {
+        let binding = Reference::deserialize(reference)?;
+        if binding.id.is_empty()
+            || binding.id.len() > 128
+            || !binding
+                .id
+                .bytes()
+                .all(|c| c.is_ascii_alphanumeric() || b"-_".contains(&c))
+        {
+            return Err(Error::invalid("Invalid context reference"));
+        }
+        if owner.is_some_and(|id| id != binding.plugin)
+            || !self
+                .0
+                .plugins
+                .get(binding.plugin)
+                .is_some_and(|p| p.manifest.context.is_some())
+        {
+            return Err(denied());
+        }
+        self.require_enabled(db, binding.plugin)
+    }
+
     pub(super) fn add_turn_context(
         &self,
         turn: &str,
         provider: &str,
         input: &mut Value,
     ) -> Result<()> {
-        let hooks: Vec<_> = self
+        let reference = input.as_object_mut().and_then(|o| o.remove("contextRef"));
+        let bound = reference.as_ref().and_then(|r| r["plugin"].as_str());
+        let mut hooks: Vec<_> = self
             .0
             .plugins
             .snapshot()
             .into_iter()
             .filter_map(|(id, plugin)| {
                 let hook = plugin.manifest.context.as_ref()?;
+                if hook.selected_only && bound != Some(&id) {
+                    return None;
+                }
                 let activation = plugin.session_id.lock().unwrap().clone();
                 Some((id, hook.method.clone(), activation))
             })
             .collect();
-        if hooks.is_empty() {
+        if hooks.is_empty() && bound.is_none() {
             return Ok(());
+        }
+        // Explicit references are required, so process them before optional context.
+        if bound.is_some() {
+            hooks.sort_by_key(|(id, _, _)| bound != Some(id));
         }
         let (scope, owner) = self.0.db.read()?.query_row(
             "SELECT c.id,w.id,w.project_id,json_extract(t.options,'$.toolOwner')
@@ -88,10 +135,17 @@ impl Core {
             }
             // A disabled, unavailable or malformed optional contribution must
             // not prevent the provider from receiving the user's request.
+            let mut params = scope.clone();
+            if bound == Some(&plugin)
+                && let Some(reference) = &reference
+            {
+                params["contextRef"] = reference["id"].clone();
+                params["providerId"] = json!(provider);
+            }
             let request = Request {
                 plugin: plugin.clone(),
                 method,
-                params: scope.clone(),
+                params,
             };
             if let Ok(value) = self.invoke_method(request, &[], Invocation::Context)
                 && let Some(text) = contribution(&value)
@@ -122,6 +176,14 @@ impl Core {
                 })
             })
             .collect();
+        if let Some(id) = bound
+            && !context.iter().any(|entry| entry["plugin"] == id)
+        {
+            return Err(Error::new(
+                "context_unavailable",
+                "Selected plugin context is no longer available",
+            ));
+        }
         if !context.is_empty() {
             input["pluginContext"] = Value::Array(context);
         }

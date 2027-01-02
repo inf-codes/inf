@@ -118,7 +118,15 @@ function checkTurnHooks(
       !hook ||
       typeof hook !== "object" ||
       Array.isArray(hook) ||
-      Object.keys(hook).length !== 1 ||
+      Object.keys(hook).some(
+        (key) =>
+          key !== "method" &&
+          !(
+            field === "context" &&
+            key === "selectedOnly" &&
+            typeof input.context?.selectedOnly === "boolean"
+          ),
+      ) ||
       !Object.hasOwn(hook, "method") ||
       !isMethodExport(input, hook.method)
     ) {
@@ -132,6 +140,20 @@ function checkTurnHooks(
     (input.provider || input.context.method === input.admission?.method)
   )
     throw Error("Context requires a dedicated method on a non-provider plugin");
+  const peerGrants = ["peers.read", "peers.call", "peers.receive"];
+  if (
+    peerGrants.some(
+      (p) =>
+        input.viewPermissions?.includes(p) ||
+        (!input.entries.server && input.permissions?.includes(p)),
+    )
+  )
+    throw Error("Peer permissions require a server entry");
+  if (
+    !!input.permissions?.includes("peers.receive") !==
+    !!input.methods?.includes("peer.handle")
+  )
+    throw Error("Peer handlers require both peers.receive and peer.handle");
   if (
     input.queuePolicy &&
     (input.provider ||
@@ -223,6 +245,7 @@ interface ServerManifest extends SkillSource {
   id: string;
   version: string;
   entries: { server: string };
+  provider?: { id: string; name: string; optional?: boolean };
   methods: string[];
   migrations?: Migration[];
   binaries?: Record<

@@ -17,4 +17,19 @@ export const migrations = [
       "CREATE INDEX live ON deliveries(status, seq)",
     ],
   },
+  {
+    version: 2,
+    sql: [
+      "CREATE TABLE routes (id TEXT PRIMARY KEY, chatId TEXT NOT NULL, operationId TEXT NOT NULL, providerId TEXT NOT NULL, prompt TEXT NOT NULL, steps TEXT NOT NULL, session TEXT NOT NULL, epoch INTEGER NOT NULL, expiresAt INTEGER NOT NULL, UNIQUE(chatId,operationId))",
+      "CREATE TABLE stages (taskId TEXT PRIMARY KEY, routeId TEXT NOT NULL REFERENCES routes(id), position INTEGER NOT NULL, sourceTurn TEXT NOT NULL UNIQUE, reportKey TEXT NOT NULL UNIQUE, title TEXT NOT NULL, peer TEXT, fingerprint TEXT, UNIQUE(routeId,position))",
+      "CREATE TABLE workers (taskId TEXT PRIMARY KEY, token TEXT NOT NULL UNIQUE, owner TEXT NOT NULL, coordinator TEXT NOT NULL, worker TEXT NOT NULL UNIQUE, providerId TEXT NOT NULL, model TEXT, revision INTEGER NOT NULL, session TEXT NOT NULL, epoch INTEGER NOT NULL, expiresAt INTEGER NOT NULL, turnId TEXT UNIQUE, report TEXT)",
+      "CREATE INDEX routes_expiry ON routes(expiresAt)",
+    ],
+  },
+  {
+    version: 3,
+    sql: [
+      "CREATE TABLE status_checks (turnId TEXT PRIMARY KEY, taskId TEXT NOT NULL REFERENCES stages(taskId))",
+    ],
+  },
 ];

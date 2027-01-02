@@ -265,6 +265,9 @@ impl Core {
         let enqueue = self.should_enqueue(&gate, chat, queue)?;
         let (current,fresh)=self.0.db.write(|c|{
             self.require_provider(c,provider)?;
+            if let Some(reference) = p.get("contextRef") {
+                self.check_context_ref(c, reference, tool_owner)?;
+            }
             let info=crate::entities::chat(c,chat)?;
             crate::chat::check_position(c,chat,p)?;
             if let Some(revision)=p.get("expectedChatRevision") && info["revision"]!=*revision {

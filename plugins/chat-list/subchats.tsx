@@ -1,7 +1,9 @@
 import up from "@iconify-icons/ph/arrow-bend-left-up";
 import tree from "@iconify-icons/ph/tree-structure";
+import { useRelations } from "@inf.codes/plugin-inf-control/relations";
 import { Button } from "@inf.codes/ui/components/button";
 import {
+  Laptop,
   MessageCirclePlus,
   MessageSquare,
 } from "@inf.codes/ui/components/icons";
@@ -121,6 +123,7 @@ export function Subchats(context: Selection) {
   const { state, selected, plugin, error: disconnected } = useCore();
   const { chat } = context;
   const [open, setOpen] = useState(false);
+  const remote = useRelations(chat?.id, open);
   const [error, fail] = useState("");
   const { create, creating } = useCreateSubchat(context, fail);
   useLayoutEffect(() => {
@@ -128,12 +131,15 @@ export function Subchats(context: Selection) {
     fail("");
   }, [chat?.id, state?.identity.nodeId, state?.identity.networkId]);
   if (!state || !chat) return null;
-  const parent =
+  const localParent =
     chat.parentChatId &&
     state.chats.find(
       (item) =>
         item.id === chat.parentChatId && item.workspaceId === chat.workspaceId,
     );
+  const parent = localParent
+    ? { id: localParent.id, title: localParent.title, peer: selected }
+    : remote.parent && { ...remote.parent, title: remote.parent.name };
   const children = state.chats
     .filter(
       (item) =>
@@ -141,7 +147,14 @@ export function Subchats(context: Selection) {
         item.workspaceId === chat.workspaceId &&
         !item.archived,
     )
-    .sort((a, b) => date(b) - date(a));
+    .sort((a, b) => date(b) - date(a))
+    .map((child) => ({
+      id: child.id,
+      title: child.title,
+      peer: selected,
+      name: "",
+    }))
+    .concat(remote.children);
   if (chat.archived && !parent && !children.length) return null;
   // Keep requests reachable when the phone drawer is closed.
   const waiting = new Set(
@@ -152,7 +165,9 @@ export function Subchats(context: Selection) {
           .map((turn) => turn.chatId),
   );
   const attention = children.some((child) => waiting.has(child.id));
-  const back = parent ? ["Back to parent chat", parent.title].join(" · ") : "";
+  const back = parent
+    ? [tr("Back to parent chat"), parent.title].join(" · ")
+    : "";
   return (
     <>
       {parent && (
@@ -163,7 +178,7 @@ export function Subchats(context: Selection) {
           title={back}
           aria-label={back}
           className="text-dim max-[721px]:size-9 max-[480px]:hidden"
-          onClick={() => context.openChat(parent.id, selected)}
+          onClick={() => context.openChat(parent.id, parent.peer)}
         >
           <Icon glyph={up} size={16} />
         </Button>
@@ -207,7 +222,7 @@ export function Subchats(context: Selection) {
               variant="ghost"
               aria-label={back}
               className="h-10 w-full min-w-0 shrink-0 justify-start px-2 text-[13px] min-[480px]:hidden"
-              onClick={() => context.openChat(parent.id, selected)}
+              onClick={() => context.openChat(parent.id, parent.peer)}
             >
               <Icon glyph={up} size={16} />
               <span className="text-muted-foreground">{tr("Parent")}</span>
@@ -245,8 +260,10 @@ export function Subchats(context: Selection) {
                 <Button
                   type="button"
                   variant="ghost"
-                  key={child.id}
-                  aria-label={child.title}
+                  key={JSON.stringify([child.peer, child.id])}
+                  aria-label={[child.title, child.name]
+                    .filter(Boolean)
+                    .join(" · ")}
                   aria-description={
                     waiting.has(child.id)
                       ? statusLabel("waiting", tr)
@@ -256,13 +273,22 @@ export function Subchats(context: Selection) {
                   title={child.title}
                   onClick={() => {
                     setOpen(false);
-                    context.openChat(child.id, selected);
+                    context.openChat(child.id, child.peer);
                   }}
                 >
-                  <MessageSquare className="text-muted-foreground" />
+                  {child.name ? (
+                    <Laptop className="text-muted-foreground" />
+                  ) : (
+                    <MessageSquare className="text-muted-foreground" />
+                  )}
                   <bdi className="flex-1 truncate text-start">
                     {child.title}
                   </bdi>
+                  {child.name && (
+                    <span className="max-w-[40%] truncate text-xs text-muted-foreground">
+                      {child.name}
+                    </span>
+                  )}
                   {waiting.has(child.id) && (
                     <Status status="waiting_for_input" />
                   )}

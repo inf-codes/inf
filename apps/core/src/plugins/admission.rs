@@ -40,7 +40,7 @@ pub(super) fn validate(manifest: &Manifest) -> Result<()> {
         if !manifest.methods.contains(method)
             || method.starts_with("provider.")
             || method.starts_with("worker.")
-            || method == "tool.run"
+            || matches!(method.as_str(), "tool.run" | "peer.handle")
             || manifest.is_context_method(method)
         {
             return Err(Error::new("invalid_manifest", "Invalid scheduling method"));

@@ -6,6 +6,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@inf.codes/plugin-inf-control": "workspace:*",
     "@tauri-apps/plugin-dialog": "2.9.0",
     "@iconify-icons/ph": "2.0.0",
     "@inf.codes/ui-runtime": "workspace:*",

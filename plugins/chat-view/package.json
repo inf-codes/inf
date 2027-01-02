@@ -6,6 +6,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@inf.codes/plugin-inf-control": "workspace:*",
     "@iconify-icons/ph": "2.0.0",
     "@inf.codes/ui-runtime": "workspace:*",
     "@inf.codes/ui": "workspace:*",

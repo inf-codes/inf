@@ -220,6 +220,7 @@
       "name": "@inf.codes/chat-list",
       "dependencies": {
         "@iconify-icons/ph": "2.0.0",
+        "@inf.codes/plugin-inf-control": "workspace:*",
         "@inf.codes/ui": "workspace:*",
         "@inf.codes/ui-runtime": "workspace:*",
         "@tauri-apps/plugin-dialog": "2.9.0",
@@ -235,6 +236,7 @@
       "name": "@inf.codes/chat-view",
       "dependencies": {
         "@iconify-icons/ph": "2.0.0",
+        "@inf.codes/plugin-inf-control": "workspace:*",
         "@inf.codes/ui": "workspace:*",
         "@inf.codes/ui-runtime": "workspace:*",
         "katex": "0.19.4",
@@ -256,6 +258,7 @@
       "name": "@inf.codes/composer",
       "dependencies": {
         "@iconify-icons/ph": "2.0.0",
+        "@inf.codes/plugin-inf-control": "workspace:*",
         "@inf.codes/ui": "workspace:*",
         "@inf.codes/ui-runtime": "workspace:*",
         "react": "catalog:",
@@ -410,7 +413,7 @@
     },
     "plugins/inf-control": {
       "name": "@inf.codes/plugin-inf-control",
-      "version": "1.4.3",
+      "version": "1.5.0",
       "dependencies": {
         "@iconify-icons/ph": "2.0.0",
         "@inf.codes/plugin-sdk": "workspace:*",

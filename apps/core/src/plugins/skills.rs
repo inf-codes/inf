@@ -48,6 +48,7 @@ impl Definition {
                     && !method.starts_with("provider.")
                     && !method.starts_with("worker.")
                     && method != "tool.run"
+                    && method != "peer.handle"
                     && !m.is_context_method(method)
                     && !m.is_admission(method)
                     && !m.is_scheduler(method)

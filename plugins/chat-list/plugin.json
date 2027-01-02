@@ -1,6 +1,6 @@
 {
   "id": "inf.chat-list",
-  "version": "1.5.4",
+  "version": "1.6.0",
   "minAppVersion": "1.3.0",
   "name": "Chat list",
   "description": "Browse project chats in the sidebar.",
@@ -27,6 +27,7 @@
     "chats.read",
     "turns.read",
     "network.read",
+    "rpc:inf.inf-control/relations",
     "rpc:inf.files/branch",
     "rpc:inf.provider-codex/limits",
     "rpc:inf.provider-antigravity/limits",

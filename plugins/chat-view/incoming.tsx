@@ -1,8 +1,8 @@
 import send from "@iconify-icons/ph/arrow-bend-up-right";
-import link from "@iconify-icons/ph/arrow-up-right";
+import linkIcon from "@iconify-icons/ph/arrow-up-right";
 import chats from "@iconify-icons/ph/chats";
 import info from "@iconify-icons/ph/info";
-
+import { AgentIcon } from "@inf.codes/plugin-inf-control/agent-mention";
 import { StreamingResponse } from "@inf.codes/ui/agents/streaming-response";
 import { Button } from "@inf.codes/ui/components/button";
 import {
@@ -10,7 +10,7 @@ import {
   DialogContent,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
-import { ChevronRight } from "@inf.codes/ui/components/icons";
+import { ChevronRight, Laptop } from "@inf.codes/ui/components/icons";
 import { Label } from "@inf.codes/ui/components/label";
 import {
   NativeSelect,
@@ -37,6 +37,7 @@ import { Action, Copy } from "./actions";
 import { useDisclosure } from "./disclosure";
 import type { Delivery } from "./history";
 import { Markdown } from "./markdown";
+import { MentionText, useReport } from "./mentions";
 
 type Origin = NonNullable<Turn["origin"]>;
 type Props = { message: Message; openChat: Selection["openChat"] };
@@ -273,6 +274,78 @@ export function ControlMessage({
   const { t: tr } = useI18n("ui");
   const { state } = useCore();
   const source = state?.chats.find((c) => c.id === delivery.chatId);
+  const { task, link } = useReport(delivery.taskId);
+  const { open, onOpenChange } = useDisclosure(
+    { id: message.turnId, chatId: message.chatId },
+    "report",
+    [message.id],
+  );
+  const body = useId();
+  if (task && delivery.label !== "Task from") {
+    const handle = task.step.mention.slice(1);
+    const computer = task.step.computer?.slice(1);
+    const destination = computer ? link : source;
+    return (
+      <article
+        data-slot="message"
+        data-from="incoming"
+        data-delivery=""
+        data-agent-report=""
+        className="min-w-0"
+      >
+        <div className="flex items-center gap-2 text-xs text-muted-foreground">
+          <button
+            type="button"
+            className="flex min-h-7 min-w-0 items-center gap-1.5 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-10"
+            aria-controls={body}
+            aria-expanded={open}
+            onClick={() => onOpenChange(!open)}
+          >
+            <ChevronRight
+              className={open ? "size-3.5 rotate-90" : "size-3.5"}
+              aria-hidden
+            />
+            <AgentIcon providerId={task.step.providerId} />
+            <bdi className="truncate font-medium text-secondary-foreground">
+              {handle}
+            </bdi>
+            {computer && (
+              <>
+                <Laptop aria-hidden className="size-3.5" />
+                <bdi className="truncate">{link?.name ?? computer}</bdi>
+              </>
+            )}
+            <span className="shrink-0">{tr("Report")}</span>
+          </button>
+          {destination && (
+            <button
+              type="button"
+              className="flex min-h-7 items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-10"
+              title={destination.title}
+              aria-label={tr("Open subchat · {title}", {
+                title: destination.title,
+              })}
+              onClick={() => openChat(destination.id, link?.peer)}
+            >
+              <Icon glyph={linkIcon} size={13} />
+            </button>
+          )}
+        </div>
+        <div id={body} hidden={!open}>
+          <p
+            dir="auto"
+            className="select-text whitespace-pre-wrap text-(length:--text-message) leading-relaxed [overflow-wrap:anywhere]"
+          >
+            <MentionText text={message.text} />
+          </p>
+          <div className="flex items-center">
+            <Copy text={message.text} label={tr("Copy incoming message")} />
+            <TaskId id={delivery.taskId} compact />
+          </div>
+        </div>
+      </article>
+    );
+  }
   return (
     <article
       data-slot="message"
@@ -293,7 +366,7 @@ export function ControlMessage({
             <bdi dir="auto" className="truncate">
               {source.title}
             </bdi>
-            <Icon glyph={link} size={12} />
+            <Icon glyph={linkIcon} size={12} />
           </button>
         ) : (
           <span className="min-w-0 truncate">
@@ -312,7 +385,7 @@ export function ControlMessage({
         dir="auto"
         className="select-text whitespace-pre-wrap text-(length:--text-message) leading-relaxed"
       >
-        {message.text}
+        <MentionText text={message.text} />
       </p>
     </article>
   );
@@ -387,7 +460,7 @@ export function Incoming({
                 <TaskId id={origin.taskId} />
                 {source ? (
                   <Action
-                    glyph={link}
+                    glyph={linkIcon}
                     label={tr("Open source chat")}
                     onClick={() => openSource(origin)}
                   />

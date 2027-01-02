@@ -2,6 +2,18 @@
 
 Inf Control is an optional [combined plugin](../../packages/plugin-sdk/README.md#release-a-server-and-ui-together). [One manifest](plugin.json) describes the server, migrations, tool, worker and React views. Its ID is `inf.inf-control`. Turn it on or off in **Plugins** on the selected computer.
 
+## Mention an agent
+
+Type `@` in the composer. Choose a provider for its default model or choose a model from its catalog. A unique short name also works. If two models share a name, select the intended entry in the menu. Add a paired computer after the agent to run just that step there.
+
+> Посмотри погоду в Туле через @Neon, и сократи сводку до 1 предложения через @Astra на @Macbook.
+
+Here Neon and Astra stand for names in your catalogs. The computer must be online and have Inf Control and the target provider enabled. The model selected in the composer coordinates the request using the `inf_control` tool. Neon runs in a child of the current chat. Once its report arrives, the coordinator can give Astra the relevant result on Macbook. The final answer appears in the original conversation. Expand a report to read it, or use **Subchats** to visit the worker and return to the parent. Copying a mention keeps its original `@` text.
+
+Mentioned agents run read-only. Another computer uses its own Personal workspace. It receives the task the coordinator writes, without your project path, conversation history or attachments. Each assignment and each returned report starts a model turn and counts toward the chain limit. A message can have up to eight steps. Plan mode and Freehand require a different workflow. Use the reviewed action below for Freehand.
+
+Use **Chat tasks** to stop a chain. You can ask for an update from the same agent, for example “Уже есть сводка от @Astra?” The coordinator can check the assignment with `tasks` and keep waiting for the result. A different request in the parent chat prevents the previous report from starting another step. A disconnected computer never causes the task to move to a different device.
+
 ## Use it
 
 - Ask the agent to delegate work to an existing chat or start a new worker. For example, ask it to have a separate chat inspect a failing test and report its findings. Each delivery starts a model turn and may cost money.
@@ -33,4 +45,4 @@ A SQLite database stores settings, assignments, delivery history and pending rev
 
 ## Verify
 
-From the repository root, build the server and frontend, then run `bun test ./apps/core/tests/inf-control.test.ts ./packages/ui-runtime/tests/inf-control.browser.ts` with Chrome installed. Run `bun run plugin:pack plugins/inf-control` to sign both parts for a trusted catalog.
+From the repository root, build the server and frontend, then run `bun test ./apps/core/tests/inf-control.test.ts ./apps/core/tests/composer-mentions.test.ts ./packages/ui-runtime/tests/inf-control.browser.ts ./packages/ui-runtime/tests/composer-mentions.browser.ts` with Chrome installed. The paired computer tests use an isolated relay and simulated providers. Run `bun run plugin:pack plugins/inf-control` to sign both parts for a trusted catalog.

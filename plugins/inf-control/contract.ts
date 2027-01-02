@@ -213,8 +213,9 @@ const catalogMethods = new Map([
   [freehand, "catalog"],
 ]);
 
-export async function models(s: Call, provider: string) {
-  if (s.origin.tool?.providerId === provider) return s.origin.tool.models ?? [];
+export async function models(s: State & { origin?: Origin }, provider: string) {
+  if (s.origin?.tool?.providerId === provider)
+    return s.origin.tool.models ?? [];
   const method = catalogMethods.get(provider);
   if (!method) return [];
   const result = await s.ctx.rpc.call<{

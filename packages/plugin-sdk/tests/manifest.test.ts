@@ -146,15 +146,25 @@ test("automatic turn hooks are private server declarations paired with a grant",
         context: { method: "hook" },
         admission: { method: "hook" },
       },
-      ...["provider.run", "worker.check", "tool.run", "not a method"].map(
-        (method) => ({
-          [field]: { method },
-          methods: [method],
-        }),
-      ),
+      ...[
+        "provider.run",
+        "worker.check",
+        "tool.run",
+        "peer.handle",
+        "not a method",
+      ].map((method) => ({
+        [field]: { method },
+        methods: [method],
+      })),
       ...(field === "context" || field === "queuePolicy"
         ? [{ provider: { id: manifest.id, name: "Test" } }]
         : []),
+      {
+        [field]: {
+          method: "hook",
+          selectedOnly: field === "context" ? "yes" : true,
+        },
+      },
       ...(field === "queuePolicy"
         ? [
             { optional: true },

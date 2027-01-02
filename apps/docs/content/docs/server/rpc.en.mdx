@@ -58,6 +58,12 @@ const titles = await ctx.rpc.call<string[]>({
 
 The type argument tells your editor what to expect. Check responses from independently updated dependencies. Core rejects cycles and bounds the chain at eight members. [Caller restrictions](/en/permissions) continue to apply in nested calls.
 
+## Call a paired computer [#peers]
+
+A trusted server plugin can use `ctx.peers.list()` with `peers.read` to find paired computers. Pass the selected `ExecutionPeer`'s `deviceId` and `fingerprint` with a `params` object to `ctx.peers.call({ deviceId, fingerprint, params })`. This requires `peers.call`. Core routes the request to the same plugin on that computer.
+
+On the receiving computer, declare the `peer.handle` method and the `peers.receive` permission. Use `ctx.peers.register` to register a handler accepting `{ peer, params }`. Core supplies the sender identity in `peer`. Validate `params` before using it.
+
 ## Lifetime
 
 Each invocation gets a fresh QuickJS process. Module variables disappear. `await ctx.runtime.sessionId()` returns the ID of this activation. Use it for transient caches, and keep persistent data in [values or SQLite](/en/server/storage). Re-enabling a plugin or restarting changes this ID. It carries no authentication authority.

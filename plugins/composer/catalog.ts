@@ -16,7 +16,7 @@ interface Catalog {
 type Core = ReturnType<typeof useCore>;
 type Metadata = Core["metadata"];
 
-function readCatalog(
+export function readCatalog(
   metadata: Metadata,
   query: Core["query"],
   key: string,
@@ -43,7 +43,10 @@ function readCatalog(
 export function catalogScopes({
   metadata,
   state,
-}: Pick<Core, "metadata" | "state">) {
+}: {
+  metadata: Metadata;
+  state: Pick<NonNullable<Core["state"]>, "plugins" | "identity"> | null;
+}) {
   const keys: [string, string][] = [];
   const warm: [string, string][] = [];
   const clear: string[] = [];

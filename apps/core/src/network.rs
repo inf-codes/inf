@@ -217,6 +217,9 @@ impl Core {
             return Err(Error::invalid("Expected params object"));
         }
         match method {
+            "internal.plugin.call" if peer.role == Role::Node => {
+                self.receive_plugin_call(&peer, field(&params, "plugin")?, params["params"].clone())
+            }
             "internal.jobs.ready" | "internal.jobs.stage" | "internal.jobs.activate"
                 if peer.role == Role::Node =>
             {
@@ -247,6 +250,48 @@ impl Core {
         }
     }
 
+    pub(crate) fn plugin_peers(&self) -> Result<Value> {
+        let mut network = self.network_list()?;
+        let mut peers = network["peers"].take();
+        if let Some(items) = peers.as_array_mut() {
+            items.retain(|p| p["role"] == "node");
+        }
+        Ok(peers)
+    }
+
+    // Unlike public client RPC, a server can reach only its own private
+    // handler. Never accept a plugin ID, origin or method from its payload.
+    pub(crate) fn plugin_peer_call(&self, plugin: &str, args: &Value) -> Result<Value> {
+        let node = self.0.mesh.node().ok_or_else(denied)?;
+        let id = field(args, "deviceId")?;
+        let fingerprint = field(args, "fingerprint")?;
+        if !args["params"].is_object() {
+            return Err(Error::invalid("Expected peer request object"));
+        }
+        let reply = node.request_node(
+            id,
+            fingerprint,
+            json!({
+                "method":"internal.plugin.call",
+                "params":{"plugin":plugin,"params":args["params"]}
+            }),
+        )?;
+        if self.execution_peer(id)?.fingerprint != fingerprint {
+            return Err(denied());
+        }
+        Self::remote_result(&reply).cloned()
+    }
+
+    fn remote_result(reply: &Value) -> Result<&Value> {
+        reply.get("result").ok_or_else(|| {
+            let error = &reply["error"];
+            Error::new(
+                error["code"].as_str().unwrap_or("remote_error"),
+                error["message"].as_str().unwrap_or("Invalid response"),
+            )
+        })
+    }
+
     pub(crate) fn remote(&self, id: &str, method: &str, params: Value) -> Result<Value> {
         let node = self.0.mesh.node().ok_or_else(denied)?;
         let peer = device(&node, id)?;
@@ -254,13 +299,7 @@ impl Core {
             return Err(denied());
         }
         let reply = node.request(id, json!({"method":method,"params":params}))?;
-        let Some(value) = reply.get("result") else {
-            let error = &reply["error"];
-            return Err(Error::new(
-                error["code"].as_str().unwrap_or("remote_error"),
-                error["message"].as_str().unwrap_or("Invalid response"),
-            ));
-        };
+        let value = Self::remote_result(&reply)?;
         if method == "state.snapshot" {
             let db = self.0.db.read()?;
             let network: String =

@@ -1,4 +1,5 @@
 import { type Attachment, caption, checkIncoming, size } from "./files";
+import { type Mention, moveMentions } from "./mentions";
 
 export type Options = {
   model?: string;
@@ -10,6 +11,7 @@ export type Options = {
 };
 export type Draft = Options & {
   text: string;
+  mentions?: Mention[];
   attachments: Attachment[];
   operation?: {
     id: string;
@@ -43,6 +45,7 @@ function withoutFiles(draft: Draft) {
   return {
     ...draft,
     text,
+    mentions: draft.mentions && moveMentions(draft.text, text, draft.mentions),
     attachments: [],
     operation: undefined,
     missingAttachments: true,
@@ -75,6 +78,15 @@ export class Drafts {
           draft = {
             text: saved.text,
             error: saved.missingAttachments === true ? reattach : undefined,
+            mentions: Array.isArray(saved.mentions)
+              ? saved.mentions.filter(
+                  (m: Mention) =>
+                    Number.isInteger(m?.start) &&
+                    Number.isInteger(m.end) &&
+                    (m.target?.kind === "agent" ||
+                      m.target?.kind === "computer"),
+                )
+              : undefined,
             attachments: saved.attachments,
             model: typeof saved.model === "string" ? saved.model : undefined,
             effort: typeof saved.effort === "string" ? saved.effort : undefined,
@@ -138,6 +150,7 @@ export class Drafts {
     // never a permission or a request for the previous folder.
     const {
       text,
+      mentions,
       attachments,
       selectedProvider,
       model,
@@ -150,6 +163,7 @@ export class Drafts {
     this.set(from, { text: "", attachments: [] });
     this.set(to, {
       text,
+      mentions,
       attachments,
       selectedProvider,
       model,

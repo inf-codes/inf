@@ -60,6 +60,7 @@ import {
   insertInline,
   VoiceDraft,
 } from "./inline-files";
+import { mentionText, moveMentions } from "./mentions";
 import { ModelButton } from "./model-button";
 import { type Choice, codex, freehand, notes, usesAcp } from "./models";
 import { Destination, Usage, useDevice } from "./options";
@@ -74,6 +75,7 @@ import { useProvider } from "./provider";
 import { Queue } from "./queue";
 import { type Trigger, trigger, useSuggestions } from "./suggestions";
 import { needsUpload, uploadAttachments } from "./uploads";
+import { control, useMentions } from "./use-mentions";
 
 type Preference = {
   providerId: string;
@@ -263,6 +265,8 @@ function Editor({
     (turn && unconfirmedStop === turn.id)
   );
   const locked = readOnly || recording;
+  const routing = useMentions(waiting ? "" : draft.text, draft.mentions);
+  const inline = !!(draft.attachments.length || routing.mentions.length);
   const attachmentsLocked = readOnly || waiting || capture === "overlay";
   const canSend =
     !reading &&
@@ -274,6 +278,7 @@ function Editor({
     (!isCodex || editable);
   const enabled =
     canSend &&
+    !routing.pending &&
     (!!draft.text.trim() || !!draft.attachments.length) &&
     length <= 4096;
   const usage =
@@ -287,6 +292,17 @@ function Editor({
   }
   function edit(changes: Partial<Draft>) {
     undo.current = undefined;
+    const before = store.get(draftKey);
+    if (
+      changes.text !== undefined &&
+      before.mentions &&
+      !("mentions" in changes)
+    )
+      changes.mentions = moveMentions(
+        before.text,
+        changes.text,
+        before.mentions,
+      );
     patch({ error: undefined, operation: undefined, ...changes });
   }
   function setPermission(next: Permission) {
@@ -326,7 +342,7 @@ function Editor({
       field.readOnly ||
       locked ||
       waiting ||
-      !draft.attachments.length ||
+      !inline ||
       store.get(draftKey) !== draft
     )
       return false;
@@ -337,6 +353,11 @@ function Editor({
       prior,
       field.selectionEnd,
       backward ? "backward" : "forward",
+      routing.mentions.filter(
+        (m) =>
+          current?.offset !== m.start ||
+          draft.mentions?.some((choice) => choice.start === m.start),
+      ),
     );
     if (!next) return false;
     edit({ text: next.text, attachments: next.attachments });
@@ -363,17 +384,18 @@ function Editor({
   });
   useEffect(() => {
     const field = input.current;
-    if (!field || !draft.attachments.length) return;
+    if (!field || !inline) return;
     const beforeInput = (event: Event) => nativeDelete(event as InputEvent);
     field.addEventListener("beforeinput", beforeInput);
     return () => field.removeEventListener("beforeinput", beforeInput);
-  }, [draft.attachments.length]);
+  }, [inline]);
 
   const steerEligible =
     running &&
     turn.canSteer === true &&
     isCodex &&
-    !draft.attachments.length &&
+    !inline &&
+    !routing.problem &&
     !!draft.text.trim() &&
     !/(?:^|\s)\$[\p{L}_]/u.test(draft.text);
   async function send(answer?: string, steer = false) {
@@ -388,6 +410,20 @@ function Editor({
       (steer && !steerEligible)
     )
       return;
+    if (!waiting && routing.problem) {
+      close();
+      patch({ error: routing.problem });
+      return;
+    }
+    if (
+      routing.steps.length &&
+      (draft.promptMode === "plan" || isFreehand || providerId === notes)
+    ) {
+      patch({
+        error: tr("Choose a standard agent outside plan mode to delegate."),
+      });
+      return;
+    }
     const attachments = draft.attachments;
     const text =
       answer ??
@@ -491,6 +527,33 @@ function Editor({
             );
           staging = false;
         }
+        let contextRef: { plugin: string; id: string } | undefined;
+        if (routing.steps.length) {
+          staging = true;
+          const prepared = await query<{ id: string }>("plugin.call", {
+            plugin: control,
+            method: "prepare",
+            params: {
+              chatId: destination,
+              providerId,
+              operationId: operation.id,
+              text,
+              steps: routing.steps,
+            },
+          });
+          if (
+            !prepared?.id ||
+            !mounted.current ||
+            store.get(draftKey).operation?.id !== operation.id
+          )
+            throw Error("Return to this draft to finish sending.");
+          if (isCodex && !access.current())
+            throw Error(
+              "Permissions changed. Check this draft before sending.",
+            );
+          contextRef = { plugin: control, id: prepared.id };
+          staging = false;
+        }
         const result = await plugin<{ id: string; chatId?: string }>(
           "inf.conversation",
           operation.method,
@@ -499,6 +562,7 @@ function Editor({
             providerId,
             text,
             operationId: operation.id,
+            ...(contextRef && { contextRef }),
             ...(files.length ? { attachments: files } : {}),
             ...(isCodex || isAcp
               ? {
@@ -896,6 +960,7 @@ function Editor({
   }
 
   const suggestions = useSuggestions({
+    targets: routing.targets,
     acpCommands: catalog.commands,
     workspaceId,
     current,
@@ -910,8 +975,53 @@ function Editor({
     plan: isCodex && (!!draft.promptMode || (catalog.selected?.plan ?? true)),
     planned: !!draft.promptMode,
     close,
-    select: ({ file, action, skill, command }) => {
+    select: ({ file, action, skill, command, target }) => {
       if (locked) return;
+      if (target && current) {
+        const { offset, token } = current;
+        if (draft.text.slice(offset, offset + token.length) !== token) return;
+        const handle = mentionText(target, token.slice(1));
+        const computer = target.kind === "agent" && target.computer;
+        const suffix = draft.text.slice(offset + token.length);
+        const device =
+          computer &&
+          !routing.mentions.some(
+            (m) =>
+              m.target.kind === "computer" &&
+              m.target.id === computer.id &&
+              (m.start >= offset ||
+                !routing.mentions.some(
+                  (item) => item.target.kind === "agent" && item.start < offset,
+                )),
+          )
+            ? mentionText(computer, "")
+            : "";
+        const inserted =
+          handle +
+          (device ? " " + device : "") +
+          (/^[\s.,!?]/.test(suffix) ? "" : " ");
+        const text = draft.text.slice(0, offset) + inserted + suffix;
+        const end = offset + handle.length;
+        const mentions = moveMentions(draft.text, text, draft.mentions).filter(
+          (m) => m.start !== offset,
+        );
+        mentions.push({ start: offset, end, target });
+        if (computer && device)
+          mentions.push({
+            start: end + 1,
+            end: end + 1 + device.length,
+            target: computer,
+          });
+        edit({ text, mentions });
+        undo.current = {
+          before: draft,
+          after: store.get(draftKey),
+          caret: offset + token.length,
+        };
+        close();
+        focus(offset + inserted.length);
+        return;
+      }
       if (file?.kind === "file") {
         void attach(file.path, current);
         return;
@@ -1059,6 +1169,20 @@ function Editor({
             className="min-w-0 inert:invisible"
           >
             {!recording && suggestions.list}
+            <span className="sr-only" aria-live="polite" aria-atomic="true">
+              {routing.pending
+                ? routing.problem
+                : routing.steps.length > 0 &&
+                  tr("Selected agents in order · {agents}", {
+                    agents: routing.steps
+                      .map((step) =>
+                        [step.mention, step.device?.mention]
+                          .filter(Boolean)
+                          .join(" "),
+                      )
+                      .join(", "),
+                  })}
+            </span>
             {turn && unconfirmedStop === turn.id && (
               <div
                 role="alert"
@@ -1271,6 +1395,7 @@ function Editor({
                   rows={1}
                   aria-label={waiting ? tr("Reply") : tr("Message")}
                   aria-invalid={length > 4096}
+                  aria-busy={routing.pending || undefined}
                   aria-autocomplete={waiting ? undefined : "list"}
                   aria-controls={
                     suggestions.active ? "composer-suggestions" : undefined
@@ -1339,6 +1464,7 @@ function Editor({
                       edit({
                         text: before.text,
                         attachments: before.attachments,
+                        mentions: before.mentions,
                       });
                       focus(caret);
                       return;
@@ -1409,11 +1535,12 @@ function Editor({
                     input,
                   }}
                 />
-                {!!draft.attachments.length && !composing && (
+                {inline && !composing && (
                   <InlineFiles
                     input={input}
                     text={draft.text}
                     attachments={draft.attachments}
+                    mentions={routing.mentions}
                   />
                 )}
               </div>
@@ -1561,6 +1688,7 @@ function Editor({
                         <VoiceDraft
                           text={draft.text}
                           attachments={draft.attachments}
+                          mentions={routing.mentions}
                         />
                       ),
                       attachment: !waiting && (

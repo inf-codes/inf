@@ -30,6 +30,7 @@ import {
   transcript,
   useHistory,
 } from "./history";
+import { MentionProvider } from "./mentions";
 import { SelectionActions } from "./selection";
 import { TurnRow } from "./turn";
 
@@ -150,7 +151,16 @@ export function Timeline(props: Surface) {
   const reader = useHistory(props.chat);
   if (!reader.history.rows.length && !reader.history.hasMore)
     return <EmptyChat archived={props.chat.archived} />;
-  return <Feed {...props} {...reader} />;
+  return (
+    <MentionProvider
+      chatId={props.chat.id}
+      active={reader.history.rows.some(
+        (row) => row.delivery || row.messages.some((m) => m.text.includes("@")),
+      )}
+    >
+      <Feed {...props} {...reader} />
+    </MentionProvider>
+  );
 }
 
 function Feed({

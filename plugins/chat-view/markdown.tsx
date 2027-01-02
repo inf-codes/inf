@@ -2,7 +2,9 @@ import { Button } from "@inf.codes/ui/components/button";
 import { forwardChatWheel } from "@inf.codes/ui/lib/chat-wheel";
 import { useI18n } from "@inf.codes/ui-runtime";
 import {
+  Children,
   createContext,
+  createElement,
   memo,
   type ReactNode,
   useContext,
@@ -12,6 +14,7 @@ import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Code } from "./code";
 import { equations } from "./math";
+import { LiteralText, MentionText } from "./mentions";
 
 const Syntax = createContext<{
   streaming: boolean;
@@ -107,7 +110,11 @@ function scrollTable(node: HTMLDivElement | null) {
 }
 
 const components: Components = {
-  a: ({ href, children }) => <LinkText url={href}>{children}</LinkText>,
+  a: ({ href, children }) => (
+    <LinkText url={href}>
+      <LiteralText>{children}</LiteralText>
+    </LinkText>
+  ),
   img: ({ alt }) => <span className="text-dim">[{alt || "Image"}]</span>,
   pre: ({ node, children }) => {
     const child = node?.children[0];
@@ -145,6 +152,47 @@ const components: Components = {
   ),
 };
 
+// Decorate only Markdown prose. Code, math, links and image alt text keep
+// their original meaning. Never rewrite the source or its activity offsets.
+const prose: Components = {
+  ...components,
+  ...Object.fromEntries(
+    [
+      "p",
+      "strong",
+      "em",
+      "del",
+      "li",
+      "td",
+      "th",
+      "h1",
+      "h2",
+      "h3",
+      "h4",
+      "h5",
+      "h6",
+    ].map((tag) => [
+      tag,
+      ({
+        node: _,
+        children,
+        ...rest
+      }: React.HTMLAttributes<HTMLElement> & { node?: unknown }) =>
+        createElement(
+          tag,
+          rest,
+          Children.map(children, (child) =>
+            typeof child === "string" && child.includes("@") ? (
+              <MentionText text={child} />
+            ) : (
+              child
+            ),
+          ),
+        ),
+    ]),
+  ),
+};
+
 export const Markdown = memo(function Markdown({
   text,
   answer = false,
@@ -177,7 +225,7 @@ export const Markdown = memo(function Markdown({
       <Syntax.Provider value={{ streaming, math, disclosureId }}>
         <ReactMarkdown
           remarkPlugins={math ? [remarkGfm, math.syntax] : [remarkGfm]}
-          components={components}
+          components={answer && text.includes("@") ? prose : components}
         >
           {math?.text ?? text}
         </ReactMarkdown>

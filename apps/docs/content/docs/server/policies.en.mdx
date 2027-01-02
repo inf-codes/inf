@@ -49,3 +49,9 @@ ctx.rpc.handle("context", async (input) => {
 ```
 
 Return `{ text }` with up to 3,900 Unicode characters within two seconds. An empty string contributes nothing. Core sends up to eight successful responses as `input.pluginContext` to the provider, skipping failures. A job receives only its owner's context. The saved message stays unchanged. Providers can retain context in their sessions, so keep secrets out. See [Memory](https://github.com/inf-codes/inf/tree/main/plugins/memory).
+
+### Context for a selected turn
+
+To run a hook only when the user selects its plugin, declare `"context": { "method": "context", "selectedOnly": true }`. A trusted client can prepare a selection in the plugin's own storage and pass an opaque `contextRef: { plugin, id }` to `turns.start` or `turns.queue`. The ID accepts 1–128 ASCII letters, digits, hyphens and underscores.
+
+The hook receives the ID in `contextRef` and the selected `providerId`. Validate the selection against the chat, provider and expiry. Core passes this ID only to the selected hook and its own `tool.run`. If the selected context is unavailable, the turn fails before the provider runs. See [Inf Control](https://github.com/inf-codes/inf/tree/main/plugins/inf-control) for a workflow with composer mentions.

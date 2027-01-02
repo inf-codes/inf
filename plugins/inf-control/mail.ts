@@ -14,6 +14,8 @@ import {
   ref,
   type State,
 } from "./contract.ts";
+import { contextRef, type Stage, stageFor } from "./routes.ts";
+import { type Progress, quoteSkills, runOn } from "./workers.ts";
 
 type Assignment = {
   taskId: string;
@@ -69,6 +71,8 @@ export async function replyTarget(s: Call, source: Delivery | null) {
     params: [taskId, origin.chatId, origin.chatId],
   });
   if (!row) fail("This chat is not a participant", "not_assigned");
+  if (await stageFor(s, taskId))
+    fail("This assignment returns its result automatically.", "not_assigned");
   const worker = row.worker === origin.chatId;
   if (origin.tool && (worker || source) && source?.taskId !== row.taskId)
     fail("Reply on the turn assigned to this task.", "not_assigned");
@@ -136,16 +140,24 @@ async function wake(s: State) {
 }
 
 export async function deliver(
-  s: Call,
+  s: State & {
+    args: Call["args"];
+    origin: {
+      chatId: string;
+      turn?: Pick<Turn, "id">;
+      tool?: Call["origin"]["tool"];
+    };
+  },
   chainId: string,
   target: Chat,
   agent: { providerId: string; model?: string; previousTurn: string | null },
   task?: Assignment,
+  stage?: Stage,
 ) {
   const { ctx, origin, policy, args } = s;
   if (target.id === origin.chatId || target.archived)
     fail("Choose a different, unarchived chat");
-  const taskId = task?.taskId ?? (await random(ctx));
+  const taskId = task?.taskId ?? stage?.taskId ?? (await random(ctx));
   const now = Date.now();
   if (!task) {
     await ctx.db.run({
@@ -155,7 +167,9 @@ export async function deliver(
         chainId,
         origin.chatId,
         target.id,
-        args.action === "start" && policy.autoArchive ? policy.revision : null,
+        args.action === "start" && policy.autoArchive && !stage?.peer
+          ? policy.revision
+          : null,
         target.revision,
       ],
     });
@@ -207,7 +221,12 @@ export async function deliver(
   return {
     status,
     taskId,
-    chatId: origin.tool ? ref(s, "chat", target.id) : target.id,
+    chatId: stage?.peer
+      ? undefined
+      : origin.tool
+        ? ref(s, "chat", target.id)
+        : target.id,
+    ...(stage && !task && { automaticReport: true }),
   };
 }
 
@@ -224,9 +243,30 @@ async function update(
   return changed.changes > 0;
 }
 
+async function claim(s: State, row: Delivery) {
+  const changed = await s.ctx.db.run({
+    sql: `UPDATE deliveries SET status='starting' WHERE seq=? AND status='pending'
+      AND EXISTS(SELECT 1 FROM chains c,policy p WHERE c.id=deliveries.chainId AND c.epoch=p.epoch AND c.session=? AND c.stopped=0 AND c.expiresAt>?)`,
+    params: [row.seq, s.session, Date.now()],
+  });
+  if (changed.changes) row.status = "starting";
+  return !!changed.changes;
+}
+
 async function admit(s: State, row: Delivery) {
   const { ctx } = s;
   try {
+    const stage = await stageFor(s, row.taskId);
+    if (stage && row.assignment) {
+      if (!(await claim(s, row))) return "pending";
+      const turn = await runOn<{ id: string }>(s, stage, {
+        action: "submit",
+        message: row.text,
+      });
+      if (!(await update(s, row, "admitted", turn.id)))
+        await runOn(s, stage, { action: "cancel" });
+      return "admitted";
+    }
     const predecessor = await ctx.db.get<{
       status: string;
       turnId: string | null;
@@ -248,13 +288,7 @@ async function admit(s: State, row: Delivery) {
       return "failed";
     }
     if (running(last)) return "pending";
-    const claim = await ctx.db.run({
-      sql: `UPDATE deliveries SET status='starting' WHERE seq=? AND status='pending'
-   AND EXISTS(SELECT 1 FROM chains c,policy p WHERE c.id=deliveries.chainId AND c.epoch=p.epoch AND c.session=? AND c.stopped=0 AND c.expiresAt>?)`,
-      params: [row.seq, s.session, Date.now()],
-    });
-    if (!claim.changes) return "pending";
-    row.status = "starting";
+    if (!(await claim(s, row))) return "pending";
     const turn = await ctx.turns.start({
       chatId: row.recipient,
       expectedLastTurnId: last?.id ?? null,
@@ -263,7 +297,8 @@ async function admit(s: State, row: Delivery) {
       model: row.model ?? undefined,
       permission: row.providerId === freehand ? "full" : "read-only",
       operationId: `control/${row.taskId}/${row.seq}`,
-      text: `[Inf Control · ${row.assignment ? "assignment" : "message"} · task ${row.taskId} · from ${ref(s, "chat", row.sender)}]\n${row.providerId === freehand ? "$inf.inf-control:delegate\n" : ""}${row.text}`,
+      ...(stage && { contextRef: contextRef(stage.reportKey) }),
+      text: `[Inf Control · ${row.assignment ? "assignment" : "message"} · task ${row.taskId} · from ${ref(s, "chat", row.sender)}]\n${row.providerId === freehand ? "$inf.inf-control:delegate\n" : ""}${stage ? quoteSkills(row.text) : row.text}`,
     });
     if (!(await update(s, row, "admitted", turn.id)))
       await ctx.turns.cancel({ turnId: turn.id });
@@ -276,6 +311,12 @@ async function admit(s: State, row: Delivery) {
     await update(s, row, "failed");
     return "failed";
   }
+}
+
+async function cancel(s: State, row: Delivery) {
+  const stage = row.assignment && (await stageFor(s, row.taskId));
+  if (stage) return runOn<Progress>(s, stage, { action: "cancel" });
+  if (row.turnId) return s.ctx.turns.cancel({ turnId: row.turnId });
 }
 
 export async function stop(s: State, taskId: string) {
@@ -294,9 +335,7 @@ export async function stop(s: State, taskId: string) {
     params: [task.chainId],
   });
   for (const row of rows) {
-    const turn = row.turnId
-      ? await ctx.turns.cancel({ turnId: row.turnId }).catch(() => null)
-      : null;
+    const turn = await cancel(s, row).catch(() => null);
     await update(
       s,
       row,
@@ -348,6 +387,90 @@ async function archive(s: State) {
   }
 }
 
+// A worker may finish before the coordinator's tool call has returned. Only
+// resume the exact parent turn, never interrupt a newer user request.
+async function collect(s: State, row: Delivery, stage: Stage) {
+  const { ctx } = s;
+  const parent = await ctx.turns.last({ chatId: row.sender });
+  // A newer question can check on the running assignment. Wait until it
+  // finishes so an arriving report cannot race its answer or start twice.
+  if (running(parent)) return;
+  if (
+    parent?.status !== "completed" ||
+    (parent.id !== stage.sourceTurn &&
+      !(await ctx.db.get({
+        sql: "SELECT 1 FROM status_checks WHERE taskId=? AND turnId=?",
+        params: [stage.taskId, parent.id],
+      })))
+  ) {
+    await cancel(s, row).catch(() => null);
+    await update(s, row, "stopped");
+    return;
+  }
+  const progress = await runOn<Progress>(s, stage, { action: "poll" }).catch(
+    (e: unknown) => {
+      if (
+        e instanceof PluginError &&
+        [
+          "peer_offline",
+          "transport_busy",
+          "transport_io",
+          "remote_response_failed",
+          "offline",
+          "timeout",
+          "outcome_unknown",
+          "unavailable",
+        ].includes(e.code)
+      )
+        return null;
+      return { status: "interrupted", result: undefined };
+    },
+  );
+  if (
+    !progress ||
+    ["queued", "running", "waiting_for_input"].includes(progress.status)
+  )
+    return;
+  const target = await ctx.chats.get({ chatId: row.sender });
+  const task = await ctx.db.get<Assignment>({
+    sql: "SELECT * FROM assignments WHERE taskId=?",
+    params: [row.taskId],
+  });
+  if (!task || !row.turnId || target.archived) {
+    await update(s, row, "stopped");
+    return;
+  }
+  const result = progress.status === "completed" && progress.result;
+  const status = result
+    ? "completed"
+    : progress.status === "cancelled"
+      ? "cancelled"
+      : "failed";
+  if (!(await update(s, row, status))) return;
+  await deliver(
+    {
+      ...s,
+      origin: { chatId: row.recipient, turn: { id: row.turnId } },
+      args: {
+        action: "reply",
+        message:
+          result ||
+          "The selected agent did not return a result. The assignment has stopped.",
+        final: !!result,
+      },
+    },
+    row.chainId,
+    target,
+    {
+      providerId: parent.providerId,
+      model: parent.model ?? undefined,
+      previousTurn: parent.id,
+    },
+    task,
+    stage,
+  );
+}
+
 export async function reconcile(s: State) {
   const { ctx, session, policy } = s;
   const deliveries = await ctx.db.all<
@@ -366,6 +489,19 @@ export async function reconcile(s: State) {
       continue;
     }
     if (row.status === "admitted" && row.turnId) {
+      const stage = row.assignment && (await stageFor(s, row.taskId));
+      if (stage) {
+        if (
+          row.stopped ||
+          row.epoch !== policy.epoch ||
+          row.expiresAt <= Date.now()
+        ) {
+          await cancel(s, row).catch(() => null);
+          await update(s, row, "stopped");
+        } else
+          await collect(s, row, stage).catch(() => update(s, row, "failed"));
+        continue;
+      }
       const turn = await ctx.turns
         .get({ turnId: row.turnId })
         .catch(() => null);
@@ -397,6 +533,8 @@ export async function history(s: State, call?: Call) {
     Delivery & {
       coordinator: string;
       worker: string;
+      workerTitle: string | null;
+      workerPeer: string | null;
       quota: number;
       used: number;
       expiresAt: number;
@@ -404,17 +542,32 @@ export async function history(s: State, call?: Call) {
       session: string;
     }
   >({
-    sql: `SELECT d.*, a.coordinator,a.worker,c.quota, c.expiresAt,c.stopped,c.session,(SELECT count(*) FROM deliveries WHERE chainId=c.id) AS used
- FROM deliveries d JOIN chains c ON c.id=d.chainId JOIN assignments a ON a.taskId=d.taskId ${chatId ? "WHERE sender=? OR recipient=?" : ""} ORDER BY d.seq DESC LIMIT ? OFFSET ?`,
+    sql: `SELECT d.*, a.coordinator,a.worker,t.title AS workerTitle,t.peer AS workerPeer,c.quota, c.expiresAt,c.stopped,c.session,(SELECT count(*) FROM deliveries WHERE chainId=c.id) AS used
+ FROM deliveries d JOIN chains c ON c.id=d.chainId JOIN assignments a ON a.taskId=d.taskId LEFT JOIN stages t ON t.taskId=d.taskId ${chatId ? "WHERE sender=? OR recipient=?" : ""} ORDER BY d.seq DESC LIMIT ? OFFSET ?`,
     params: [...(chatId ? [chatId, chatId] : []), call ? 13 : 64, offset],
   });
   const items = rows.map((row) => ({
-    ...(call ? {} : { coordinator: row.coordinator, worker: row.worker }),
+    ...(call
+      ? {}
+      : {
+          coordinator: row.coordinator,
+          worker: row.worker,
+          workerPeer: row.workerPeer ?? undefined,
+          workerTitle: row.workerTitle ?? undefined,
+        }),
     seq: row.seq,
     taskId: row.taskId,
     chainId: row.chainId,
-    from: call ? ref(s, "chat", row.sender) : row.sender,
-    to: call ? ref(s, "chat", row.recipient) : row.recipient,
+    from: call
+      ? row.workerPeer && !row.assignment
+        ? "remote worker"
+        : ref(s, "chat", row.sender)
+      : row.sender,
+    to: call
+      ? row.workerPeer && row.assignment
+        ? "remote worker"
+        : ref(s, "chat", row.recipient)
+      : row.recipient,
     text: row.text,
     status:
       row.session !== s.session &&

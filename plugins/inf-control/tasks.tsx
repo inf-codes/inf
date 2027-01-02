@@ -45,6 +45,7 @@ import {
   namedChats,
 } from "./model";
 import { type ControlActions, Notice, useTarget } from "./overview";
+import { useRelations } from "./relations";
 import { ReplyForm, ReviewPrompt } from "./request";
 import { useSession } from "./session";
 
@@ -170,6 +171,7 @@ function TaskThread({
   rows,
   chatId,
   other,
+  remote,
   initial,
   busy,
   onOpen,
@@ -180,6 +182,7 @@ function TaskThread({
   rows: Delivery[];
   chatId: string;
   other?: NamedChat;
+  remote?: ReturnType<typeof useRelations>["children"][number];
   initial: boolean;
   busy: boolean;
   onOpen: Selection["openChat"];
@@ -204,11 +207,13 @@ function TaskThread({
       : active(status)
         ? Clock
         : CircleCheck;
-  const title = other?.label || "Unavailable chat";
+  const title = remote
+    ? [remote.title, remote.name].join(" · ")
+    : other?.label || last.workerTitle || tr("Unavailable chat");
   return (
     <li className="min-w-0">
       <div className="flex min-w-0 items-center gap-1 ps-3 pe-1.5 pt-1.5">
-        {other ? (
+        {other || remote ? (
           <Button
             variant="link"
             aria-label={`Open ${title}`}
@@ -216,7 +221,8 @@ function TaskThread({
             className="h-9 min-w-0 shrink justify-start gap-1 px-0 font-medium text-foreground"
             onClick={() => {
               close();
-              onOpen(other.id);
+              if (remote) onOpen(remote.id, remote.peer);
+              else if (other) onOpen(other.id);
             }}
           >
             <bdi className="truncate">{title}</bdi>
@@ -267,7 +273,7 @@ function TaskThread({
             />
           </div>
           <div className="flex flex-wrap items-center gap-1 px-2 pb-2 text-muted-foreground empty:hidden">
-            {!closed && (
+            {!closed && !last.workerTitle && (
               <Button
                 variant="secondary"
                 size="sm"
@@ -342,6 +348,9 @@ export function ChatTasks({
   const name = tr("Chat tasks");
   const closeLabel = tr("Close chat tasks");
   const tasks = groupTasks(data?.deliveries ?? [], chat.id);
+  const links = useRelations(
+    open && tasks.some((rows) => rows[0].workerPeer) ? chat.id : undefined,
+  );
   const attached = enabled && visible && online && tasks.length > 0;
   useLayoutEffect(() => {
     if (attached && attach)
@@ -446,7 +455,12 @@ export function ChatTasks({
                   key={rows[0].taskId}
                   rows={rows}
                   chatId={chat.id}
-                  other={chats.get(target(rows[0]))}
+                  other={
+                    rows[0].workerPeer ? undefined : chats.get(target(rows[0]))
+                  }
+                  remote={links.children.find(
+                    (child) => child.id === rows[0].worker,
+                  )}
                   initial={
                     index === 0 || rows.some((row) => active(row.status))
                   }

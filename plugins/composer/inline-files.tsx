@@ -1,8 +1,10 @@
 import fileText from "@iconify-icons/ph/file-text";
 import picture from "@iconify-icons/ph/image";
+import { TargetIcon } from "@inf.codes/plugin-inf-control/agent-mention";
 import { Icon, useI18n } from "@inf.codes/ui-runtime";
 import { type RefObject, useLayoutEffect, useRef } from "react";
 import { type Attachment, caption } from "./files";
+import type { Mention } from "./mentions";
 
 function markers(text: string, attachments: Attachment[]) {
   const tokens = [];
@@ -30,9 +32,10 @@ export function deleteInline(
   start: number,
   end: number,
   direction: Direction,
+  mentions: Mention[] = [],
 ) {
   const tokens = markers(text, attachments);
-  const hits = tokens.filter((token) => {
+  const hits = [...tokens, ...mentions].filter((token) => {
     if (start !== end) return token.start < end && token.end > start;
     if (direction === "forward")
       return token.start <= start && start < token.end;
@@ -43,9 +46,9 @@ export function deleteInline(
     );
   });
   if (!hits.length) return;
-  const from = Math.min(start, hits[0].start);
-  const to = Math.max(end, hits[hits.length - 1].end);
-  const removed = new Set(hits.map((t) => t.index));
+  const from = Math.min(start, ...hits.map((t) => t.start));
+  const to = Math.max(end, ...hits.map((t) => t.end));
+  const removed = new Set(hits.flatMap((t) => ("index" in t ? [t.index] : [])));
   const kept = attachments.filter((_, n) => !removed.has(n));
   let next = "",
     offset = 0;
@@ -120,6 +123,7 @@ type Props = {
   input: RefObject<HTMLTextAreaElement | null>;
   text: string;
   attachments: Attachment[];
+  mentions?: Mention[];
 };
 
 function FileLabel({ file, index }: { file: Attachment; index: number }) {
@@ -135,9 +139,15 @@ function FileLabel({ file, index }: { file: Attachment; index: number }) {
 }
 
 // While dictating there is no native selection or caret to mirror.
-export function VoiceDraft({ text, attachments }: Omit<Props, "input">) {
+export function VoiceDraft({
+  text,
+  attachments,
+  mentions = [],
+}: Omit<Props, "input">) {
   let offset = 0;
-  const tokens = markers(text, attachments);
+  const tokens = [...markers(text, attachments), ...mentions].sort(
+    (a, b) => a.start - b.start,
+  );
   const content = tokens.map((token) => {
     const { start, end } = token;
     const prefix = text.slice(offset, start);
@@ -145,12 +155,21 @@ export function VoiceDraft({ text, attachments }: Omit<Props, "input">) {
     return (
       <span key={start}>
         {prefix}
-        <span
-          title={token.file.name}
-          className="inline-flex h-5 items-center gap-1 rounded-full border border-foreground/10 bg-muted px-1.5 align-middle text-[11px] leading-4 whitespace-nowrap text-muted-foreground"
-        >
-          <FileLabel file={token.file} index={token.index} />
-        </span>
+        {"target" in token ? (
+          <span className="inline-flex h-5 items-center gap-1 rounded-[5px] bg-muted px-1 align-middle text-[0.89em] font-medium">
+            <TargetIcon target={token.target} />
+            {token.target.kind === "computer"
+              ? text.slice(start + 1, end).replaceAll("-", " ")
+              : text.slice(start + 1, end)}
+          </span>
+        ) : (
+          <span
+            title={token.file.name}
+            className="inline-flex h-5 items-center gap-1 rounded-full border border-foreground/10 bg-muted px-1.5 align-middle text-[11px] leading-4 whitespace-nowrap text-muted-foreground"
+          >
+            <FileLabel file={token.file} index={token.index} />
+          </span>
+        )}
       </span>
     );
   });
@@ -165,9 +184,16 @@ export function VoiceDraft({ text, attachments }: Omit<Props, "input">) {
 // The real textarea owns the value, clipboard, accessibility tree and IME.
 // Cover only an intact, single-line marker. Show the underlying native text
 // when selected, while editing inside it, or if wrapping splits the token.
-export function InlineFiles({ input, text, attachments }: Props) {
+export function InlineFiles({
+  input,
+  text,
+  attachments,
+  mentions = [],
+}: Props) {
   const mirror = useRef<HTMLDivElement>(null);
-  const tokens = markers(text, attachments);
+  const tokens = [...markers(text, attachments), ...mentions].sort(
+    (a, b) => a.start - b.start,
+  );
   useLayoutEffect(() => {
     const field = input.current,
       root = mirror.current;
@@ -236,9 +262,33 @@ export function InlineFiles({ input, text, attachments }: Props) {
       aria-hidden="true"
       className="pointer-events-none invisible absolute inset-0 overflow-hidden select-none forced-colors:hidden"
     >
-      {tokens.map(({ start, end, file, index }) => {
+      {tokens.map((token) => {
+        const { start, end } = token;
         const prefix = text.slice(offset, start);
         offset = end;
+        if ("target" in token) {
+          const handle = text.slice(start + 1, end);
+          const label =
+            token.target.kind === "computer"
+              ? handle.replaceAll("-", " ")
+              : handle;
+          return (
+            <span key={start}>
+              {prefix}
+              <span data-start={start} data-end={end} className="relative">
+                {text.slice(start, end)}
+                <span
+                  data-inline-mention={token.target.kind}
+                  className="absolute inset-x-0 top-1/2 flex h-5 -translate-y-1/2 items-center justify-center gap-0.5 rounded-[5px] bg-muted text-[0.89em] leading-5 font-medium whitespace-nowrap text-foreground ring-1 ring-muted [&_svg]:size-[1em] [&_svg]:shrink-0"
+                >
+                  <TargetIcon target={token.target} />
+                  <span>{label}</span>
+                </span>
+              </span>
+            </span>
+          );
+        }
+        const { file, index } = token;
         return (
           <span key={start}>
             {prefix}

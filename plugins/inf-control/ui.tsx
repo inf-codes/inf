@@ -59,7 +59,7 @@ export default defineView((ui) => {
           chat={chat}
           renderAction={renderAction}
           rightPanel={rightPanel}
-          openChat={(id) => navigate?.(id)}
+          openChat={(id, peer) => navigate?.(id, peer)}
         />
       ) : null,
   );

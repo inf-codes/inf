@@ -184,6 +184,7 @@ impl<'a> Session<'a> {
                 chain,
                 Invocation::Rpc(RpcScope {
                     worker: owner.as_deref(),
+                    peer: false,
                     skill: Some(skills::Scope {
                         turn: self.turn,
                         provider: self.provider,
@@ -215,6 +216,22 @@ impl<'a> Session<'a> {
             "chatId": chat, "turnId": self.turn, "providerId": self.provider,
             "callId": call.call_id, "arguments": call.arguments, "fallback": call.fallback,
         });
+        if selected.manifest.context.is_some() {
+            let reference = core
+                .0
+                .db
+                .read()?
+                .query_row(
+                    "SELECT json_extract(options, '$.contextRef.id') FROM turns
+                 WHERE id=? AND json_extract(options, '$.contextRef.plugin')=?",
+                    params![self.turn, plugin],
+                    |row| row.get::<_, String>(0),
+                )
+                .optional()?;
+            if let Some(id) = reference {
+                params["contextRef"] = json!(id);
+            }
+        }
         if let Some(models) = call.models {
             params["models"] = json!(models);
         }

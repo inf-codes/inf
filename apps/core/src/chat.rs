@@ -98,6 +98,9 @@ pub(crate) fn options(
     if let Some(source) = retry_of {
         result["retryOf"] = json!(source);
     }
+    if let Some(reference) = p.get("contextRef") {
+        result["contextRef"] = reference.clone();
+    }
     if p.get("permission").is_some_and(|v| {
         !matches!(
             v.as_str(),

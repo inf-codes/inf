@@ -8,6 +8,7 @@ import paperclip from "@iconify-icons/ph/paperclip";
 import plug from "@iconify-icons/ph/plug";
 import robot from "@iconify-icons/ph/robot";
 import terminal from "@iconify-icons/ph/terminal";
+import { TargetIcon } from "@inf.codes/plugin-inf-control/agent-mention";
 import { PromptMatches } from "@inf.codes/ui/agents/prompt-actions";
 import {
   errorMessage,
@@ -18,6 +19,7 @@ import {
   useI18n,
 } from "@inf.codes/ui-runtime";
 import { type KeyboardEvent, useEffect, useState } from "react";
+import { searchTargets, type Target, targetKey } from "./mentions";
 import { codex as codexId } from "./models";
 
 type FileEntry = { kind: "file" | "directory"; path: string; name: string };
@@ -29,6 +31,7 @@ type Item = {
   value: string;
   action?: Action;
   file?: FileEntry;
+  target?: Target;
   skill?: Skill;
   command?: string;
   description?: string;
@@ -58,12 +61,17 @@ export function trigger(text: string, position: number): Trigger | undefined {
       text.slice(Math.max(0, position - 258), position),
     )?.[1];
   if (token === "$" && /[\d.,]/.test(text[position] ?? "")) return;
+  // A complete mention followed by sentence punctuation ends the menu.
+  // Enter should submit the question, not accept an unrelated completion.
+  if (/^@[\p{L}\p{N}_][\p{L}\p{N}_.-]*[.,:;!?…)\]}»”'"]+$/u.test(token ?? ""))
+    return;
   if (token && token.length <= 257)
     return { token, offset: position - token.length };
 }
 
 export function useSuggestions({
   workspaceId,
+  targets,
   current,
   codex,
   compact,
@@ -75,6 +83,7 @@ export function useSuggestions({
   close,
 }: {
   workspaceId: string;
+  targets: Target[];
   current?: Trigger;
   codex: boolean;
   compact: boolean;
@@ -286,8 +295,46 @@ export function useSuggestions({
   const matches = (entry: Item) =>
     entry.label.toLowerCase().includes(filter) ||
     entry.skill?.description.toLowerCase().includes(filter);
+  const people =
+    file && !folderEnd
+      ? searchTargets(targets, filter)
+          .slice(0, filter ? 24 : 8)
+          .map((target): Item => {
+            const detail =
+              target.kind === "computer"
+                ? tr(target.current ? "This computer" : "Computer")
+                : [
+                    target.model ? target.provider : tr("Provider"),
+                    target.model &&
+                    targets.some(
+                      (other) =>
+                        other.kind === "agent" &&
+                        other.providerId === target.providerId &&
+                        other.computer?.id === target.computer?.id &&
+                        other.name === target.name &&
+                        other.model !== target.model,
+                    )
+                      ? target.model
+                      : undefined,
+                    target.computer?.name,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ");
+            return {
+              icon: robot,
+              label: target.name,
+              target,
+              value: JSON.stringify([
+                "mention",
+                targetKey(target),
+                target.kind === "agent" && target.computer?.id,
+              ]),
+              description: detail,
+            };
+          })
+      : [];
   const items = file
-    ? rows.filter(matches).slice(0, 50)
+    ? [...people, ...rows.filter(matches).slice(0, 50)]
     : [
         ...(slash
           ? actions.filter(
@@ -347,7 +394,9 @@ export function useSuggestions({
       open={active}
       label={
         file
-          ? "Project files"
+          ? targets.length
+            ? tr("Agents, computers and files")
+            : tr("Project files")
           : dollar
             ? local.length
               ? "Skills"
@@ -376,7 +425,11 @@ export function useSuggestions({
               aria-hidden="true"
               className="flex shrink-0 text-muted-foreground"
             >
-              <Icon glyph={item.icon} size={16} />
+              {item.target ? (
+                <TargetIcon target={item.target} />
+              ) : (
+                <Icon glyph={item.icon} size={16} />
+              )}
             </span>
             {item.skill ? (
               <span className="min-w-0 flex-1 text-left">
@@ -392,6 +445,11 @@ export function useSuggestions({
             )}
             {item.command && (
               <span className="min-w-0 truncate text-xs text-muted-foreground">
+                {item.description}
+              </span>
+            )}
+            {item.target && (
+              <span className="ms-auto min-w-0 max-w-[52%] truncate text-xs text-muted-foreground">
                 {item.description}
               </span>
             )}

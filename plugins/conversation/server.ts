@@ -6,6 +6,7 @@ import {
   PluginError,
   type QueuePolicyInput,
   type TurnOptions,
+  type TurnRequest,
   text,
 } from "@inf.codes/plugin-sdk/server";
 import { schedule } from "./queue.ts";
@@ -133,6 +134,7 @@ export default definePlugin((ctx) => {
     const message = text(input, "text");
     const options = input as TurnOptions;
     const result = await (queued ? ctx.turns.queue : ctx.turns.start)({
+      contextRef: input.contextRef as TurnRequest["contextRef"],
       model:
         options.model ??
         (selected?.providerId === providerId ? selected.model : undefined),

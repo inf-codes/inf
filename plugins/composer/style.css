@@ -1,5 +1,6 @@
 /* biome-ignore lint/suspicious/noUnknownAtRules: Tailwind v4 utilities are compiled per plugin. */
 @tailwind utilities;
+@source "../inf-control/agent-mention.tsx";
 
 [data-prompt-body]:has([data-composer-prediction]) textarea {
   touch-action: pan-y pinch-zoom;

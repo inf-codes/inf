@@ -13,7 +13,7 @@ export interface SkillSource {
   permissions?: string[];
   schemas?: Record<string, unknown>;
   tool?: { name?: string };
-  context?: { method: string };
+  context?: { method: string; selectedOnly?: boolean };
   admission?: { method: string };
   queuePolicy?: { method: string };
 }
@@ -111,7 +111,7 @@ export function isMethodExport(
     typeof method === "string" &&
     method.length <= 96 &&
     /^[a-zA-Z][\w-]*(?:\.[a-zA-Z][\w-]*)*$/.test(method) &&
-    !/^(?:provider\.|worker\.|tool\.run$)/.test(method) &&
+    !/^(?:provider\.|worker\.|tool\.run$|peer\.handle$)/.test(method) &&
     Array.isArray(input.methods) &&
     input.methods.includes(method)
   );
