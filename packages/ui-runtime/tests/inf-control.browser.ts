@@ -294,6 +294,9 @@ test("Inf Control delegates independently and the optional Agent Graph follows i
     });
     const open = button(`Open ${proofreader}`);
     await open.waitFor();
+    // The echo task finishing replaces the count with History and resizes
+    // both buttons. Compare the two backgrounds at the same layout.
+    await button("Chat tasks · History").waitFor();
     expect(
       await page
         .locator("[data-chat-widgets]")
