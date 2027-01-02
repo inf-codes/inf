@@ -8,7 +8,10 @@ import { companion } from "../../plugins/dots/service";
 type Prompt = (data: object) => void;
 type Handler = (frame: CompanionFrame, prompt: Prompt) => unknown;
 const handlers = new Map<string, Handler>([
-  [manifest.id, (frame, prompt) => companion(frame, undefined, undefined, prompt)],
+  [
+    manifest.id,
+    (frame, prompt) => companion(frame, undefined, undefined, prompt),
+  ],
 ]);
 
 export async function dispatch(frame: CompanionFrame, prompt: Prompt) {
