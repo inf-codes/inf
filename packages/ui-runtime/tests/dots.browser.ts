@@ -301,6 +301,8 @@ test.skipIf(process.platform === "win32")(
 declare global {
   interface Window {
     testDotMic?: MediaStreamTrack;
+    testDotAudio?: MediaStreamTrack;
+    silentDotReply: () => MediaStreamTrack;
     testDotPeer?: RTCPeerConnection;
     testDotCaller?: RTCPeerConnection;
     testDotChannel?: RTCDataChannel;
@@ -330,6 +332,7 @@ for (const native of [true, false])
       const { core, home, requests } = await dotsHost();
       const mcp = native ? await testMCP(page, home) : undefined;
       if (!mcp) await unavailableMCP(page);
+      const attachment = Promise.withResolvers<void>();
       const speechCalls: string[] = [];
       const button = (name: string) =>
         page.getByRole("button", { name, exact: true });
@@ -380,11 +383,24 @@ for (const native of [true, false])
           Object.defineProperty(HTMLMediaElement.prototype, "play", {
             value(this: HTMLMediaElement) {
               this.muted = true;
+              if (this.srcObject instanceof MediaStream)
+                window.testDotAudio = this.srcObject.getAudioTracks()[0];
               return Promise.resolve();
             },
           });
           window.denyDotMic = true;
           const audio = new AudioContext();
+          // Use the same resumed context as the simulated microphone so the
+          // receiver gets real RTP frames, even when the audio is silent.
+          window.silentDotReply = () => {
+            const destination = audio.createMediaStreamDestination();
+            const source = audio.createBufferSource();
+            source.buffer = audio.createBuffer(1, 960, audio.sampleRate);
+            source.loop = true;
+            source.connect(destination);
+            source.start();
+            return destination.stream.getAudioTracks()[0];
+          };
           Object.defineProperty(navigator, "mediaDevices", { value: {} });
           Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
             value: async (options: MediaStreamConstraints) => {
@@ -430,12 +446,17 @@ for (const native of [true, false])
             method: string;
             params: { action?: string; offer?: string };
           };
-          if (
+          const voice =
             method === "plugin.call" &&
             rpc.plugin === "inf.dots" &&
-            rpc.method === "voice" &&
-            rpc.params.action === "start"
-          ) {
+            rpc.method === "voice";
+          if (voice && rpc.params.action === "attach") {
+            // Media can be flowing while the companion still awaits a reply.
+            const result = await core.call(method, params);
+            await attachment.promise;
+            return result;
+          }
+          if (voice && rpc.params.action === "start") {
             const answer = await page.evaluate(async (sdp) => {
               const pc = new RTCPeerConnection({ iceServers: [] });
               window.testDotPeer = pc;
@@ -464,11 +485,7 @@ for (const native of [true, false])
                 type: "offer",
                 sdp: loopback(caller?.localDescription?.sdp ?? sdp),
               });
-              pc.addTrack(
-                new AudioContext()
-                  .createMediaStreamDestination()
-                  .stream.getAudioTracks()[0],
-              );
+              pc.addTrack(window.silentDotReply());
               await pc.setLocalDescription(await pc.createAnswer());
               if (pc.iceGatheringState !== "complete")
                 await new Promise<void>((resolve) => {
@@ -599,12 +616,24 @@ for (const native of [true, false])
             (await requests()).some((x) => x.endsWith("/attach")),
           )
           .toBe(true);
-        await page
-          .getByText(/^00:\d\d$/)
-          .first()
-          .waitFor();
+        const timer = launcher.locator(".dots-timer");
+        await expect
+          .poll(() => page.evaluate(() => window.testDotAudio?.muted), {
+            timeout: 5000,
+          })
+          .toBe(false);
+        await expect
+          .poll(() => timer.textContent(), { timeout: 5000 })
+          .toMatch(/^00:(0[1-9]|[1-5]\d)$/);
+        expect(
+          await page.locator('.dots-active[data-dialing="true"]').count(),
+        ).toBe(0);
         await capture("in-call");
+        attachment.resolve();
         await button("Mute microphone").click();
+        await expect
+          .poll(() => timer.textContent())
+          .toMatch(/^Muted · 00:(0[1-9]|[1-5]\d)$/);
         expect(await page.evaluate(() => window.testDotMic?.enabled)).toBe(
           false,
         );
@@ -1101,6 +1130,7 @@ for (const native of [true, false])
         await capture("room-error");
         throw error;
       } finally {
+        attachment.resolve();
         await browser.close();
         await core.stop();
         await mcp?.stop();

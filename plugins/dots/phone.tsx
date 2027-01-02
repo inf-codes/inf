@@ -141,7 +141,7 @@ export function usePhone(
   const status =
     phase === "live" && native
       ? line + (online ? " · MCP" : ` · ${tr("MCP offline")}`)
-      : phase === "live" && tools
+      : phase === "live" && tools && mode !== "waiting"
         ? line +
           (mode === "local" || mode === "captions"
             ? ` · ${tr("Inf via chat")}`

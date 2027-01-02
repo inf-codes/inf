@@ -40,6 +40,7 @@ export function dial(
   let stopped = false;
   let muted = false;
   let attached = false;
+  let phase: Phase = "microphone";
   let peer: RTCPeerConnection | undefined;
   let channel: RTCDataChannel | undefined;
   let connection: ReturnType<typeof voiceBridge> | undefined;
@@ -90,23 +91,47 @@ export function dial(
   function leave() {
     finish();
   }
-  function progress() {
-    if (stopped || !peer) return;
-    const state = peer.connectionState;
-    if (state === "closed" || state === "failed") return finish("lost");
-    if (!attached) return;
-    if (state === "connected" && channel?.readyState === "open") {
+  function live() {
+    if (stopped) return;
+    // Audio can precede both the attach response and the events channel.
+    // Stop the dialing watchdog as soon as the conversation can be heard.
+    if (phase !== "live") {
       quiet();
       window.clearTimeout(timeout);
-      if (!connection && control && !control.signal.aborted && remote && input)
-        connection = voiceBridge(control, remote, input);
-      connection?.enable(!muted);
-      update("live");
-    } else if (state === "disconnected") {
+      phase = "live";
+      update(phase);
+    }
+    // The optional transcript bridge still needs the completed handshake.
+    if (!attached || channel?.readyState !== "open") return;
+    if (!connection && control && !control.signal.aborted && remote && input)
+      connection = voiceBridge(control, remote, input);
+    connection?.enable(!muted);
+  }
+  function progress() {
+    if (stopped || !peer) return;
+    const { connectionState: state, iceConnectionState: ice } = peer;
+    if (
+      state === "closed" ||
+      state === "failed" ||
+      ice === "closed" ||
+      ice === "failed"
+    )
+      return finish("lost");
+    if (state === "disconnected" || ice === "disconnected") {
+      // Only an established call can reconnect. Keep the original timeout
+      // while dialing, and don't restart the grace period on duplicate events.
+      if (phase !== "live") return;
+      quiet();
       connection?.enable(false);
-      update("reconnecting");
+      phase = "reconnecting";
+      update(phase);
       window.clearTimeout(timeout);
       timeout = window.setTimeout(() => finish("lost"), 10000);
+    } else if (
+      phase === "live" ||
+      (state === "connected" && (attached || phase === "reconnecting"))
+    ) {
+      live();
     }
   }
   async function connect() {
@@ -129,7 +154,8 @@ export function dial(
     if (!mic) return finish("microphone");
     mic.enabled = !muted;
     mic.onended = () => finish("microphone");
-    update("connecting");
+    phase = "connecting";
+    update(phase);
     // Lack of Web Audio support must not prevent a WebRTC call.
     try {
       tone = ringback(document);
@@ -138,13 +164,16 @@ export function dial(
     const pc = new RTCPeerConnection();
     peer = pc;
     pc.onconnectionstatechange = progress;
+    pc.oniceconnectionstatechange = progress;
     pc.ontrack = ({ track }) => {
       if (stopped || track.kind !== "audio") return;
-      track.onunmute = quiet;
+      track.onunmute = live;
       track.onended = leave;
       playback ??= new Audio();
+      playback.onplaying = live;
       playback.srcObject = new MediaStream([track]);
       void playback.play().catch(() => finish("speaker"));
+      if (track.readyState === "live" && !track.muted) live();
     };
     channel = pc.createDataChannel("oai-events");
     channel.onopen = progress;
@@ -191,7 +220,7 @@ export function dial(
     mute(value) {
       muted = value;
       if (value) quiet();
-      connection?.enable(!value && peer?.connectionState === "connected");
+      connection?.enable(!value && phase === "live");
       for (const track of input?.getAudioTracks() ?? []) track.enabled = !value;
     },
     disableBridge() {
