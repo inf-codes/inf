@@ -126,6 +126,12 @@ export interface AttachmentPreviewProps {
 /** chat.composer/v1. Older chat views only provide the selection. */
 export interface ComposerContext extends Selection {
   AttachmentPreview?: ComponentType<AttachmentPreviewProps>;
+  /** After a successful send, reuse small image previews in attachment order. */
+  rememberPreviews?(
+    chatId: string,
+    turnId: string,
+    urls: (string | undefined)[],
+  ): void;
 }
 
 /** Optional inline action target shared by trusted chat.widgets/v1 and

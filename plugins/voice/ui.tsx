@@ -14,12 +14,13 @@ import {
 } from "./preferences";
 import { type CaptureState, VoiceSession, type VoiceTarget } from "./recording";
 import { VoiceSettings } from "./settings";
-import { VoiceNote } from "./voice-note";
+import { type InlineDictation, VoiceNote } from "./voice-note";
 
 type Composer = {
   draftKey: string;
   locked: boolean;
-  voiceBusy: (busy: boolean) => void;
+  voiceBusy: (busy: boolean, inline?: boolean) => void;
+  inline?: InlineDictation | null;
   insert: (spoken: string) => void;
 };
 
@@ -138,18 +139,44 @@ function Capture({
       return;
     }
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !event.defaultPrevented) cancel();
+      if (
+        event.key === "Escape" &&
+        !event.defaultPrevented &&
+        !document.querySelector('[role="dialog"], [role="menu"]')
+      )
+        cancel();
     };
-    const hidden = () => {
-      if (document.hidden) cancel();
+    const picker = latest.current.inline?.picker?.current;
+    let choosing = false;
+    let resume: (() => void) | undefined;
+    const onPick = () => {
+      choosing = true;
     };
+    const onReturn = () => {
+      choosing = false;
+    };
+    const visibility = () => {
+      if (!document.hidden) {
+        resume?.();
+        resume = undefined;
+        onReturn();
+      } else if (choosing) {
+        resume ??= active.current?.suspendForPicker();
+      } else cancel();
+    };
+    picker?.addEventListener("click", onPick);
+    picker?.addEventListener("change", onReturn);
+    picker?.addEventListener("cancel", onReturn);
     window.addEventListener("keydown", handleKey);
     window.addEventListener("pagehide", cancel);
-    document.addEventListener("visibilitychange", hidden);
+    document.addEventListener("visibilitychange", visibility);
     return () => {
+      picker?.removeEventListener("click", onPick);
+      picker?.removeEventListener("change", onReturn);
+      picker?.removeEventListener("cancel", onReturn);
       window.removeEventListener("keydown", handleKey);
       window.removeEventListener("pagehide", cancel);
-      document.removeEventListener("visibilitychange", hidden);
+      document.removeEventListener("visibilitychange", visibility);
     };
   }, [busy, cancel, locked]);
 
@@ -189,7 +216,7 @@ function Capture({
       target,
     );
     active.current = session;
-    voiceBusy(true);
+    voiceBusy(true, !!composer.inline);
     void session.start();
   }
 
@@ -197,6 +224,7 @@ function Capture({
     <>
       {message}
       <VoiceNote
+        inline={composer.inline}
         state={state}
         statusLabel={
           state.phase === "idle" || state.phase === "recording"
@@ -208,6 +236,7 @@ function Capture({
         labels={{
           record: t(target ? "start" : "setup", { node: label }),
           recording: t("recording"),
+          listening: t("listening"),
           muted: t("muted"),
           preview: t("preview"),
           previewUnavailable: t("previewUnavailable"),

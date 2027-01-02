@@ -1,5 +1,7 @@
 import {
   type Activity,
+  attachmentPath,
+  attachmentValue,
   branchContext,
   definePlugin,
   type Input,
@@ -7,6 +9,7 @@ import {
   type NativeStream,
   type PluginContext,
   PluginError,
+  type ProviderFile,
   type ProviderRequest,
   type ProviderResult,
   type Subagent,
@@ -16,6 +19,33 @@ import { providerTools } from "@inf.codes/plugin-sdk/tools";
 
 import { installAssist } from "./assist.ts";
 import { filePatch } from "./changes.ts";
+
+// app-server echoes inline images back in both user-message notifications.
+// Keep those frames bounded and avoid the CLI's text-input limit for large files.
+function attachmentInputs(files: ProviderFile[]) {
+  // Keep small notes inline even when staged with a large image. Reserve
+  // room in both the text budget and the JSON frames for the rest of the turn.
+  let remaining = 512 * 1024;
+  return files.map((file) => {
+    if (file.mime === "text/plain") {
+      if ("attachmentIndex" in file) {
+        if (file.size > remaining)
+          return {
+            type: "text",
+            text: attachmentPath(
+              file,
+              `Attached UTF-8 file ${JSON.stringify(file.name)} at local path: `,
+            ),
+          };
+        remaining -= file.size;
+      }
+      return { type: "text", text: attachmentValue(file, file.name + "\n") };
+    }
+    return "attachmentIndex" in file
+      ? { type: "localImage", path: attachmentPath(file) }
+      : { type: "image", url: "data:" + file.mime + ";base64," + file.data };
+  });
+}
 
 function object(value: unknown): Input {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
@@ -1236,14 +1266,7 @@ async function prompt(
               ...(kind === "start" && input.history?.length
                 ? [{ type: "text", text: branchContext(input) }]
                 : []),
-              ...(input.attachments ?? []).map((file) =>
-                file.mime === "text/plain"
-                  ? { type: "text", text: file.name + "\n" + file.content }
-                  : {
-                      type: "image",
-                      url: "data:" + file.mime + ";base64," + file.data,
-                    },
-              ),
+              ...attachmentInputs(input.attachments ?? []),
               ...bridge.userPrompt(native, bridge.reference?.revision),
               { type: "text", text: input.text },
             ],

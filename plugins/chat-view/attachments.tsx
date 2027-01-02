@@ -16,16 +16,19 @@ import {
   useI18n,
 } from "@inf.codes/ui-runtime";
 import {
+  createContext,
   memo,
   type ReactNode,
+  useContext,
   useEffect,
   useEffectEvent,
   useMemo,
   useRef,
   useState,
 } from "react";
-import { Copy } from "./actions";
+import { Copy, type DraftAttachment, download } from "./actions";
 import { ImagePreview } from "./annotate";
+import { attachmentBytes, maxInputBytes } from "./attachment-bytes";
 import { Equation } from "./math";
 import { formulas } from "./math-source";
 
@@ -152,40 +155,56 @@ const imageLimit = 24 * chunkSize;
 const maxImages = 16;
 const unavailable = "Attachment is unavailable or has changed.";
 
-async function loadImageChunks(
+// Keep only small local thumbnails from recent sends. No image bytes in
+// snapshots or session storage, and no automatic downloads on other devices.
+export type SentImages = ReadonlyMap<string, readonly (string | undefined)[]>;
+export const SentPreviews = createContext<SentImages>(new Map());
+export function previewKey(
+  identity: { networkId: string; nodeId: string },
+  chatId: string,
+  turnId: string,
+) {
+  return JSON.stringify([identity.networkId, identity.nodeId, chatId, turnId]);
+}
+
+async function loadChunks(
   query: Dispatch,
   turn: Turn,
+  output: boolean,
   signal?: AbortSignal,
+  only?: number,
 ): Promise<Attachment[]> {
-  const refs = turn.images;
+  const refs = output ? turn.images : turn.attachments;
   if (!Array.isArray(refs) || !refs.length || refs.length > maxImages)
     throw Error(unavailable);
   const files: Attachment[] = [];
+  // Generated images share a budget. Each input has its own full allowance.
+  const inputLimit = Math.ceil(maxInputBytes / 3) * 4;
   let remaining = imageLimit;
-  // Every non-final chunk is full. Allow one final chunk per image.
-  let calls = imageLimit / chunkSize + refs.length;
   for (const [index, ref] of refs.entries()) {
+    if (only !== undefined && index !== only) continue;
+    if (!output) remaining = inputLimit;
     if (
       typeof ref?.name !== "string" ||
       !ref.name.trim() ||
       ref.name.length > 512 ||
       /[\\/]/.test(ref.name) ||
-      !images.has(ref.mime)
+      (!images.has(ref.mime) && (output || ref.mime !== "text/plain"))
     )
       throw Error(unavailable);
     const pieces: string[] = [];
     for (let offset = 0; ; offset += chunkSize) {
       signal?.throwIfAborted();
-      if (!remaining || calls <= 0) throw Error(unavailable);
-      calls--;
+      if (!remaining) throw Error(unavailable);
       const result = await query<(Attachment & { more: boolean })[]>(
         "plugin.call",
         {
           plugin: "inf.conversation",
           method: "attachments",
-          params: { turnId: turn.id, output: true, index, offset },
+          params: { turnId: turn.id, output, index, offset },
         },
       );
+      signal?.throwIfAborted();
       if (!Array.isArray(result) || result.length !== 1)
         throw Error(unavailable);
       const chunk = result[0];
@@ -205,7 +224,19 @@ async function loadImageChunks(
         throw Error(unavailable);
       remaining -= chunk.data.length;
       pieces.push(chunk.data);
-      if (!chunk.more) break;
+      if (!chunk.more) {
+        const padding = chunk.data.endsWith("==")
+          ? 2
+          : chunk.data.endsWith("=")
+            ? 1
+            : 0;
+        if (
+          !output &&
+          ((offset + chunk.data.length) * 3) / 4 - padding > maxInputBytes
+        )
+          throw Error(unavailable);
+        break;
+      }
     }
     files.push({ name: ref.name, mime: ref.mime, data: pieces.join("") });
   }
@@ -218,7 +249,8 @@ export async function loadFiles(
   output: boolean,
   signal?: AbortSignal,
 ) {
-  if (output && turn.imagesChunked) return loadImageChunks(query, turn, signal);
+  if (output ? turn.imagesChunked : turn.attachmentsChunked)
+    return loadChunks(query, turn, output, signal);
   const result = await query<Attachment[]>("plugin.call", {
     plugin: "inf.conversation",
     method: "attachments",
@@ -239,12 +271,32 @@ export async function loadFiles(
   return result;
 }
 
+// Convert one staged file at a time when editing a previous message. Keeping
+// all 16 base64 strings in the draft could exhaust a mobile WebView's heap.
+export async function loadDraftFiles(
+  query: Dispatch,
+  turn: Turn,
+  signal?: AbortSignal,
+): Promise<DraftAttachment[]> {
+  if (!turn.attachmentsChunked) return loadFiles(query, turn, false, signal);
+  const files: DraftAttachment[] = [];
+  for (const [index, ref] of (turn.attachments ?? []).entries()) {
+    const [file] = await loadChunks(query, turn, false, signal, index);
+    files.push({
+      name: ref.name,
+      mime: ref.mime,
+      blob: new Blob([attachmentBytes(file.data)], { type: ref.mime }),
+    });
+  }
+  return files;
+}
+
 function TextPreview({ file }: { file: Attachment }) {
   const { t: tr } = useI18n("ui");
   const text = useMemo(() => {
     try {
       return new TextDecoder("utf-8", { fatal: true }).decode(
-        Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0)),
+        attachmentBytes(file.data),
       );
     } catch {
       return undefined;
@@ -258,9 +310,31 @@ function TextPreview({ file }: { file: Attachment }) {
       ) : (
         <>
           <pre className="m-0 max-h-[60dvh] overflow-auto overscroll-contain rounded-xl bg-subtle p-3 font-mono text-[13px] leading-5 whitespace-pre-wrap wrap-anywhere">
-            {text}
+            {text.slice(0, 100_000)}
           </pre>
-          <div className="flex justify-end">
+          <div className="flex flex-wrap items-center justify-end gap-2">
+            {text.length > 100_000 && (
+              <>
+                <span className="mr-auto text-xs text-muted-foreground">
+                  {tr("Preview truncated")}
+                </span>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  type="button"
+                  onClick={() =>
+                    download(
+                      new Blob([attachmentBytes(file.data)], {
+                        type: file.mime,
+                      }),
+                      file.name,
+                    )
+                  }
+                >
+                  {tr("Download file")}
+                </Button>
+              </>
+            )}
             <Copy label={tr("Copy attachment")} text={text} />
           </div>
         </>
@@ -306,28 +380,54 @@ export function Files({
   output: boolean;
 }) {
   const { t: tr } = useI18n("ui");
-  const { query } = useCore();
+  const { query, state } = useCore();
+  const recent = useContext(SentPreviews);
   const [preview, setPreview] = useState<Attachment>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const items = output ? turn.images : turn.attachments;
+  const pending = useRef<AbortController | null>(null);
+  useEffect(() => () => pending.current?.abort(), []);
+  // Don't pull hundreds of MB through a phone just because a message
+  // scrolled into view. Fetch the selected large input on demand.
+  const onDemand = !output && turn.attachmentsChunked;
+  const local =
+    onDemand && state
+      ? recent.get(previewKey(state.identity, turn.chatId, turn.id))
+      : undefined;
   const thumbnail = useVisibleDownload<HTMLDivElement, Attachment[]>(
     query,
-    !!items?.some((item) => images.has(item.mime)),
+    !onDemand && !!items?.some((item) => images.has(item.mime)),
     (signal) => loadFiles(query, turn, output, signal),
   );
   if (!items?.length) return null;
   const loading = output && !thumbnail.content && !thumbnail.failed;
   async function show(index: number) {
+    const request = new AbortController();
+    pending.current = request;
     setBusy(true);
     setError("");
     try {
-      const files = thumbnail.content ?? (await loadFiles(query, turn, output));
-      setPreview(files[index]);
+      if (onDemand) {
+        const [file] = await loadChunks(
+          query,
+          turn,
+          false,
+          request.signal,
+          index,
+        );
+        setPreview(file);
+      } else {
+        const files =
+          thumbnail.content ??
+          (await loadFiles(query, turn, output, request.signal));
+        setPreview(files[index]);
+      }
     } catch (e) {
-      setError(errorMessage(e));
+      if (!request.signal.aborted) setError(errorMessage(e));
     } finally {
-      setBusy(false);
+      pending.current = null;
+      if (!request.signal.aborted) setBusy(false);
     }
   }
   return (
@@ -346,7 +446,7 @@ export function Files({
             "relative min-w-0 gap-1.5 overflow-hidden rounded-xl border border-foreground/10 bg-foreground/5 text-xs outline-none hover:border-foreground/20 focus-visible:ring-2 focus-visible:ring-ring " +
             (output
               ? "size-52 max-w-full"
-              : images.has(item.mime)
+              : (!onDemand || local?.[index]) && images.has(item.mime)
                 ? "h-24 w-32 max-w-full sm:h-32 sm:w-44"
                 : "h-12 max-w-52 px-3")
           }
@@ -354,16 +454,17 @@ export function Files({
           aria-busy={loading}
           onClick={() => show(index)}
         >
-          {images.has(item.mime) ? (
+          {(!onDemand || local?.[index]) && images.has(item.mime) ? (
             <>
-              {thumbnail.content ? (
+              {local?.[index] || thumbnail.content ? (
                 <img
                   draggable={false}
                   src={
+                    local?.[index] ??
                     "data:" +
-                    item.mime +
-                    ";base64," +
-                    thumbnail.content[index].data
+                      item.mime +
+                      ";base64," +
+                      thumbnail.content?.[index].data
                   }
                   className={`absolute inset-0 size-full outline -outline-offset-1 outline-black/10 dark:outline-white/10 ${output ? "object-contain" : "object-cover object-top"}`}
                   alt=""
@@ -377,7 +478,10 @@ export function Files({
             </>
           ) : (
             <>
-              <Icon glyph={fileIcon} size={16} />
+              <Icon
+                glyph={images.has(item.mime) ? image : fileIcon}
+                size={16}
+              />
               <span className="truncate">{item.name}</span>
             </>
           )}

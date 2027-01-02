@@ -1,40 +1,29 @@
-// Adapted from the original beui.dev VoiceNote in the chat composer.
-// The host keeps the underlying draft mounted while this panel is active.
 import { Button } from "@inf.codes/ui/components/button";
 import {
   AudioLines,
   LoaderCircle,
   Mic,
   Stop,
-  Trash2,
+  X,
 } from "@inf.codes/ui/components/icons";
-import { StatusDot } from "@inf.codes/ui/components/status-dot";
 import {
   Tooltip,
   TooltipContent,
   TooltipTrigger,
 } from "@inf.codes/ui/components/tooltip";
 import {
-  AnimatePresence,
-  animate,
-  motion,
-  useMotionValue,
-  useReducedMotion,
-} from "motion/react";
-import { useLayoutEffect, useRef, useState } from "react";
+  type ReactNode,
+  type RefObject,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import { createPortal } from "react-dom";
 import type { CaptureState } from "./recording";
 
-const EASE_OUT = [0.16, 1, 0.3, 1] as const;
-const BARS = 56;
-const SAMPLE_MS = 90;
-const BAR_STEP = 5;
-const SMOOTHING = 0.6;
-const BAR_IN = { duration: 0.14, ease: EASE_OUT } as const;
-
-function emptyWave() {
-  return Array.from({ length: BARS }, (_, id) => ({ id, value: 0 }));
-}
+const BARS = 24;
+const SAMPLE_MS = 80;
+const positions = Array.from({ length: BARS }, (_, index) => index);
 
 function clock(ms: number) {
   const seconds = Math.floor(ms / 1000);
@@ -50,81 +39,67 @@ function Waveform({
   level: () => number;
   label: string;
 }) {
-  const reduce = useReducedMotion() ?? false;
   const [elapsed, setElapsed] = useState(0);
-  const [samples, setSamples] = useState(emptyWave);
-  const scroll = useMotionValue(0);
+  const [samples, setSamples] = useState(() => positions.map(() => 0));
   const latest = useRef(level);
   useLayoutEffect(() => {
     latest.current = level;
   });
 
   useLayoutEffect(() => {
-    let next = BARS;
     let smoothed = 0;
     const timer = window.setInterval(() => {
       const raw = latest.current();
-      const sample = Number.isFinite(raw) ? Math.max(0, Math.min(1, raw)) : 0;
-      smoothed += (sample - smoothed) * SMOOTHING;
-      const item = { id: next++, value: smoothed };
-      setSamples((current) => [...current.slice(1), item]);
-      if (!reduce) {
-        scroll.set(BAR_STEP);
-        animate(scroll, 0, { duration: SAMPLE_MS / 1000, ease: "linear" });
-      }
+      const sample = Number.isFinite(raw)
+        ? Math.max(0, Math.min(1, raw * 2))
+        : 0;
+      smoothed += (sample - smoothed) * (sample > smoothed ? 0.85 : 0.45);
+      const value = smoothed;
+      setSamples((current) => [...current.slice(1), value]);
       setElapsed(performance.now() - startedAt);
     }, SAMPLE_MS);
-    return () => {
-      window.clearInterval(timer);
-      scroll.stop();
-    };
-  }, [startedAt, reduce, scroll]);
+    return () => window.clearInterval(timer);
+  }, [startedAt]);
 
   return (
     <>
       <span
         role="timer"
         aria-label={label}
-        className="flex shrink-0 items-center gap-1.5 font-mono text-xs tabular-nums text-foreground"
+        className="flex shrink-0 items-center gap-2 text-xs font-medium tabular-nums text-foreground"
       >
-        <motion.span
-          animate={reduce ? undefined : { opacity: [1, 0.35, 1] }}
-          transition={{
-            duration: 1.2,
-            ease: "easeInOut",
-            repeat: Number.POSITIVE_INFINITY,
-          }}
-        >
-          <StatusDot active />
-        </motion.span>
+        <span aria-hidden className="size-1.5 rounded-full bg-danger" />
         {clock(elapsed)}
       </span>
       <span
-        aria-hidden="true"
-        className="flex h-9 min-w-0 flex-1 items-center justify-end overflow-hidden [mask-image:linear-gradient(to_right,transparent,black_28px)]"
+        aria-hidden
+        data-voice-wave=""
+        className="flex h-5 min-w-0 items-center justify-end gap-0.5 overflow-hidden text-muted-foreground"
       >
-        <motion.span
-          data-inf-view="inf.voice"
-          style={{ x: scroll }}
-          className="flex h-full w-full min-w-[280px] shrink-0 items-center justify-between gap-[2px]"
-        >
-          {samples.map((sample) => (
-            <motion.span
-              data-inf-view="inf.voice"
-              key={sample.id}
-              initial={sample.id >= BARS && !reduce ? { scaleY: 0.12 } : false}
-              animate={{ scaleY: Math.max(0.12, sample.value) }}
-              transition={reduce ? { duration: 0 } : BAR_IN}
-              className="h-full w-[3px] shrink-0 origin-center rounded-full bg-foreground/70"
-            />
-          ))}
-        </motion.span>
+        {positions.map((id) => (
+          <span
+            key={id}
+            className="h-full w-0.5 shrink-0 rounded-full bg-current motion-safe:transition-transform motion-safe:duration-75"
+            style={{ transform: `scaleY(${Math.max(0.13, samples[id] ?? 0)})` }}
+          />
+        ))}
       </span>
     </>
   );
 }
 
+// The composer keeps ownership of the draft, file picker and preview tray.
+// An older composer can still host the recording controls over its form.
+export type InlineDictation = {
+  target: HTMLElement;
+  picker?: RefObject<HTMLInputElement | null>;
+  draft: string;
+  content?: ReactNode;
+  attachment?: ReactNode;
+};
+
 type Props = {
+  inline?: InlineDictation | null;
   state: Exclude<CaptureState, { phase: "error" }>;
   disabled: boolean;
   canRecord: boolean;
@@ -132,6 +107,7 @@ type Props = {
   labels: {
     record: string;
     recording: string;
+    listening: string;
     muted: string;
     discard: string;
     send: string;
@@ -145,6 +121,7 @@ type Props = {
 };
 
 export function VoiceNote({
+  inline,
   state,
   disabled,
   canRecord,
@@ -155,12 +132,11 @@ export function VoiceNote({
   onDiscard,
   onSend,
 }: Props) {
-  const reduce = useReducedMotion() ?? false;
   const open = state.phase !== "idle";
   const recording = state.phase === "recording";
   const touch = window.matchMedia("(pointer: coarse)").matches;
   const [form, setForm] = useState<HTMLFormElement | null>(null);
-  const discardRef = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const mic = useRef<HTMLButtonElement>(null);
   const preview = useRef<HTMLDivElement>(null);
   const press = useRef<AbortController | null>(null);
@@ -172,18 +148,20 @@ export function VoiceNote({
       : state.partial === null
         ? labels.previewUnavailable
         : undefined);
-  const partial = notice || state.partial;
+  const draft = inline?.draft ?? "";
+  const target = inline?.target ?? form;
+  const partial = state.partial;
   useLayoutEffect(() => {
     const element = preview.current;
-    if (element && partial) element.scrollTop = element.scrollHeight;
-  }, [partial]);
+    if (element && (draft || partial)) element.scrollTop = element.scrollHeight;
+  }, [draft, partial]);
   useLayoutEffect(() => () => press.current?.abort(), []);
   useLayoutEffect(() => {
-    if (open) setForm(mic.current?.form ?? null);
-  }, [open]);
+    if (open && !inline) setForm(mic.current?.form ?? null);
+  }, [open, inline]);
   useLayoutEffect(() => {
-    if (open && form) discardRef.current?.focus({ preventScroll: true });
-  }, [open, form]);
+    if (open && target) panel.current?.focus({ preventScroll: true });
+  }, [open, target]);
   return (
     <div
       data-state={state.phase}
@@ -247,128 +225,149 @@ export function VoiceNote({
         </TooltipTrigger>
         <TooltipContent>{labels.record}</TooltipContent>
       </Tooltip>
-      {form &&
+      {open &&
+        target &&
         createPortal(
-          <AnimatePresence>
-            {open && (
-              <motion.div
-                data-inf-view="inf.voice"
-                data-voice-panel=""
-                // Mobile browsers retarget the opening tap's synthetic click to
-                // the new button under the finger. A fresh press or a keyboard
-                // click must still work immediately, even for a very fast stop.
-                onPointerDownCapture={() => {
-                  openingTouch.current = false;
-                }}
-                onMouseDownCapture={(event) => {
-                  if (openingTouch.current) event.preventDefault();
-                }}
-                onClickCapture={(event) => {
-                  if (!openingTouch.current) return;
-                  openingTouch.current = false;
-                  if (event.detail === 0) return;
-                  event.preventDefault();
-                  event.stopPropagation();
-                }}
-                initial={reduce ? false : { opacity: 0, scale: 0.97, y: 5 }}
-                animate={{ opacity: 1, scale: 1, y: 0 }}
-                exit={{
-                  opacity: 0,
-                  scale: 0.985,
-                  y: 3,
-                  transition: { duration: reduce ? 0 : 0.1, ease: EASE_OUT },
-                }}
-                transition={{
-                  duration: reduce ? 0 : 0.19,
-                  ease: EASE_OUT,
-                }}
-                className="absolute inset-0 z-10 flex min-w-0 origin-bottom items-center gap-2 rounded-[inherit] px-2 sm:gap-3"
-              >
-                <span aria-live="polite" className="sr-only">
-                  {recording ? labels.recording : statusLabel}
+          <div
+            ref={panel}
+            tabIndex={-1}
+            data-inf-view="inf.voice"
+            data-voice-panel=""
+            // Mobile browsers retarget the opening tap's synthetic click to
+            // the new button under the finger. A fresh press or a keyboard
+            // click must still work immediately, even for a very fast stop.
+            onPointerDownCapture={() => {
+              openingTouch.current = false;
+            }}
+            onMouseDownCapture={(event) => {
+              if (openingTouch.current) event.preventDefault();
+            }}
+            onClickCapture={(event) => {
+              if (!openingTouch.current) return;
+              openingTouch.current = false;
+              if (event.detail === 0) return;
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+            className={
+              inline
+                ? "min-w-0 outline-none"
+                : "absolute inset-0 z-10 flex min-w-0 flex-col justify-center rounded-[inherit] bg-card p-2 outline-none"
+            }
+          >
+            <div
+              ref={preview}
+              dir="auto"
+              className="min-w-0 overflow-y-auto overscroll-contain px-2 py-1.5 text-(length:--text-message) leading-6 whitespace-pre-wrap text-foreground [overflow-wrap:anywhere] [scrollbar-width:none] pointer-coarse:text-base"
+              style={
+                inline
+                  ? {
+                      minHeight:
+                        "min(28dvh,var(--prompt-max-height,100dvh),2.25rem)",
+                      maxHeight:
+                        "min(28dvh,var(--prompt-max-height,100dvh),9.75rem)",
+                    }
+                  : undefined
+              }
+            >
+              {inline?.content ?? draft}
+              {draft && !/\s$/.test(draft) && (partial || notice) ? " " : null}
+              {partial && (
+                <span
+                  role="status"
+                  aria-label={labels.preview}
+                  aria-atomic="true"
+                  data-voice-preview=""
+                >
+                  {partial}
                 </span>
+              )}
+              {recording && !notice && !partial && !draft && (
+                <span className="text-muted-foreground">
+                  {labels.listening}
+                </span>
+              )}
+              {notice && (
+                <span className="text-muted-foreground" role="status">
+                  {notice}
+                </span>
+              )}
+              {recording && !notice && (!!partial || !!draft) && (
+                <span
+                  aria-hidden
+                  className="ml-0.5 inline-block h-4 w-0.5 rounded-full bg-brand align-[-2px]"
+                />
+              )}
+            </div>
+            <div
+              data-prompt-toolbar=""
+              className="mt-3.5 flex min-h-8 min-w-0 shrink-0 items-center gap-1 text-muted-foreground @max-[27rem]/editor:mt-1.5"
+            >
+              {inline?.attachment}
+              <span aria-live="polite" className="sr-only">
+                {recording ? labels.recording : statusLabel}
+              </span>
+              <div className="mr-auto flex min-w-0 items-center gap-2.5 px-2">
+                {recording ? (
+                  <Waveform
+                    label={labels.recording}
+                    startedAt={state.startedAt}
+                    level={level}
+                  />
+                ) : (
+                  <span
+                    className="flex min-w-0 items-center gap-2 text-(length:--text-ui)"
+                    aria-hidden="true"
+                  >
+                    {state.phase !== "ready" && (
+                      <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" />
+                    )}
+                    <span className="truncate">{statusLabel}</span>
+                  </span>
+                )}
+              </div>
+              <Tooltip disabled={touch}>
+                <TooltipTrigger
+                  render={
+                    <Button
+                      type="button"
+                      size="icon"
+                      variant="ghost"
+                      aria-label={labels.discard}
+                      onClick={onDiscard}
+                      className="size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground motion-safe:active:scale-95"
+                    />
+                  }
+                >
+                  <X className="size-4" />
+                </TooltipTrigger>
+                <TooltipContent>{labels.discard}</TooltipContent>
+              </Tooltip>
+              {(recording || state.phase === "ready") && (
                 <Tooltip disabled={touch}>
                   <TooltipTrigger
                     render={
                       <Button
-                        ref={discardRef}
                         type="button"
                         size="icon"
-                        variant="ghost"
-                        aria-label={labels.discard}
-                        onClick={onDiscard}
-                        className="size-8 shrink-0 rounded-full text-muted-foreground hover:text-foreground motion-safe:active:scale-95"
+                        aria-label={labels.send}
+                        onClick={onSend}
+                        className="size-8 shrink-0 rounded-full motion-safe:active:scale-95"
                       />
                     }
                   >
-                    <Trash2 className="size-4" />
+                    {recording ? (
+                      <Stop className="size-4 [--icon-fill:1]" />
+                    ) : (
+                      <AudioLines className="size-4" />
+                    )}
                   </TooltipTrigger>
-                  <TooltipContent>{labels.discard}</TooltipContent>
+                  <TooltipContent>{labels.send}</TooltipContent>
                 </Tooltip>
-                <div className="flex h-full min-w-0 flex-1 flex-col justify-center gap-1 py-1">
-                  {partial && (
-                    <div
-                      ref={preview}
-                      role="status"
-                      aria-label={labels.preview}
-                      aria-atomic="true"
-                      data-voice-preview=""
-                      dir="auto"
-                      className={
-                        notice
-                          ? "truncate text-center text-xs text-muted-foreground"
-                          : "max-h-10 overflow-y-auto overscroll-contain text-sm leading-5 text-foreground [overflow-wrap:anywhere] [scrollbar-width:none]"
-                      }
-                    >
-                      {partial}
-                    </div>
-                  )}
-                  {recording ? (
-                    <span className="flex min-w-0 shrink-0 items-center gap-2">
-                      <Waveform
-                        label={labels.recording}
-                        startedAt={state.startedAt}
-                        level={level}
-                      />
-                    </span>
-                  ) : (
-                    <span
-                      className="flex h-9 min-w-0 shrink-0 items-center justify-center gap-2 text-xs text-muted-foreground"
-                      aria-hidden="true"
-                    >
-                      {state.phase !== "ready" && (
-                        <LoaderCircle className="size-4 shrink-0 motion-safe:animate-spin" />
-                      )}
-                      <span className="truncate">{statusLabel}</span>
-                    </span>
-                  )}
-                </div>
-                {(recording || state.phase === "ready") && (
-                  <Tooltip disabled={touch}>
-                    <TooltipTrigger
-                      render={
-                        <Button
-                          type="button"
-                          size="icon"
-                          aria-label={labels.send}
-                          onClick={onSend}
-                          className="size-8 shrink-0 rounded-full motion-safe:active:scale-95"
-                        />
-                      }
-                    >
-                      {recording ? (
-                        <Stop className="size-3.5 [--icon-fill:0.72]" />
-                      ) : (
-                        <AudioLines className="size-4" />
-                      )}
-                    </TooltipTrigger>
-                    <TooltipContent>{labels.send}</TooltipContent>
-                  </Tooltip>
-                )}
-              </motion.div>
-            )}
-          </AnimatePresence>,
-          form,
+              )}
+            </div>
+          </div>,
+          target,
         )}
     </div>
   );

@@ -26,6 +26,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations/016_lan.sql"),
     include_str!("../migrations/017_queue_receipts.sql"),
     include_str!("../migrations/018_chat_parents.sql"),
+    include_str!("../migrations/019_turn_uploads.sql"),
 ];
 
 pub(crate) struct Database {

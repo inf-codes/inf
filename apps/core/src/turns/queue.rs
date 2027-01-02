@@ -225,6 +225,12 @@ pub(crate) fn receipt(db: &Connection, key: &str) -> Result<Value> {
         }
     }
     if let Some(files) = options["attachments"].as_array() {
+        if files
+            .first()
+            .is_some_and(|file| file.get("uploadId").is_some())
+        {
+            result["attachmentsChunked"] = json!(true);
+        }
         result["attachments"] = Value::Array(
             files
                 .iter()
@@ -258,6 +264,7 @@ pub(super) fn withdraw(db: &Connection, key: &str, chat: Option<&str>) -> Result
          SELECT id,chat_id,provider_id,initiator,operation_id,? FROM pending_turns WHERE id=?",
         params![fingerprint(&input, &options), key],
     )?;
+    db.execute("DELETE FROM turn_uploads WHERE turn_id=?", [key])?;
     db.execute("DELETE FROM pending_turns WHERE id=?", [key])?;
     emit(db, "turn.dequeued", json!({"id":key,"chatId":chat}))?;
     Ok(true)

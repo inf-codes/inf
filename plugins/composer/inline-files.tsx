@@ -122,11 +122,50 @@ type Props = {
   attachments: Attachment[];
 };
 
+function FileLabel({ file, index }: { file: Attachment; index: number }) {
+  const { t: tr } = useI18n("ui");
+  const image = file.mime !== "text/plain";
+  return (
+    <>
+      <Icon size={11} glyph={image ? picture : fileText} />
+      {image ? tr("Image") : tr("File")}{" "}
+      <span className="before:content-['#']">{index + 1}</span>
+    </>
+  );
+}
+
+// While dictating there is no native selection or caret to mirror.
+export function VoiceDraft({ text, attachments }: Omit<Props, "input">) {
+  let offset = 0;
+  const tokens = markers(text, attachments);
+  const content = tokens.map((token) => {
+    const { start, end } = token;
+    const prefix = text.slice(offset, start);
+    offset = end;
+    return (
+      <span key={start}>
+        {prefix}
+        <span
+          title={token.file.name}
+          className="inline-flex h-5 items-center gap-1 rounded-full border border-foreground/10 bg-muted px-1.5 align-middle text-[11px] leading-4 whitespace-nowrap text-muted-foreground"
+        >
+          <FileLabel file={token.file} index={token.index} />
+        </span>
+      </span>
+    );
+  });
+  return (
+    <>
+      {content}
+      {text.slice(offset)}
+    </>
+  );
+}
+
 // The real textarea owns the value, clipboard, accessibility tree and IME.
 // Cover only an intact, single-line marker. Show the underlying native text
 // when selected, while editing inside it, or if wrapping splits the token.
 export function InlineFiles({ input, text, attachments }: Props) {
-  const { t: tr } = useI18n("ui");
   const mirror = useRef<HTMLDivElement>(null);
   const tokens = markers(text, attachments);
   useLayoutEffect(() => {
@@ -200,7 +239,6 @@ export function InlineFiles({ input, text, attachments }: Props) {
       {tokens.map(({ start, end, file, index }) => {
         const prefix = text.slice(offset, start);
         offset = end;
-        const image = file.mime !== "text/plain";
         return (
           <span key={start}>
             {prefix}
@@ -211,9 +249,7 @@ export function InlineFiles({ input, text, attachments }: Props) {
                 data-prompt-token={index + 1}
                 className="absolute inset-x-0 top-1/2 flex h-5 -translate-y-1/2 items-center justify-center gap-0.5 overflow-hidden rounded-full border border-foreground/10 bg-muted text-[11px] leading-4 whitespace-nowrap text-muted-foreground ring-2 ring-card"
               >
-                <Icon size={11} glyph={image ? picture : fileText} />
-                {image ? tr("Image") : tr("File")}{" "}
-                <span className="before:content-['#']">{index + 1}</span>
+                <FileLabel file={file} index={index} />
               </span>
             </span>
           </span>

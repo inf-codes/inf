@@ -3,6 +3,7 @@ import { chmod, copyFile, realpath, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { buildPlugin } from "../../../packages/plugin-sdk/build";
 import { catalog, executable, newProfile, root, start } from "./harness";
+import { stagePair } from "./staged-files";
 
 const native = test.skipIf(
   process.platform !== "darwin" && process.platform !== "linux",
@@ -742,6 +743,71 @@ native(
   `,
     );
   },
+);
+
+native(
+  "the native adapter streams staged UTF-8 and base64 through one JSON frame",
+  async () => {
+    const dir = await realpath(newProfile());
+    const { manifest, file } = await copyAdapter(dir, "claude");
+    const path = join(dir, "claude");
+    const script =
+      shebang +
+      `
+      const {message}=JSON.parse(await Bun.stdin.text());
+      const blocks=message.content.filter(b=>!b.cache_control);
+      const hashes=[Buffer.from(blocks[0].text),Buffer.from(blocks[1].source.data,"base64")]
+        .map(bytes=>new Bun.CryptoHasher("sha256").update(bytes).digest("hex"));
+      console.log(JSON.stringify({type:"result",subtype:"success",is_error:false,result:hashes.join(",")}));
+    `;
+    await Bun.write(path, script);
+    await chmod(path, 0o700);
+    const core = start(newProfile(), file);
+    try {
+      await ownerGrant(core.profile, [
+        {
+          plugin: manifest.id,
+          version: manifest.version,
+          binary: "claude",
+          operation: "prompt",
+          source: "installed",
+          path,
+          sha256: new Bun.CryptoHasher("sha256").update(script).digest("hex"),
+          policy: manifest.binaries.claude.operations.prompt,
+        },
+      ]);
+      const { chat } = await core.open();
+      const operationId = crypto.randomUUID();
+      const { attachments, text, png } = await stagePair(
+        core,
+        chat.id,
+        operationId,
+      );
+      const turn = await core.conversation("send", {
+        chatId: chat.id,
+        providerId: manifest.id,
+        text: "verify",
+        operationId,
+        attachments,
+      });
+      await core.waitFor(turn.id, "completed");
+      const history = await core.conversation("history", { chatId: chat.id });
+      const expected = [
+        Buffer.concat([Buffer.from(attachments[0].name + "\n"), text]),
+        png,
+      ];
+      expect(history.at(-1).text).toBe(
+        expected
+          .map((bytes) =>
+            new Bun.CryptoHasher("sha256").update(bytes).digest("hex"),
+          )
+          .join(","),
+      );
+    } finally {
+      await core.stop();
+    }
+  },
+  15000,
 );
 
 native(

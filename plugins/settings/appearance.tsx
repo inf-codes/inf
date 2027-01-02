@@ -422,14 +422,13 @@ export function Appearance() {
           />
         </div>
         <CodeThemeContext value={codeTheme}>
-          <div className="overflow-auto rounded-xl border border-border bg-muted px-4 py-3 sm:text-[13px]">
-            <AgentCode
-              code={
-                'function greet(name: string) {\n  return "Hello, " + name;\n}'
-              }
-              language="typescript"
-            />
-          </div>
+          <AgentCode
+            className="settings-syntax-preview"
+            code={
+              'function greet(name: string) {\n  return "Hello, " + name;\n}'
+            }
+            language="typescript"
+          />
         </CodeThemeContext>
       </section>
     </>

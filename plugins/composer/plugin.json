@@ -15,6 +15,7 @@
     "turns.write",
     "rpc:inf.projects/createWorktree",
     "rpc:inf.conversation/send",
+    "rpc:inf.conversation/stageAttachment",
     "rpc:inf.conversation/queue",
     "rpc:inf.conversation/steer",
     "rpc:inf.conversation/queued",

@@ -103,3 +103,12 @@ With Core 1.3.2 or later, pass `reusable: true` to `ctx.process.spawn` if your p
 Codex can keep its App Server and MCP connections open between turns. Core retains up to four idle processes per profile until their last authorized deadline. Only locally bound workspace stdio operations with the full 48-hour provider timeout qualify. Core rechecks the executable and limits reuse to the same chat, workspace, binding, permissions and session options. Each authorized turn gets its own time budget. A new process can resume the saved thread. Never retry a prompt if the server might already have accepted it.
 
 The output limit is 4 MiB per line and 16 MiB per stream. For live providers, `captureImages: true` raises these limits to 32 MiB per line and 128 MiB per stream. For provider streams longer than five minutes, the byte budget renews every five minutes. The line limit always applies. Core returns a single-use `imageRef` for large images. Submit it [before stopping the process](/en/ai/providers). See the [ACP adapter](/en/ai/acp) for a complete protocol.
+
+## Pass attachments to a process [#attachments]
+
+Import `attachmentValue` and `attachmentPath` from `@inf.codes/plugin-sdk/server`. Pass the result directly as a string field inside `stream.write(message)`. A staged value is a binding, so serializing or interpolating it first loses the attachment.
+
+- `attachmentValue(file, prefix)` appends UTF-8 text or a base64 image to the optional prefix. Core streams staged bytes to stdin. The native process still has its own input limits.
+- For a file with `attachmentIndex`, `attachmentPath(file, prefix)` appends the absolute path of a read-only copy in the Core profile. The process receives the path on its host. The plugin cannot supply a path. Use this form when the protocol accepts local files or echoes its input in responses.
+
+Only the provider of the running turn can bind its own staged inputs, once per file per write, on an authorized `stdio` stream. Ordinary output limits still apply.

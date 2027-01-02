@@ -119,7 +119,7 @@ test("queued input is claimed once after completion, supports cancellation, fork
   }
 });
 
-test("notebook attachments are validated, loaded separately and survive a restart at the size limit", async () => {
+test("inline notebook attachments are validated, loaded separately and survive a restart", async () => {
   let core = await withNotebook();
   try {
     const { chat } = await core.open();

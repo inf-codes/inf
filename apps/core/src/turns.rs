@@ -273,6 +273,9 @@ impl Core {
             if info["archived"]==true{return Err(Error::new("archived","Restore this chat before sending"))}
             let options = self.bind_skills(c,text,tool_owner,options)?;
             let key=id();
+            if retry_of.is_none() {
+                crate::chat::uploads::claim(c,p,initiator,&key)?;
+            }
             if enqueue {
                 c.execute("INSERT INTO pending_turns(id,chat_id,provider_id,initiator,operation_id,input,options) VALUES(?,?,?,?,?,?,?)",params![key,chat,provider,initiator,operation,text,options])?;
                 emit(c,"turn.queued",json!({"id":key,"chatId":chat}))?;
@@ -413,7 +416,22 @@ impl Core {
         }
         if let Some(files) = args["attachments"].as_array_mut() {
             use base64::{Engine, engine::general_purpose::STANDARD};
-            for file in files.iter_mut().filter(|f| f["mime"] == "text/plain") {
+            for (index, file) in files.iter_mut().enumerate() {
+                if let Some(fields) = file.as_object_mut()
+                    && let Some(Value::String(upload)) = fields.remove("uploadId")
+                {
+                    let size: u32 = self.0.db.read()?.query_row(
+                        "SELECT size FROM turn_uploads WHERE id=? AND turn_id IS NOT NULL",
+                        [upload],
+                        |row| row.get(0),
+                    )?;
+                    fields.insert("attachmentIndex".into(), json!(index));
+                    fields.insert("size".into(), json!(size));
+                    continue;
+                }
+                if file["mime"] != "text/plain" {
+                    continue;
+                }
                 let bytes = STANDARD
                     .decode(file["data"].take().as_str().unwrap_or_default())
                     .map_err(|_| Error::invalid("Invalid stored attachment"))?;

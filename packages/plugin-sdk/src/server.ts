@@ -9,7 +9,6 @@ export type {
   GitDiff,
   WorkspacePath,
 } from "./files";
-
 export type {
   HttpRequest,
   HttpResponse,
@@ -18,6 +17,7 @@ export type {
   NativeStream,
   SecretStatus,
 } from "./resources";
+export { attachmentPath, attachmentValue } from "./resources";
 
 /** Public server entry point. The worker supplies only this JSON bridge. */
 declare function __infCall(method: string, params: string): string;
@@ -108,8 +108,11 @@ export type Activity = {
   tool?: string;
   paths?: string[];
 };
+export type UploadedAttachment = Omit<Attachment, "data"> & {
+  uploadId: string;
+};
 export type TurnOptions = {
-  attachments?: Attachment[];
+  attachments?: Attachment[] | UploadedAttachment[];
   model?: string;
   effort?: string;
   permission?: "read-only" | "workspace-write" | "auto" | "full";
@@ -143,6 +146,7 @@ export type Turn = Omit<TurnOptions, "attachments" | "model" | "effort"> & {
   initiator?: string;
   origin?: { chatId: string; title: string; messageId: string; taskId: string };
   attachments: Omit<Attachment, "data">[];
+  attachmentsChunked?: boolean;
   images: Omit<Attachment, "data">[];
   /** Read generated files individually with index and base64 character offset. */
   imagesChunked?: boolean;
@@ -182,6 +186,7 @@ export type TurnRequest = TurnOptions & {
   operationId: string;
 };
 export type ProviderFile =
+  | (Omit<Attachment, "data"> & { attachmentIndex: number; size: number })
   | { name: string; mime: "text/plain"; content: string }
   | {
       name: string;
@@ -365,10 +370,12 @@ export function requestCompanion<T>(request: CompanionRequest) {
 
 /** Local, user-initiated interaction. Only the same plugin method can resume it. */
 export function startCompanion<T>(request: CompanionRequest) {
-  return call<{ id:string; prompt:T }>("companion.start", request);
+  return call<{ id: string; prompt: T }>("companion.start", request);
 }
 export function pollCompanion<T>(id: string) {
-  return call<{pending:true} | {pending:false; value:CompanionResult<T>}>("companion.poll", { id });
+  return call<
+    { pending: true } | { pending: false; value: CompanionResult<T> }
+  >("companion.poll", { id });
 }
 export function cancelCompanion(id: string) {
   return call<void>("companion.cancel", { id });
@@ -536,10 +543,21 @@ function createContext(handle: (method: string, handler: Handler) => void) {
         call<{ id: string }>("turns.dequeue", input),
       queue: (input: TurnRequest) =>
         call<Turn | { id: string; status: "queued" }>("turns.queue", input),
+      /** Send consecutive 1 MiB base64 slices. The final slice may be shorter.
+       * Use the same chat, operation and zero-based index as start/queue. */
+      stageAttachment: (
+        input: Attachment & {
+          chatId: string;
+          operationId: string;
+          index: number;
+          size: number;
+          offset: number;
+        },
+      ) => call<{ uploadId: string }>("turns.stageAttachment", input),
       attachments: (
         input:
           | { turnId: string; output?: boolean; index?: never; offset?: never }
-          | { turnId: string; output: true; index: number; offset: number },
+          | { turnId: string; output?: boolean; index: number; offset: number },
       ) =>
         call<(Attachment & { more?: boolean })[]>("turns.attachments", input),
       start: (input: TurnRequest) => call<Turn>("turns.start", input),

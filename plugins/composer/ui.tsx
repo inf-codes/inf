@@ -9,9 +9,11 @@ import {
   FileText,
   LoaderCircle,
   Paperclip,
+  Plus,
   Send,
   Slash,
   Stop,
+  X,
 } from "@inf.codes/ui/components/icons";
 import { Textarea } from "@inf.codes/ui/components/textarea";
 import {
@@ -26,6 +28,7 @@ import {
   useI18n,
 } from "@inf.codes/ui-runtime";
 import {
+  useCallback,
   useEffect,
   useEffectEvent,
   useLayoutEffect,
@@ -47,10 +50,16 @@ import {
   remainingBytes,
   renumber,
   resized,
+  sentPreview,
 } from "./files";
 import { useFreehand } from "./freehand";
 import { FreehandAccess } from "./freehand-access";
-import { deleteInline, InlineFiles, insertInline } from "./inline-files";
+import {
+  deleteInline,
+  InlineFiles,
+  insertInline,
+  VoiceDraft,
+} from "./inline-files";
 import { ModelButton } from "./model-button";
 import { type Choice, codex, freehand, notes, usesAcp } from "./models";
 import { Destination, Usage, useDevice } from "./options";
@@ -64,6 +73,7 @@ import { Previews } from "./previews";
 import { useProvider } from "./provider";
 import { Queue } from "./queue";
 import { type Trigger, trigger, useSuggestions } from "./suggestions";
+import { needsUpload, uploadAttachments } from "./uploads";
 
 type Preference = {
   providerId: string;
@@ -130,14 +140,26 @@ function Editor({
   const [composing, setComposing] = useState(false);
   const [automationHint, setAutomationHint] = useState(false);
   const [reading, setReading] = useState(false);
-  const [recording, setRecording] = useState(false);
+  const [upload, setUpload] = useState<number>();
+  const uploading = useRef<AbortController | null>(null);
+  const [voiceHost, setVoiceHost] = useState<HTMLDivElement | null>(null);
+  const [capture, setCapture] = useState<"inline" | "overlay">();
+  // Older voice views cover the form; embedded views share the attachment tray.
+  const voiceBusy = useCallback((active: boolean, inline = false) => {
+    setCapture(active ? (inline ? "inline" : "overlay") : undefined);
+  }, []);
+  const recording = !!capture;
+  const dictating = capture === "inline";
   const [stopping, setStopping] = useState(false);
   const preparing = useRef(false);
-  const imports = useRef<{ source: File[] | string; replace?: Trigger }[]>([]);
+  const imports = useRef<
+    { source: File[] | string; replace?: Trigger; append: boolean }[]
+  >([]);
   useLayoutEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
+      uploading.current?.abort();
     };
   }, []);
   const running = turn?.status === "running";
@@ -241,6 +263,7 @@ function Editor({
     (turn && unconfirmedStop === turn.id)
   );
   const locked = readOnly || recording;
+  const attachmentsLocked = readOnly || waiting || capture === "overlay";
   const canSend =
     !reading &&
     !locked &&
@@ -385,6 +408,7 @@ function Editor({
     close();
     let destination = fresh ? draft.createdChatId : chatId;
     const creationId = fresh ? (draft.creationId ?? operation.id) : undefined;
+    let staging = false;
     let phase: NonNullable<Draft["uncertain"]> = !destination
       ? "creation"
       : waiting
@@ -439,6 +463,34 @@ function Editor({
         if (!result?.id || result.accepted !== true)
           throw Error("outcome_unknown");
       } else {
+        let files:
+          | typeof attachments
+          | Awaited<ReturnType<typeof uploadAttachments>> = attachments;
+        if (needsUpload(attachments)) {
+          staging = true;
+          const controller = new AbortController();
+          uploading.current = controller;
+          files = await uploadAttachments(
+            query,
+            destination,
+            operation.id,
+            attachments,
+            setUpload,
+            controller.signal,
+          );
+          uploading.current = null;
+          setUpload(undefined);
+          if (
+            !mounted.current ||
+            store.get(draftKey).operation?.id !== operation.id
+          )
+            throw Error("Return to this draft to finish sending.");
+          if ((isCodex && !access.current()) || (isFreehand && !mode.current()))
+            throw Error(
+              "Permissions changed. Check this draft before sending.",
+            );
+          staging = false;
+        }
         const result = await plugin<{ id: string; chatId?: string }>(
           "inf.conversation",
           operation.method,
@@ -447,7 +499,7 @@ function Editor({
             providerId,
             text,
             operationId: operation.id,
-            ...(attachments.length ? { attachments } : {}),
+            ...(files.length ? { attachments: files } : {}),
             ...(isCodex || isAcp
               ? {
                   model: draft.model ?? savedModel,
@@ -469,6 +521,19 @@ function Editor({
         );
         if (!result?.id || (result.chatId && result.chatId !== destination))
           throw Error("outcome_unknown");
+        if (files !== attachments && selection.rememberPreviews) {
+          // A thumbnail is optional. It must never turn a confirmed send
+          // into a failed draft that the user might accidentally send twice.
+          try {
+            selection.rememberPreviews(
+              destination,
+              result.id,
+              attachments.map(sentPreview),
+            );
+          } catch {
+            /* Older chat views can show the file names. */
+          }
+        }
         refreshQueue((n) => n + 1);
       }
       // Never clear a newer draft if the receipt arrived after navigation.
@@ -501,8 +566,12 @@ function Editor({
       } else store.set(draftKey, next);
     } catch (reason) {
       if (store.get(draftKey).operation?.id !== operation.id) return;
-      const message = errorMessage(reason);
-      const unknown = unknownOutcome(reason);
+      setUpload(undefined);
+      const cancelled = uploading.current?.signal.aborted;
+      uploading.current = null;
+      const message = cancelled ? undefined : errorMessage(reason);
+      // Losing a chunk acknowledgement never dispatches a provider request.
+      const unknown = !staging && unknownOutcome(reason);
       patch({
         busy: false,
         inFlight: undefined,
@@ -589,8 +658,8 @@ function Editor({
   }
 
   async function attach(source: File[] | string, replace?: Trigger) {
-    if (locked || waiting || store.get(draftKey).busy) return;
-    imports.current.push({ source, replace });
+    if (attachmentsLocked || store.get(draftKey).busy) return;
+    imports.current.push({ source, replace, append: dictating });
     if (preparing.current) return;
     close();
     preparing.current = true;
@@ -600,7 +669,7 @@ function Editor({
       while (imports.current.length && mounted.current) {
         const batch = imports.current.shift();
         if (!batch) break;
-        const { source, replace } = batch;
+        const { source, replace, append } = batch;
         try {
           let files: File[];
           if (typeof source === "string") {
@@ -627,13 +696,18 @@ function Editor({
           if (!mounted.current || live.busy || live.uncertain) return;
           // Compression can finish after typing. Apply it at the live
           // selection, and never replace a mention that the user changed.
-          const start =
-            replace?.offset ??
-            input.current?.selectionStart ??
-            live.text.length;
-          const end = replace
-            ? start + replace.token.length
-            : (input.current?.selectionEnd ?? start);
+          // A selection in the hidden editor must never be replaced by a file
+          // picked during dictation, even if the transcript finished first.
+          const start = append
+            ? live.text.length
+            : (replace?.offset ??
+              input.current?.selectionStart ??
+              live.text.length);
+          const end = append
+            ? start
+            : replace
+              ? start + replace.token.length
+              : (input.current?.selectionEnd ?? start);
           if (replace && live.text.slice(start, end) !== replace.token)
             throw Error("The file mention changed. Choose the file again.");
           const next = insertInline(live, start, end, added);
@@ -644,7 +718,7 @@ function Editor({
             error: live.error,
           });
           close();
-          focus(next.caret);
+          if (!append) focus(next.caret);
           await new Promise<void>((resolve) =>
             requestAnimationFrame(() => resolve()),
           );
@@ -682,8 +756,8 @@ function Editor({
   const receive = useEffectEvent((event: Event) => {
     const detail = (event as CustomEvent<Insertion>).detail;
     if (
-      waiting ||
-      locked ||
+      attachmentsLocked ||
+      (dictating && !detail?.attachments?.length) ||
       preparing.current ||
       detail?.chatId !== chatId ||
       typeof detail.text !== "string"
@@ -700,7 +774,7 @@ function Editor({
       check(attachments, text);
       edit({ text, attachments });
       close();
-      focus(text.length);
+      if (!dictating) focus(text.length);
       event.preventDefault();
     } catch (reason) {
       patch({ error: errorMessage(reason) });
@@ -714,7 +788,7 @@ function Editor({
       .detail;
     if (detail?.chatId === chatId)
       detail.remaining =
-        waiting || locked || preparing.current
+        attachmentsLocked || preparing.current
           ? 0
           : remainingBytes(draft.attachments);
   });
@@ -981,10 +1055,10 @@ function Editor({
         >
           <div
             data-prompt-body=""
-            inert={recording}
+            inert={capture === "overlay"}
             className="min-w-0 inert:invisible"
           >
-            {suggestions.list}
+            {!recording && suggestions.list}
             {turn && unconfirmedStop === turn.id && (
               <div
                 role="alert"
@@ -1036,7 +1110,7 @@ function Editor({
                 role="alert"
                 className="mb-2 px-2 text-[13px] text-danger wrap-anywhere"
               >
-                {messageError}
+                {tr(messageError)}
                 {problem && (
                   <Button
                     type="button"
@@ -1097,7 +1171,7 @@ function Editor({
               chatId={chatId}
               AttachmentPreview={selection.AttachmentPreview}
               files={draft.attachments}
-              busy={locked || reading}
+              busy={attachmentsLocked || reading}
               remove={(index) => {
                 const at = input.current?.selectionStart ?? draft.text.length;
                 const text = renumber(draft.text, -1, index + 1).trimEnd();
@@ -1110,10 +1184,34 @@ function Editor({
                   text,
                   attachments: draft.attachments.filter((_, n) => n !== index),
                 });
-                focus(Math.min(caret, text.length));
+                if (!dictating) focus(Math.min(caret, text.length));
               }}
             />
-            {reading ? (
+            {upload !== undefined ? (
+              <div
+                role="status"
+                className="flex items-center gap-2 px-2 py-1 text-xs tabular-nums text-muted-foreground"
+              >
+                <span>{tr("Uploading attachments")}</span>
+                <span className="h-1 min-w-4 flex-1 overflow-hidden rounded-full bg-muted">
+                  <span
+                    className="block h-full rounded-full bg-foreground/60"
+                    style={{ width: upload + "%" }}
+                  />
+                </span>
+                <span>{upload}%</span>
+                <Button
+                  type="button"
+                  aria-label={tr("Cancel upload")}
+                  size="icon"
+                  variant="ghost"
+                  className="size-7 shrink-0 rounded-full"
+                  onClick={() => uploading.current?.abort()}
+                >
+                  <X className="size-3.5" />
+                </Button>
+              </div>
+            ) : reading ? (
               <p
                 role="status"
                 className="inline-flex items-center gap-1 px-2 text-xs text-muted-foreground"
@@ -1151,8 +1249,9 @@ function Editor({
                 if (file) void insertText(file);
               }}
             />
+            <div ref={setVoiceHost} hidden={!dictating} />
             {!choices.length && (
-              <div className="relative min-w-0">
+              <div className="relative min-w-0" hidden={dictating}>
                 <div
                   aria-hidden
                   data-prompt-mirror=""
@@ -1322,6 +1421,7 @@ function Editor({
             <div
               data-prompt-toolbar=""
               inert={recording}
+              style={dictating ? { display: "none" } : undefined}
               className="mt-3.5 flex min-h-8 min-w-0 flex-nowrap items-center gap-0 text-muted-foreground inert:invisible @max-[27rem]/editor:mt-1.5"
             >
               {!waiting && (
@@ -1448,8 +1548,39 @@ function Editor({
                     turn,
                     draftKey,
                     locked:
-                      readOnly || reading || composing || !!choices.length,
-                    voiceBusy: setRecording,
+                      readOnly ||
+                      (reading && !dictating) ||
+                      composing ||
+                      !!choices.length,
+                    voiceBusy,
+                    inline: voiceHost && {
+                      target: voiceHost,
+                      picker,
+                      draft: draft.text,
+                      content: (
+                        <VoiceDraft
+                          text={draft.text}
+                          attachments={draft.attachments}
+                        />
+                      ),
+                      attachment: !waiting && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          aria-label={tr("Add attachment")}
+                          title={tr("Add attachment")}
+                          className="size-8 shrink-0 rounded-full text-muted-foreground"
+                          disabled={
+                            attachmentsLocked ||
+                            remainingBytes(draft.attachments) <= 0
+                          }
+                          onClick={() => picker.current?.click()}
+                        >
+                          <Plus aria-hidden className="size-4" />
+                        </Button>
+                      ),
+                    },
                     report: (error: string) => patch({ error }),
                     insert: (spoken: string) => {
                       const phrase = spoken.trim();
@@ -1459,7 +1590,7 @@ function Editor({
                       const separator =
                         !before.text || /\s$/.test(before.text) ? "" : " ";
                       const text = before.text + separator + phrase;
-                      edit({ text });
+                      edit({ text, error: before.error });
                       undo.current = {
                         before,
                         after: store.get(draftKey),

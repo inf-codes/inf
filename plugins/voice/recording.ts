@@ -275,6 +275,40 @@ export class VoiceSession {
     return this.state.phase === "recording" ? (this.meter.read() ?? 0) : 0;
   }
 
+  // Some mobile pickers put the WebView in the background. Keep the audio
+  // already recorded, but never capture microphone input while hidden.
+  suspendForPicker() {
+    if (this.state.phase === "requesting") {
+      this.cancel();
+      return;
+    }
+    if (this.state.phase !== "recording" || !this.stream || !this.recorder)
+      return;
+    const recorder = this.recorder;
+    const tracks = this.stream.getTracks().filter((track) => track.enabled);
+    for (const track of tracks) track.enabled = false;
+    try {
+      recorder.pause();
+    } catch {
+      this.finish(false);
+      return;
+    }
+    return () => {
+      if (
+        this.ended ||
+        this.state.phase !== "recording" ||
+        this.recorder !== recorder
+      )
+        return;
+      try {
+        recorder.resume();
+        for (const track of tracks) track.enabled = true;
+      } catch {
+        this.finish(false);
+      }
+    };
+  }
+
   stop() {
     if (this.ended) return;
     if (this.state.phase === "requesting") this.cancel();

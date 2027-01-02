@@ -9,6 +9,7 @@ import {
 import { Input } from "@inf.codes/ui/components/input";
 import {
   type Chat,
+  type ComposerContext,
   defineView,
   errorMessage,
   Icon,
@@ -18,7 +19,12 @@ import {
   useI18n,
 } from "@inf.codes/ui-runtime";
 import { Fragment, useState } from "react";
-import { AttachmentPreview } from "./attachments";
+import {
+  AttachmentPreview,
+  previewKey,
+  type SentImages,
+  SentPreviews,
+} from "./attachments";
 import { SyntaxTheme } from "./code";
 import { Questions } from "./questions";
 import { EmptyChat, Timeline } from "./timeline";
@@ -144,8 +150,33 @@ function Archived({ chat }: { chat: Chat }) {
 
 function Conversation(context: Selection) {
   const { state } = useCore();
+  const [images, setImages] = useState<SentImages>(() => new Map());
+  const rememberPreviews: ComposerContext["rememberPreviews"] = (
+    chatId,
+    turnId,
+    urls,
+  ) => {
+    if (!state) return;
+    const key = previewKey(state.identity, chatId, turnId);
+    const previews = urls
+      .slice(0, 16)
+      .map((url) =>
+        url &&
+        url.length <= 131072 &&
+        /^data:image\/(png|jpeg|webp);base64,/.test(url)
+          ? url
+          : undefined,
+      );
+    if (!previews.some(Boolean)) return;
+    setImages((previous) =>
+      new Map([...previous].slice(-3)).set(key, previews),
+    );
+  };
   const composer = (
-    <Slot name="chat.composer/v1" context={{ ...context, AttachmentPreview }} />
+    <Slot
+      name="chat.composer/v1"
+      context={{ ...context, AttachmentPreview, rememberPreviews }}
+    />
   );
   if (!context.chat)
     return context.draft ? (
@@ -161,15 +192,17 @@ function Conversation(context: Selection) {
   return (
     <JumpProvider>
       <SyntaxTheme>
-        <Timeline
-          key={JSON.stringify([
-            state?.identity.networkId,
-            state?.identity.nodeId,
-            context.chat.id,
-          ])}
-          chat={context.chat}
-          openChat={context.openChat}
-        />
+        <SentPreviews value={images}>
+          <Timeline
+            key={JSON.stringify([
+              state?.identity.networkId,
+              state?.identity.nodeId,
+              context.chat.id,
+            ])}
+            chat={context.chat}
+            openChat={context.openChat}
+          />
+        </SentPreviews>
       </SyntaxTheme>
       {context.chat.archived ? (
         <Archived key={context.chat.id} chat={context.chat} />

@@ -58,9 +58,14 @@ async function supportingTypes(program: Program, root: string, pkg: string) {
   const files: Record<string, string[]> =
     pkg === "plugin-sdk"
       ? {
-          "server.ts": ["Handler", "QueueCounts"],
+          "server.ts": [
+            "Handler",
+            "QueueCounts",
+            "CompanionRequest",
+            "CompanionResult",
+          ],
           "files.ts": ["GitComparison"],
-          "resources.ts": ["SecretRef"],
+          "resources.ts": ["SecretRef", "AttachmentField"],
           "acp.ts": ["Agent"],
           "tools.ts": ["Model", "Models"],
         }
@@ -75,7 +80,8 @@ async function supportingTypes(program: Program, root: string, pkg: string) {
             "Definitions",
           ],
           "client.ts": ["Connection", "Params"],
-          "updates.ts": ["Release", "Listing", "Row"],
+          "updates.ts": ["Release", "Listing", "Row", "Edit"],
+          "isolated/surface.tsx": ["Glyph"],
           "metadata.ts": ["MetadataCache"],
           "navigation.tsx": ["PageHistory", "Panel"],
         };

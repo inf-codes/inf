@@ -143,6 +143,10 @@ export const captions = {
     "Прочитать вложения запроса или ответа",
     "Read input or output attachments",
   ],
+  "ctx.turns.stageAttachment": [
+    "Загрузить часть вложения перед отправкой",
+    "Stage one attachment chunk before sending",
+  ],
   "ctx.turns.steer": [
     "Передать уточнение работающему агенту",
     "Send instructions during an active turn",
@@ -344,6 +348,41 @@ export const captions = {
   NativeStream: [
     "События запущенного процесса и управление им",
     "Running process events and controls",
+  ],
+  attachmentValue: [
+    "Передать содержимое вложения в процесс",
+    "Stream an attachment into a process field",
+  ],
+  attachmentPath: [
+    "Передать процессу путь к копии вложения",
+    "Pass a read-only attachment path to a process",
+  ],
+  UploadedAttachment: [
+    "Ссылка на загруженное вложение",
+    "Reference to a staged attachment",
+  ],
+  CompanionFrame: [
+    "Входные данные встроенного обработчика",
+    "Input to a bundled helper",
+  ],
+  requestCompanion: ["Вызвать встроенный обработчик", "Call a bundled helper"],
+  startCompanion: [
+    "Начать интерактивный запрос",
+    "Start an interactive helper request",
+  ],
+  pollCompanion: [
+    "Проверить результат запроса",
+    "Check an interactive helper request",
+  ],
+  cancelCompanion: [
+    "Отменить интерактивный запрос",
+    "Cancel an interactive helper request",
+  ],
+  WatchPlugins: ["Отслеживать изменения плагинов", "Observe plugin edits"],
+  pluginIcon: ["Получить значок плагина", "Get a plugin icon"],
+  ComposerActions: [
+    "Действия над полем ввода",
+    "Actions above the message editor",
   ],
   SecretStatus: [
     "Состояние секрета без его значения",

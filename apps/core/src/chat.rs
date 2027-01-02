@@ -10,6 +10,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+pub(crate) mod uploads;
+
 const IMAGE_CHUNK: usize = 1024 * 1024;
 const IMAGE_LIMIT: usize = 24 * IMAGE_CHUNK;
 
@@ -21,24 +23,37 @@ struct Attachment<'a> {
     data: &'a str,
 }
 
-fn validate_file(file: &Value, image_only: bool) -> Result<usize> {
-    let file = Attachment::deserialize(file)?;
-    if file.name.trim().is_empty()
-        || file.name.len() > 512
-        || file.name.contains(['/', '\\'])
-        || file.name.chars().any(char::is_control)
+fn validate_name(name: &str) -> Result<()> {
+    if name.trim().is_empty()
+        || name.len() > 512
+        || name.contains(['/', '\\'])
+        || name.chars().any(char::is_control)
     {
         return Err(Error::invalid("Invalid attachment name"));
     }
-    let bytes = STANDARD
-        .decode(file.data)
-        .map_err(|_| Error::invalid("Invalid attachment encoding"))?;
-    let valid = match file.mime {
-        "text/plain" if !image_only => std::str::from_utf8(&bytes).is_ok() && !bytes.contains(&0),
+    Ok(())
+}
+
+fn valid_image(mime: &str, bytes: &[u8]) -> bool {
+    match mime {
         "image/png" => bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
         "image/jpeg" => bytes.starts_with(&[0xff, 0xd8, 0xff]),
         "image/webp" => bytes.starts_with(b"RIFF") && bytes.get(8..12) == Some(b"WEBP"),
         _ => false,
+    }
+}
+
+fn validate_file(file: &Value, image_only: bool) -> Result<usize> {
+    let file = Attachment::deserialize(file)?;
+    validate_name(&file.name)?;
+    let bytes = STANDARD
+        .decode(file.data)
+        .map_err(|_| Error::invalid("Invalid attachment encoding"))?;
+    let valid = match file.mime {
+        "text/plain" if !image_only => {
+            !bytes.is_empty() && std::str::from_utf8(&bytes).is_ok() && !bytes.contains(&0)
+        }
+        _ => valid_image(file.mime, &bytes),
     };
     if !valid {
         return Err(Error::invalid("Invalid attachment type or contents"));
@@ -121,11 +136,14 @@ pub(crate) fn options(
             .as_array()
             .filter(|a| a.len() <= 16)
             .ok_or_else(|| Error::invalid("Expected up to 16 files"))?;
-        let mut bytes = 0;
+        let staged = files
+            .first()
+            .is_some_and(|file| file.get("uploadId").is_some());
         for file in files {
-            bytes += validate_file(file, false)?;
-            if bytes > 1_800_000 {
-                return Err(Error::invalid("Attachments exceed 1.8 MB"));
+            if staged {
+                uploads::Reference::deserialize(file)?;
+            } else if validate_file(file, false)? > uploads::MAX_BYTES {
+                return Err(Error::invalid("Each attachment can be up to 35 MB"));
             }
         }
         if !files.is_empty() {
@@ -223,12 +241,14 @@ impl Core {
         let c = self.0.db.read()?;
         if p.get("index").is_some() || p.get("offset").is_some() {
             let (Some(index), Some(offset)) = (p["index"].as_u64(), p["offset"].as_u64()) else {
-                return Err(Error::invalid("Expected image index and offset"));
+                return Err(Error::invalid("Expected attachment index and offset"));
             };
-            if p["output"] != true
-                || index >= 16
+            if p["output"] != true {
+                return uploads::input_chunk(&c, key, index, offset);
+            }
+            if index >= 16
                 || offset >= IMAGE_LIMIT as u64
-                || offset % IMAGE_CHUNK as u64 != 0
+                || !offset.is_multiple_of(IMAGE_CHUNK as u64)
             {
                 return Err(Error::invalid("Invalid image chunk"));
             }
@@ -263,13 +283,14 @@ impl Core {
             return Ok(json!([{"name":name,"mime":mime,"data":data,"more":more}]));
         }
         let data: Option<String> = c.query_row(
-            "SELECT CASE WHEN NOT ?1 THEN coalesce(options->'attachments','[]')
+            "SELECT CASE WHEN NOT ?1 AND json_type(options,'$.attachments[0].uploadId') IS NOT NULL THEN NULL
+                         WHEN NOT ?1 THEN coalesce(options->'attachments','[]')
                          WHEN octet_length(images)<3600000 THEN images END
              FROM turns WHERE id=?2 AND chat_id IN (SELECT id FROM chats WHERE deleted=0)",
             params![p["output"] == true, key],
             |r| r.get(0),
         )?;
-        let data = data.ok_or_else(|| Error::new("output_limit", "Read images in chunks"))?;
+        let data = data.ok_or_else(|| Error::new("output_limit", "Read attachments in chunks"))?;
         Ok(serde_json::from_str(&data)?)
     }
 

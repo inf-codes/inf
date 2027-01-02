@@ -12,12 +12,25 @@ function generatedAudio() {
   const start = MediaRecorder.prototype.start;
   MediaRecorder.prototype.start = function (timeslice) {
     document.body.dataset.encoded = "";
+    this.addEventListener("pause", () => {
+      document.body.dataset.picker = this.stream.getAudioTracks()[0].enabled
+        ? "capturing"
+        : "paused";
+    });
+    this.addEventListener("resume", () => {
+      document.body.dataset.picker = this.stream.getAudioTracks()[0].enabled
+        ? "resumed"
+        : "disabled";
+    });
     this.addEventListener("dataavailable", ({ data }) => {
       if (this.state === "recording" && data.size)
         document.body.dataset.encoded = "yes";
     });
     start.call(this, timeslice);
   };
+  // Give the page its own stable test device. WebKit can recreate its native
+  // MediaDevices wrapper between setup and the recording gesture.
+  Object.defineProperty(navigator, "mediaDevices", { value: {} });
   Object.defineProperty(navigator.mediaDevices, "getUserMedia", {
     value: async () => {
       if (document.body.dataset.deny)
@@ -306,6 +319,30 @@ test("the packaged phone UI transcribes on the selected host, without cloud fall
       page.getByRole("button", { name, exact: true });
     await button("Start voice input on laptop").tap();
     await page.getByRole("timer").waitFor();
+    const picker = page.waitForEvent("filechooser");
+    await button("Add attachment").tap();
+    // On Android the document picker can open as another activity.
+    const visibility = (hidden: boolean) =>
+      page.evaluate((hidden) => {
+        Object.defineProperty(document, "hidden", {
+          configurable: true,
+          value: hidden,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }, hidden);
+    await visibility(true);
+    await page.locator('body[data-picker="paused"]').waitFor({ timeout: 3000 });
+    await visibility(false);
+    await page
+      .locator('body[data-picker="resumed"]')
+      .waitFor({ timeout: 3000 });
+    await (await picker).setFiles({
+      name: "notes.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("Review these notes"),
+    });
+    await button("Preview notes.txt").waitFor();
+    expect(await page.locator("body").getAttribute("data-mic")).toBe("open");
     if (process.env.INF_UI_EVIDENCE) {
       await page.getByRole("timer").filter({ hasText: "0:02" }).waitFor();
       console.log("Mobile dictation screenshot", home);
@@ -315,6 +352,7 @@ test("the packaged phone UI transcribes on the selected host, without cloud fall
       });
     }
     await page.locator('body[data-encoded="yes"]').waitFor();
+    await button("Remove notes.txt").tap();
     await button("Stop and transcribe on laptop").tap();
     const draft = page.getByRole("textbox", { name: "Message", exact: true });
     await draft.waitFor();
@@ -335,6 +373,15 @@ test("the packaged phone UI transcribes on the selected host, without cloud fall
     await notice.waitFor({ state: "detached" });
     expect(await draft.inputValue()).toBe("From the selected laptop");
     expect(await page.locator("body").getAttribute("data-mic")).toBe("closed");
+    // Outside a picker, leaving the foreground still cancels recording.
+    await button("Start voice input on laptop").tap();
+    await page.getByRole("timer").waitFor();
+    await visibility(true);
+    await page.locator('body[data-mic="closed"]').waitFor({ timeout: 3000 });
+    await visibility(false);
+    await draft.waitFor();
+    expect(await draft.inputValue()).toBe("From the selected laptop");
+    expect(requests.length).toBe(2);
     expect((await core.call("state.snapshot")).chats).toEqual([]);
     expect(errors).toEqual([]);
   } finally {
@@ -478,6 +525,171 @@ test("live dictation starts at pointer down and keeps revisions out of the draft
     expect(errors).toEqual([]);
   } finally {
     late.resolve({ partial: "" });
+    await browser.close();
+    await core.stop();
+  }
+}, 30_000);
+
+test("dictation shares the draft with the picker, paste and drop through cancellation and transcription", async () => {
+  const { home, browser, connect, errors } = await desktopHarness();
+  const page = browser.pages()[0];
+  const core = start();
+  const transcript = Promise.withResolvers<{ text: string }>();
+  let finals = 0;
+  try {
+    await core.useEchoFixture();
+    await core.open("Review");
+    await page.emulateMedia({ colorScheme: "light" });
+    await page.addInitScript(generatedAudio);
+    await page.addInitScript(() =>
+      localStorage.setItem("inf.codes.voice", "local"),
+    );
+    await connect(page, async (method, input) => {
+      if (!method.startsWith("voice.")) return core.call(method, input);
+      if (method === "voice.models")
+        return {
+          models: [
+            {
+              id: "whisper-tiny",
+              name: "Whisper Tiny",
+              bytes: 100,
+              received: 100,
+              licence: "MIT",
+              status: "ready",
+            },
+          ],
+        };
+      if (method !== "voice.transcribeLocal") throw Error(method);
+      finals++;
+      return transcript.promise;
+    });
+    const button = (name: string) =>
+      page.getByRole("button", { name, exact: true });
+    const draft = page.getByRole("textbox", { name: "Message", exact: true });
+    const record = button("Start voice input on this computer");
+    const timer = page.getByRole("timer");
+    await draft.fill("План");
+    await draft.selectText();
+    await record.click();
+    await timer.waitFor();
+    await page.evaluate(async () => {
+      const canvas = document.createElement("canvas");
+      const context = canvas.getContext("2d");
+      if (!context) throw Error("Canvas unavailable");
+      context.fillStyle = "#1f6891";
+      context.fillRect(0, 0, canvas.width, canvas.height);
+      const png = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve),
+      );
+      if (!png) throw Error("Could not encode the fixture");
+      const files = new DataTransfer();
+      files.items.add(new File([png], "shot.png", { type: "image/png" }));
+      document.activeElement?.dispatchEvent(
+        new ClipboardEvent("paste", {
+          clipboardData: files,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+      const more = new DataTransfer();
+      more.items.add(new File(["doc"], "later.txt", { type: "text/plain" }));
+      document.body.dispatchEvent(
+        new DragEvent("drop", {
+          dataTransfer: more,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await button("Preview later.txt").waitFor();
+    await button("Preview shot.png").click();
+    await page.getByRole("dialog").waitFor();
+    await page.keyboard.press("Escape");
+    await page.getByRole("dialog").waitFor({ state: "hidden" });
+    await timer.waitFor();
+    await button("Remove later.txt").click();
+    await button("Cancel recording").click();
+    await draft.waitFor();
+    expect((await draft.inputValue()).trim()).toBe("План [Image #1]");
+    expect(finals).toBe(0);
+    await draft.selectText();
+    await record.click();
+    await timer.waitFor();
+    const choose = async (name: string) => {
+      const picker = page.waitForEvent("filechooser");
+      await button("Add attachment").click();
+      await (await picker).setFiles({
+        name,
+        mimeType: "text/plain",
+        buffer: Buffer.from("data"),
+      });
+      await button("Preview " + name).waitFor();
+    };
+    await choose("plan.txt");
+    await page.locator('body[data-encoded="yes"]').waitFor();
+    expect(await page.locator("body").getAttribute("data-mic")).toBe("open");
+    if (process.env.INF_UI_EVIDENCE) {
+      console.log("Dictation tray", home);
+      await page.screenshot({
+        path: join(home, "voice-tray.png"),
+        animations: "disabled",
+      });
+    }
+    await button("Stop and transcribe on this computer").click();
+    await expect.poll(() => finals).toBe(1);
+    await choose("next.txt");
+    transcript.resolve({ text: "дописан." });
+    await draft.waitFor();
+    expect(await draft.inputValue()).toBe(
+      "План [Image #1] [File #2] [File #3] дописан.",
+    );
+    await draft.press("Control+z");
+    expect((await draft.inputValue()).trim()).toBe(
+      "План [Image #1] [File #2] [File #3]",
+    );
+    expect(await button("Preview next.txt").isVisible()).toBe(true);
+    // Stop can win a race against a slow file picker. An old selection in the
+    // textarea must not replace the new transcript or already attached files.
+    await draft.selectText();
+    await record.click();
+    await timer.waitFor();
+    await page.evaluate(() => {
+      const read = File.prototype.arrayBuffer;
+      File.prototype.arrayBuffer = async function () {
+        if (this.name === "slow.txt") {
+          document.body.dataset.slow = "reading";
+          await new Promise<void>((resolve) =>
+            window.addEventListener("release-file", () => resolve(), {
+              once: true,
+            }),
+          );
+        }
+        return read.call(this);
+      };
+    });
+    const pending = page.waitForEvent("filechooser");
+    await button("Add attachment").click();
+    await (await pending).setFiles({
+      name: "slow.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("late"),
+    });
+    await page.locator('body[data-slow="reading"]').waitFor();
+    await page.locator('body[data-encoded="yes"]').waitFor();
+    await button("Stop and transcribe on this computer").click();
+    await draft.waitFor();
+    expect((await draft.inputValue()).trim()).toBe(
+      "План [Image #1] [File #2] [File #3] дописан.",
+    );
+    await page.evaluate(() => window.dispatchEvent(new Event("release-file")));
+    await button("Preview slow.txt").waitFor();
+    expect((await draft.inputValue()).trim()).toBe(
+      "План [Image #1] [File #2] [File #3] дописан. [File #4]",
+    );
+    expect(finals).toBe(2);
+    expect(errors).toEqual([]);
+  } finally {
+    transcript.resolve({ text: "" });
     await browser.close();
     await core.stop();
   }

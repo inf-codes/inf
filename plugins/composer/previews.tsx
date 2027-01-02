@@ -3,16 +3,21 @@ import {
   DialogContent,
   DialogTitle,
 } from "@inf.codes/ui/components/dialog";
-import { FileText, X } from "@inf.codes/ui/components/icons";
+import { FileText, LoaderCircle, X } from "@inf.codes/ui/components/icons";
 import { useSwipeDown } from "@inf.codes/ui/hooks/use-swipe-down";
 import type { ComposerContext } from "@inf.codes/ui-runtime";
 import { useI18n } from "@inf.codes/ui-runtime";
-import { useState } from "react";
-import { type Attachment, contents, size } from "./files";
+import { useEffect, useReducer, useState } from "react";
+import {
+  type Attachment,
+  contents,
+  type EncodedAttachment,
+  imagePreview,
+  materialize,
+  preparePreview,
+  size,
+} from "./files";
 
-function image(file: Attachment) {
-  return `data:${file.mime};base64,${file.data}`;
-}
 export function Previews({
   chatId,
   AttachmentPreview,
@@ -27,7 +32,36 @@ export function Previews({
   busy: boolean;
 }) {
   const { t: tr } = useI18n("ui");
-  const [selected, preview] = useState<Attachment>();
+  const [selected, preview] = useState<EncodedAttachment>();
+  const [opening, setOpening] = useState<Attachment>();
+  const [failed, setFailed] = useState(false);
+  const [, redraw] = useReducer((revision: number) => revision + 1, 0);
+  useEffect(() => {
+    // Files restored by "Retry in composer" arrive as original Blobs.
+    // Decode at most one at a time, just like local file selection.
+    let active = true;
+    async function restore() {
+      for (const file of files) {
+        if (!active) return;
+        if ("blob" in file && (await preparePreview(file)) && active) redraw();
+      }
+    }
+    void restore();
+    return () => {
+      active = false;
+    };
+  }, [files]);
+  async function show(file: Attachment) {
+    setFailed(false);
+    setOpening(file);
+    try {
+      preview(await materialize(file));
+    } catch {
+      setFailed(true);
+    } finally {
+      setOpening(undefined);
+    }
+  }
   if (!files.length) return null;
   const close = () => preview(undefined);
   return (
@@ -42,10 +76,16 @@ export function Previews({
               type="button"
               aria-label={`Preview ${file.name}`}
               title={file.name}
-              onClick={() => preview(file)}
+              disabled={!!opening}
+              onClick={() => void show(file)}
               className="relative grid size-14 place-items-center overflow-hidden rounded-lg border border-foreground/10 bg-background outline-none focus-visible:ring-2 focus-visible:ring-ring"
             >
-              {file.mime === "text/plain" ? (
+              {opening === file ? (
+                <LoaderCircle
+                  aria-hidden
+                  className="size-4 motion-safe:animate-spin"
+                />
+              ) : !imagePreview(file) ? (
                 <FileText
                   className="mb-2 size-5 text-muted-foreground"
                   aria-hidden
@@ -53,7 +93,7 @@ export function Previews({
               ) : (
                 <img
                   alt=""
-                  src={image(file)}
+                  src={imagePreview(file)}
                   draggable={false}
                   className="size-full object-cover object-top outline -outline-offset-1 outline-black/10 dark:outline-white/10"
                 />
@@ -76,6 +116,11 @@ export function Previews({
           </li>
         ))}
       </ul>
+      {failed && (
+        <p role="alert" className="px-2 text-xs text-danger">
+          {tr("Couldn’t open this attachment.")}
+        </p>
+      )}
       {selected &&
         (AttachmentPreview ? (
           <AttachmentPreview file={selected} chatId={chatId} close={close} />
@@ -87,7 +132,13 @@ export function Previews({
 }
 
 // Older or alternative chat views can still mount a standalone composer.
-function FallbackPreview({ file, close }: { file: Attachment; close(): void }) {
+function FallbackPreview({
+  file,
+  close,
+}: {
+  file: EncodedAttachment;
+  close(): void;
+}) {
   const { t: tr } = useI18n("ui");
   const swipe = useSwipeDown(file.mime === "text/plain" ? undefined : close);
   return (
@@ -112,7 +163,7 @@ function FallbackPreview({ file, close }: { file: Attachment; close(): void }) {
         ) : (
           <img
             alt={file.name}
-            src={image(file)}
+            src={`data:${file.mime};base64,${file.data}`}
             draggable={false}
             className="mx-auto max-h-[75dvh] max-w-full touch-pinch-zoom select-none object-contain"
           />

@@ -41,8 +41,18 @@ The following operations require a trusted caller with `turns.write`.
 - `ctx.turns.steer({ turnId, text, operationId })` sends a correction to a live provider. Wait for `accepted`. Refresh state if the outcome is uncertain.
 - `ctx.turns.retry({ turnId, operationId })` additionally needs `messages.read` and `turns.read`. The original turn must belong to the same initiator and have failed, been interrupted or been cancelled. The new turn has `retryOf` and `read-only` permissions. Inspect any external effects before retrying.
 
+## Attach files
+
+Each turn accepts up to 16 files. Each file can contain up to 35 MiB (36,700,160 bytes) of UTF-8 `text/plain`, PNG, JPEG or WebP data. Provider and model limits can differ.
+
+For a small request, pass an array of `Attachment` objects to `start` or `queue`. Each object has a filename without a path, `mime` and standard base64 `data`. When the request could exceed a single RPC frame, stage all files before submitting the turn.
+
+1. With `turns.write`, call `ctx.turns.stageAttachment({ chatId, operationId, index, name, mime, size, offset, data })` for each part. Use the same caller, chat and operation as the final request. The file index starts at zero. Set `size` to the total number of decoded bytes in that file.
+2. Start each file at `offset: 0`. Base64-encode consecutive 786,432-byte parts. Only the final part can be shorter. Advance the offset by the length of `data` in base64 characters. You can resend an identical part. Every response for a file returns the same `uploadId`.
+3. Pass `attachments: [{ name, mime, uploadId }]` in file order to `start` or `queue`. Core claims the complete set atomically. Use a new operation ID if the draft changes. Unclaimed uploads can expire after 24 hours of inactivity.
+
 ## Read files
 
-An `Attachment` carries a name without a path, `mime` and standard base64 `data`. Input supports UTF-8 `text/plain`, PNG, JPEG and WebP, with up to 16 files and 1,800,000 decoded bytes in total. A `Turn` carries metadata.
+`Turn` includes file metadata. With `messages.read`, call `ctx.turns.attachments({ turnId })` to fetch inline inputs. Add `output: true` for generated images.
 
-`ctx.turns.attachments({ turnId })` with `messages.read` loads inputs. Add `output: true` for generated files. For `imagesChunked` or `output_limit`, request one image at a time with zero-based `index` and `offset: 0`. The response holds one chunk. While `more` is true, advance by the length of `data` in base64 characters (1,048,576 for a full chunk). Assemble chunks on the client to respect RPC limits.
+For `attachmentsChunked`, `imagesChunked` or `output_limit`, fetch one file at a time with zero-based `index` and `offset: 0`. The response contains one part. While `more` is true, advance by the length of `data` in base64 characters (1,048,576 for a full part). Join the parts before decoding text because a UTF-8 character may span two parts.

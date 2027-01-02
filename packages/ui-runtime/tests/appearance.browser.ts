@@ -7,6 +7,42 @@ test("appearance and syntax choices survive navigation, media changes and reload
   const { home, browser, connect, errors } = await desktopHarness();
   const core = start();
   const page = browser.pages()[0];
+  async function checkSample(label: string) {
+    // The highlighter sets a palette-specific background on the pre. Padding
+    // and border must live on this very surface, including in mixed themes.
+    const sample = page
+      .locator("pre[style*='background-color']")
+      .filter({ hasText: "function greet" });
+    await sample.waitFor();
+    await sample.scrollIntoViewIfNeeded();
+    const geometry = await sample.evaluate((element) => {
+      const css = getComputedStyle(element);
+      return [
+        css.borderTopWidth,
+        css.borderRadius,
+        css.paddingLeft,
+        css.paddingRight,
+        css.paddingTop,
+        css.paddingBottom,
+        element.scrollWidth <= element.clientWidth,
+      ];
+    });
+    const inset = label === "mobile-light" ? "12px" : "16px";
+    expect(geometry).toEqual([
+      "1px",
+      "12px",
+      inset,
+      inset,
+      "12px",
+      "12px",
+      true,
+    ]);
+    if (process.env.INF_UI_EVIDENCE)
+      await sample.locator("..").screenshot({
+        path: [home, `syntax-${label}.png`].join("/"),
+        animations: "disabled",
+      });
+  }
   try {
     await core.open();
     await connect(page, core.call);
@@ -45,6 +81,7 @@ test("appearance and syntax choices survive navigation, media changes and reload
         path: [home, "appearance.png"].join("/"),
         animations: "disabled",
       });
+    await checkSample("auto");
     await button("OLED").click();
     await page
       .getByLabel("Syntax highlighting", { exact: true })
@@ -56,6 +93,7 @@ test("appearance and syntax choices survive navigation, media changes and reload
     await page
       .locator('html.dark[data-theme="oled"][data-code-theme="dracula"]')
       .waitFor();
+    await checkSample("dracula");
     await button("Close settings").click();
     await page.reload();
     await button("Settings").click();
@@ -78,6 +116,7 @@ test("appearance and syntax choices survive navigation, media changes and reload
     await page
       .locator("html:not(.dark,[data-theme],[data-code-theme])")
       .waitFor();
+    await checkSample("mobile-light");
     expect(
       await page.evaluate(() =>
         document.documentElement.style.getPropertyValue("--background"),

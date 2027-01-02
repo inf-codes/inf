@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { Turn } from "@inf.codes/ui-runtime";
-import { loadFiles } from "../attachments";
+import { loadDraftFiles, loadFiles } from "../attachments";
 
 const image = { name: "test.png", mime: "image/png" };
 const input = { name: "test.txt", mime: "text/plain" };
@@ -106,4 +106,67 @@ test("stop a chunk transfer on cancellation", async () => {
   controller.abort();
   await expect(pending).rejects.toThrow();
   expect(requests.length).toBe(1);
+});
+
+test("the 35 MiB input allowance resets for each file and counts padding exactly", async () => {
+  const maxBytes = 35 * 1024 * 1024;
+  const tail = Buffer.alloc(maxBytes % ((full.length / 4) * 3), 65).toString(
+    "base64",
+  );
+  const parts = Math.floor(maxBytes / ((full.length / 4) * 3));
+  const first = Array(parts).fill([{ ...input, data: full, more: true }]);
+  const staged = {
+    ...turn,
+    attachmentsChunked: true,
+    attachments: [input, image],
+  };
+  const { query, requests } = fixture(
+    ...first,
+    [{ ...input, data: tail, more: false }],
+    [final],
+  );
+  const files = await loadFiles(query, staged, false);
+  expect(files[0].data.length).toBe(Math.ceil(maxBytes / 3) * 4);
+  expect(files[1].data).toBe(final.data);
+  expect(requests.at(-1)).toEqual({
+    turnId: turn.id,
+    index: 1,
+    offset: 0,
+    output: false,
+  });
+  // 35 MiB leaves two bytes in the last base64 group. Replacing the padding
+  // with a byte does not change the encoded length but must fail validation.
+  const extra = fixture(...first, [
+    { ...input, data: tail.slice(0, -1) + "A", more: false },
+  ]);
+  await expect(loadFiles(extra.query, staged, false)).rejects.toThrow(
+    "unavailable",
+  );
+  const tooMany = fixture();
+  await expect(
+    loadDraftFiles(tooMany.query, {
+      ...staged,
+      attachments: Array(17).fill(input),
+    }),
+  ).rejects.toThrow("unavailable");
+  expect(tooMany.requests).toHaveLength(0);
+});
+
+test("retry restores staged inputs as blobs in file order", async () => {
+  const staged = {
+    ...turn,
+    attachmentsChunked: true,
+    attachments: [input, image],
+  };
+  const { query } = fixture(
+    [{ ...input, data: "dGVzdA==", more: false }],
+    [final],
+  );
+  const files = await loadDraftFiles(query, staged);
+  expect(files.map((f) => f.name)).toEqual([input.name, image.name]);
+  const [a, b] = files;
+  if (!("blob" in a && "blob" in b)) throw Error("missing blobs");
+  expect(await a.blob.text()).toBe("test");
+  expect(b.blob.type).toBe("image/png");
+  expect(await b.blob.bytes()).toEqual(new Uint8Array([255]));
 });

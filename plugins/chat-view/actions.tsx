@@ -119,11 +119,14 @@ export function quoteText(text: string) {
     .replace(/(\p{White_Space})\$(?=[\w.-]+:[\w-])/gu, "$1\\$");
 }
 
+export type DraftAttachment =
+  Attachment | (Omit<Attachment, "data"> & { blob: Blob });
+
 /** This request only appends a draft. The composer acknowledges acceptance. */
 export function compose(
   chatId: string,
   text: string,
-  attachments?: Attachment[],
+  attachments?: DraftAttachment[],
 ) {
   const event = new CustomEvent("inf:compose", {
     cancelable: true,

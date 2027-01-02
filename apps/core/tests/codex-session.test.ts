@@ -3,6 +3,7 @@ import { appendFile, chmod } from "node:fs/promises";
 import { join } from "node:path";
 import { codexResponse } from "./codex-fixture";
 import { newProfile, start } from "./harness";
+import { partSize, stagePair } from "./staged-files";
 
 const native = test.skipIf(
   process.platform !== "darwin" && process.platform !== "linux",
@@ -229,7 +230,7 @@ async function fixture(dropConfig = false) {
     path,
     `#!${process.execPath} --no-env-file
 import assert from "node:assert/strict";
-import { appendFileSync } from "node:fs";
+import { appendFileSync, readFileSync, statSync } from "node:fs";
 const send = frame => console.log(JSON.stringify(frame));
 let ready = false, threadId, turnId, last;
 for await (const line of console) {
@@ -263,7 +264,18 @@ for await (const line of console) {
     if (last === "close after input") break;
     turnId = crypto.randomUUID();
     reply({turn:{id:turnId}});
-    const text = JSON.stringify({pid:process.pid, threadId, turnId,
+    const files = last==="attachment check" ? params.input.slice(0,2).map(item => {
+      const path=item.type==="text" ? item.text.split(" at local path: ").at(-1) : item.path;
+      assert.equal(statSync(path).mode & 0o777, 0o400);
+      const bytes=readFileSync(path);
+      return {type:item.type, size:bytes.length, hash:new Bun.CryptoHasher("sha256").update(bytes).digest("hex")};
+    }) : undefined;
+    if(last==="mixed check") {
+      assert.equal(params.input[0].text,"notes.txt\\nNotes");
+      assert.equal(params.input[1].type,"localImage");
+      assert.equal(readFileSync(params.input[1].path).subarray(0,8).toString("hex"),"89504e470d0a1a0a");
+    }
+    const text = JSON.stringify({pid:process.pid, threadId, turnId, files,
       effort:params.effort, tier:params.serviceTierForTurn,
       policy:params.additionalContext?.inf_tools?.value,
       prefixes:params.additionalContext?.inf_prefixes?.value});
@@ -506,6 +518,101 @@ native(
       );
       stopped(next.pid);
       expect(await requests()).toBe("stall on resume\nonce\n");
+    } finally {
+      await core.stop();
+    }
+  },
+  15000,
+);
+
+native(
+  "Codex receives staged UTF-8 and image inputs as read-only local files in one request",
+  async () => {
+    const { core, bind, send, answer, requests } = await fixture();
+    try {
+      await bind();
+      const { chat } = await core.open();
+      const operationId = crypto.randomUUID();
+      const { attachments, text, png } = await stagePair(
+        core,
+        chat.id,
+        operationId,
+      );
+      const turn = await send(chat.id, "attachment check", {
+        operationId,
+        attachments,
+      });
+      expect(turn.attachmentsChunked).toBe(true);
+      await core.waitFor(turn.id, "completed");
+      expect((await answer(chat.id)).files).toEqual(
+        [text, png].map((file, index) => ({
+          type: index === 0 ? "text" : "localImage",
+          size: file.length,
+          hash: new Bun.CryptoHasher("sha256").update(file).digest("hex"),
+        })),
+      );
+      expect(
+        (await send(chat.id, "attachment check", { operationId, attachments }))
+          .id,
+      ).toBe(turn.id);
+      expect(await requests()).toBe("attachment check\n");
+      const [page] = await core.conversation("attachments", {
+        turnId: turn.id,
+        index: 0,
+        offset: 1024 * 1024,
+      });
+      expect(page.name).toBe(attachments[0].name);
+      expect(page.more).toBe(true);
+      expect(
+        page.data === text.subarray(partSize, 2 * partSize).toString("base64"),
+      ).toBe(true);
+    } finally {
+      await core.stop();
+    }
+  },
+  30000,
+);
+
+native(
+  "small notes stay inline with staged images, even after an interrupted local copy",
+  async () => {
+    const { core, bind, send } = await fixture();
+    try {
+      await bind();
+      const { chat } = await core.open();
+      const operationId = crypto.randomUUID();
+      const attachments = [];
+      for (const [index, bytes] of [
+        Buffer.from("Notes"),
+        Buffer.from("89504e470d0a1a0a", "hex"),
+      ].entries()) {
+        const name = index === 0 ? "notes.txt" : "cover.png";
+        const mime = index === 0 ? "text/plain" : "image/png";
+        const { uploadId } = await core.conversation("stageAttachment", {
+          chatId: chat.id,
+          operationId,
+          index,
+          name,
+          mime,
+          size: bytes.length,
+          offset: 0,
+          data: bytes.toString("base64"),
+        });
+        attachments.push({ name, mime, uploadId });
+      }
+      const partial = join(
+        core.profile,
+        "attachment-cache",
+        attachments[1].uploadId + ".png",
+      );
+      await Bun.write(partial, new Uint8Array([0x89, 0x50]));
+      await chmod(partial, 0o400);
+      const turn = await send(chat.id, "mixed check", {
+        operationId,
+        attachments,
+      });
+      await core.waitFor(turn.id, "completed");
+      expect(Bun.file(partial).size).toBe(2);
     } finally {
       await core.stop();
     }

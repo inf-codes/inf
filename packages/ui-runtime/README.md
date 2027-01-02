@@ -148,6 +148,10 @@ The shell mounts one notification viewport. Import `toast` from `@inf.codes/ui/c
 
 ## Local speech recognition
 
+The `composer.voice/v1` slot can share the draft and attachment picker while recording. When `inline` is available, call `voiceBusy(true, true)`, portal the controls into `inline.target`, render `inline.content` before the provisional transcript, and include `inline.attachment` in the toolbar. The composer keeps its picker and preview tray mounted. If the picker hides the document, pause capture until it returns. On a normal page hide, cancel capture.
+
+Call `insert(text)` only with the final transcript. The composer appends it to the latest draft including any files selected while transcribing. Release the controls with `voiceBusy(false)` on completion, cancellation or unmount. Older contributions that call `voiceBusy(true)` retain the exclusive recording layout.
+
 Use the existing `voice.models`, `voice.download` and `voice.transcribeLocal` permissions for the matching RPCs. Capturing microphone audio also requires `microphone` and an explicit user gesture. Keep the whole recording on the same selected computer. Model IDs refer to the host's built-in catalog. Callers cannot supply URLs or paths.
 
 1. Read `voice.models({})`. Each entry includes `id`, `status`, optional `languages` for manual selection and optional `preview`. A `stream` model has a streaming decoder. A `window` model reprocesses a bounded phrase. Skip preview for any other value, including older hosts. Start a requested download with `voice.download({ model })` and wait for `ready`.
@@ -212,6 +216,12 @@ The `chat.composer/v1` context extends the selection with an optional
 `chatId` (or draft ID) and a `close` callback. This lets drafts use the same
 image tools and text viewer as messages without uploading a file. Keep a
 fallback for chat views that only supply the selection.
+
+After a staged message is acknowledged, the composer can call
+`rememberPreviews(chatId, turnId, urls)` if present. Pass small PNG, JPEG or
+WebP data URLs in file order, with `undefined` for missing previews. Chat View
+keeps up to four batches in memory for the sending window. Opening a preview
+still fetches the original file from the selected computer.
 
 ### Text selection in views
 

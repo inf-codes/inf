@@ -25,7 +25,7 @@ import {
 import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Action, Copy, compose, quoteText } from "./actions";
 import { ActivityLog, ActivityWidgets, citationSources } from "./activity";
-import { AnnotatedText, Files, loadFiles } from "./attachments";
+import { AnnotatedText, Files, loadDraftFiles } from "./attachments";
 import { useDisclosure } from "./disclosure";
 import { describeFailure } from "./failure";
 import type { Delivery } from "./history";
@@ -169,10 +169,12 @@ function Actions({
   const [error, setError] = useState("");
   const operation = useRef<string>(undefined);
   const current = useRef(false);
+  const transfer = useRef<AbortController | null>(null);
   useLayoutEffect(() => {
     current.current = !chat.archived;
     return () => {
       current.current = false;
+      transfer.current?.abort();
     };
   }, [chat.archived]);
   const mine = message.role === "user";
@@ -201,11 +203,13 @@ function Actions({
     operation.current = undefined;
   }
   async function editDraft() {
+    const controller = new AbortController();
+    transfer.current = controller;
     const files =
       mine && initial && turn.attachments?.length
-        ? await loadFiles(query, turn, false)
+        ? await loadDraftFiles(query, turn, controller.signal)
         : undefined;
-    if (!current.current) return;
+    if (!current.current || controller.signal.aborted) return;
     const text = mine ? message.text : quoteText(message.text);
     compose(chat.id, text, files);
   }

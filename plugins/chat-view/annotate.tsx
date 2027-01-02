@@ -21,6 +21,7 @@ import { type KeyboardEvent, useEffect, useRef, useState } from "react";
 import { compose, download } from "./actions";
 import { AnnotationPanel, annotationAction } from "./annotation-panel";
 import { type Note, type Point, useAnnotations } from "./annotations";
+import { attachmentBytes, maxInputBytes } from "./attachment-bytes";
 import { ImageStage, type Zoom } from "./image-stage";
 
 const controlSize = "size-9 max-md:size-10 pointer-coarse:size-10";
@@ -138,7 +139,7 @@ export function ImagePreview({
   function finish(asDraft: boolean) {
     if (!image.current) return;
     try {
-      const detail = { chatId, remaining: 1_800_000 };
+      const detail = { chatId, remaining: maxInputBytes };
       if (asDraft)
         window.dispatchEvent(new CustomEvent("inf:compose-budget", { detail }));
       const copy = notes.length
@@ -146,7 +147,7 @@ export function ImagePreview({
             image.current,
             notes,
             file.name,
-            Math.min(1_800_000, detail.remaining),
+            Math.min(maxInputBytes, detail.remaining),
           )
         : file;
       if (asDraft) {
@@ -159,7 +160,7 @@ export function ImagePreview({
         compose(chatId, text, [copy]);
         close();
       } else {
-        const bytes = Uint8Array.from(atob(copy.data), (c) => c.charCodeAt(0));
+        const bytes = attachmentBytes(copy.data);
         download(new Blob([bytes], { type: copy.mime }), copy.name);
       }
     } catch (e) {
@@ -181,9 +182,7 @@ export function ImagePreview({
       // Supply the promise during the gesture to retain WebKit activation.
       const png = new Promise<Blob>((resolve, reject) => {
         if (file.mime === "image/png") {
-          const bytes = Uint8Array.from(atob(file.data), (c) =>
-            c.charCodeAt(0),
-          );
+          const bytes = attachmentBytes(file.data);
           return resolve(new Blob([bytes], { type: "image/png" }));
         }
         const canvas = document.createElement("canvas");

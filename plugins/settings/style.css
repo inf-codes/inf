@@ -45,6 +45,19 @@
   padding-block: 12px;
   gap: 8px 16px;
 }
+/* The highlighter paints the pre with the chosen editor palette. Keep
+   the inset and frame on that surface, including when app and code differ. */
+[data-settings-content] .settings-syntax-preview {
+  margin: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  padding: 12px var(--form-inset);
+  border: 1px solid var(--border);
+  border-radius: var(--form-radius);
+  background-color: var(--muted);
+  font: 13px / 20px var(--font-mono, monospace);
+  white-space: pre;
+}
 [data-settings-content] .ui-title {
   font-size: 20px;
   line-height: 28px;

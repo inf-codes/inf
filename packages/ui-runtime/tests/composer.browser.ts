@@ -333,13 +333,12 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     const edited = await input.inputValue();
     const budget = () =>
       page.evaluate(() => {
-        const detail = { chatId: "chat", remaining: 1800000 };
+        const detail = { chatId: "chat", remaining: 0 };
         window.dispatchEvent(new CustomEvent("inf:compose-budget", { detail }));
         return detail.remaining;
       });
     const bytes = await budget();
-    expect(bytes).toBeGreaterThan(0);
-    expect(bytes).toBeLessThan(1800000);
+    expect(bytes).toBe(35 * 1024 * 1024);
     await input.evaluate((el) => {
       const field = el as HTMLTextAreaElement;
       const end = field.value.indexOf("[File #3]") + "[File #3]".length;
@@ -356,7 +355,7 @@ test("composer keeps drafts, previews attachments and queues a message with expl
     expect(await input.inputValue()).toBe(edited);
     await input.press("Backspace");
     await button("Remove drop.txt").waitFor({ state: "detached" });
-    expect(await budget()).toBe(bytes + "dropped".length);
+    expect(await budget()).toBe(bytes);
     await input.press("Control+z");
     await button("Remove drop.txt").waitFor();
     expect(await input.inputValue()).toBe(edited);
@@ -1227,3 +1226,172 @@ test("desktop and mobile pickers hide disabled and unconfigured providers withou
     await browser.close();
   }
 }, 30000);
+
+test("large files upload independently, survive cancellation, and open one at a time", async () => {
+  const { browser, connect, errors, home } = await desktopHarness();
+  const core = start();
+  const page = browser.pages()[0];
+  const input = page.getByRole("textbox", { name: "Message", exact: true });
+  const button = (name: string) =>
+    page.getByRole("button", { name, exact: true });
+  const hold = Promise.withResolvers<void>();
+  const fileLength = 2 * 1024 * 1024 + 57;
+  const reads: number[] = [];
+  let first = true;
+  let submissions = 0;
+  try {
+    await core.useEchoFixture();
+    await core.open("Uploads");
+    await connect(page, async (method, params) => {
+      const call = params as {
+        method: string;
+        plugin: string;
+        params: {
+          index: number;
+          data: string;
+          attachments?: { uploadId: string; data?: unknown }[];
+        };
+      };
+      if (method !== "plugin.call" || call.plugin !== "inf.conversation")
+        return core.call(method, params);
+      if (call.method === "stageAttachment") {
+        expect(call.params.data.length).toBeLessThanOrEqual(1024 * 1024);
+        const result = await core.call(method, params);
+        if (first) {
+          first = false;
+          await hold.promise;
+        }
+        return result;
+      }
+      if (call.method === "send") {
+        submissions++;
+        expect(
+          call.params.attachments?.every((file) => file.uploadId && !file.data),
+        ).toBe(true);
+      }
+      if (call.method === "attachments") reads.push(call.params.index);
+      return core.call(method, params);
+    });
+    await input.fill("Проверь оба файла");
+    const drop = (size: number, count: number) =>
+      page.evaluate(
+        ({ size, count }) => {
+          const transfer = new DataTransfer();
+          for (let index = 0; index < count; index++) {
+            const data = new Uint8Array(size).fill(65 + index);
+            transfer.items.add(
+              new File([data], "data-" + index + ".txt", {
+                type: "text/plain",
+              }),
+            );
+          }
+          document.body.dispatchEvent(
+            new DragEvent("drop", {
+              dataTransfer: transfer,
+              bubbles: true,
+              cancelable: true,
+            }),
+          );
+        },
+        { size, count },
+      );
+    await drop(35 * 1024 * 1024 + 1, 1);
+    await page.getByText("Each file can be up to 35 MB.").waitFor();
+    await drop(fileLength, 2);
+    await button("Preview data-1.txt").waitFor();
+    // Use a real, incompressible image large enough to exercise Blob
+    // thumbnails without placing the original in the bridge or storage.
+    await page.evaluate(async () => {
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 1024;
+      const context = canvas.getContext("2d");
+      if (!context) throw Error("Canvas is unavailable");
+      const pixels = context.createImageData(1024, 1024);
+      for (let start = 0; start < pixels.data.length; start += 65536)
+        crypto.getRandomValues(pixels.data.subarray(start, start + 65536));
+      context.putImageData(pixels, 0, 0);
+      const image = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve),
+      );
+      if (!image || image.size <= 2 * 1024 * 1024)
+        throw Error("Expected a large PNG");
+      const transfer = new DataTransfer();
+      transfer.items.add(new File([image], "shot.png", { type: "image/png" }));
+      document.body.dispatchEvent(
+        new DragEvent("drop", {
+          dataTransfer: transfer,
+          bubbles: true,
+          cancelable: true,
+        }),
+      );
+    });
+    await button("Preview shot.png").locator("img").waitFor();
+    const before = await input.inputValue();
+    await button("Send message").click();
+    await expect.poll(() => first).toBe(false);
+    await button("Cancel upload").click();
+    hold.resolve();
+    await button("Cancel upload").waitFor({ state: "detached" });
+    expect(await input.inputValue()).toBe(before);
+    expect(submissions).toBe(0);
+    expect(await button("Preview data-0.txt").isVisible()).toBe(true);
+    await button("Send message").click();
+    await button("data-1.txt").waitFor({ timeout: 60000 });
+    const sentImage = button("shot.png").locator("img");
+    await sentImage.waitFor();
+    expect(
+      await sentImage.evaluate(async (element) => {
+        const image = element as HTMLImageElement;
+        await image.decode();
+        return image.naturalWidth;
+      }),
+    ).toBe(144);
+    expect(await input.inputValue()).toBe("");
+    expect(submissions).toBe(1);
+    expect(reads.length).toBe(0);
+    await button("data-1.txt").click();
+    const dialog = page.getByRole("dialog", { name: "data-1.txt" });
+    await dialog.waitFor({ timeout: 30000 });
+    expect((await dialog.locator("pre").textContent())?.length).toBe(100_000);
+    expect(
+      (await dialog.locator("pre").textContent())?.startsWith("BBBB"),
+    ).toBe(true);
+    expect(reads.length).toBeGreaterThan(1);
+    expect(reads.every((index) => index === 1)).toBe(true);
+    await page.keyboard.press("Escape");
+    await dialog.waitFor({ state: "hidden" });
+    const previousReads = reads.length;
+    await button("shot.png").click();
+    await button("Zoom in").waitFor();
+    expect(reads.length).toBeGreaterThan(previousReads);
+    expect(reads.slice(previousReads).every((index) => index === 2)).toBe(true);
+    await page.keyboard.press("Escape");
+    await button("Zoom in").waitFor({ state: "detached" });
+    await button("Retry in composer").last().click();
+    await button("Preview data-1.txt").waitFor({ timeout: 30000 });
+    expect(await button("Preview data-0.txt").isVisible()).toBe(true);
+    await button("Preview shot.png").locator("img").waitFor();
+    expect((await input.inputValue()).trim()).toBe(before.trim());
+    await page.reload();
+    await page
+      .getByText("Draft text restored. Please attach the files again.")
+      .waitFor();
+    expect((await input.inputValue()).trim()).toBe("Проверь оба файла");
+    expect(await button("Preview data-0.txt").count()).toBe(0);
+    expect(submissions).toBe(1);
+    expect(errors).toEqual([]);
+  } catch (error) {
+    console.log(
+      "Attachment test",
+      home,
+      errors,
+      await page.getByRole("alert").allTextContents(),
+    );
+    await page.screenshot({ path: join(home, "attachment-test.png") });
+    throw error;
+  } finally {
+    hold.resolve();
+    await browser.close();
+    await core.stop();
+  }
+}, 90000);

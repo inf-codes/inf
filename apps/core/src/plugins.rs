@@ -1032,8 +1032,14 @@ impl Core {
             "messages.page" | "messages.list" | "turns.attachments" | "messages.forward" => {
                 "messages.read"
             }
-            "turns.steer" | "turns.retry" | "turns.start" | "turns.queue" | "turns.dequeue"
-            | "turns.cancel" | "turns.respond" => "turns.write",
+            "turns.steer"
+            | "turns.retry"
+            | "turns.start"
+            | "turns.queue"
+            | "turns.stageAttachment"
+            | "turns.dequeue"
+            | "turns.cancel"
+            | "turns.respond" => "turns.write",
             "turns.get" | "turns.queued" | "turns.last" => "turns.read",
             "turn.steered" | "turn.delta" | "turn.report" | "turn.image" | "turn.history" => {
                 "provider.run"
@@ -1105,6 +1111,7 @@ impl Core {
                 Err(denied())
             }
             "chats.fork" => self.fork(&params, &chain.join("/")),
+            "turns.stageAttachment" => self.stage_attachment(&params, &chain.join("/")),
             "turns.start" | "turns.queue" => self.start(
                 &params,
                 &chain.join("/"),

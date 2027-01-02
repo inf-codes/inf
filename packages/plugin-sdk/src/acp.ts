@@ -1,4 +1,5 @@
 import {
+  attachmentValue,
   branchContext,
   type Input,
   type Json,
@@ -648,8 +649,15 @@ async function prompt(
                 : []),
               ...(input.attachments ?? []).map((file) =>
                 file.mime === "text/plain"
-                  ? { type: "text", text: `${file.name}\n${file.content}` }
-                  : { type: "image", mimeType: file.mime, data: file.data },
+                  ? {
+                      type: "text",
+                      text: attachmentValue(file, file.name + "\n"),
+                    }
+                  : {
+                      type: "image",
+                      mimeType: file.mime,
+                      data: attachmentValue(file),
+                    },
               ),
               ...tools.userPrompt(undefined, retained),
               { type: "text", text: input.text },

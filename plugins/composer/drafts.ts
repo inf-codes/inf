@@ -1,4 +1,4 @@
-import { type Attachment, checkIncoming } from "./files";
+import { type Attachment, caption, checkIncoming, size } from "./files";
 
 export type Options = {
   model?: string;
@@ -27,6 +27,27 @@ export type Draft = Options & {
 };
 
 const empty: Draft = { text: "", attachments: [] };
+const reattach = "Draft text restored. Please attach the files again.";
+
+// Keep spoken and typed text even if a WebView cannot persist the files.
+// Remove only markers that point to an actual attachment in this draft.
+function withoutFiles(draft: Draft) {
+  const text = draft.text.replace(
+    /\[(?:File|Image) #(\d{1,2})\] ?/g,
+    (token, n) => {
+      const index = Number(n);
+      const file = draft.attachments[index - 1];
+      return file && token.trimEnd() === caption(file, index) ? "" : token;
+    },
+  );
+  return {
+    ...draft,
+    text,
+    attachments: [],
+    operation: undefined,
+    missingAttachments: true,
+  };
+}
 
 // Keep drafts separate across machines and between an agent question and the
 // next message. Drafts never carry grants, even when restored or moved.
@@ -53,6 +74,7 @@ export class Drafts {
           const operation = saved.operation;
           draft = {
             text: saved.text,
+            error: saved.missingAttachments === true ? reattach : undefined,
             attachments: saved.attachments,
             model: typeof saved.model === "string" ? saved.model : undefined,
             effort: typeof saved.effort === "string" ? saved.effort : undefined,
@@ -141,17 +163,30 @@ export class Drafts {
 
   set(key: string, value: Draft) {
     this.#all.set(key, value);
+    const { busy, error, inFlight, ...persisted } = value;
+    // Reloading during an RPC loses its receipt. Never silently replay an
+    // in-flight prompt, queue entry, steer or one-time agent decision.
+    if (inFlight) persisted.uncertain = inFlight;
     try {
-      const { busy, error, inFlight, ...persisted } = value;
-      // Reloading during an RPC loses its receipt. Never silently replay an
-      // in-flight prompt, queue entry, steer or one-time agent decision.
-      if (inFlight) persisted.uncertain = inFlight;
-      sessionStorage.setItem(key, JSON.stringify(persisted));
+      // A WebView's session quota is much smaller than a large file. Don't
+      // stringify blobs or repeatedly rebuild a multi-megabyte draft on edits.
+      const memoryOnly =
+        value.attachments.some((file) => "blob" in file) ||
+        value.attachments.reduce((n, file) => n + size(file), 0) >
+          2 * 1024 * 1024;
+      sessionStorage.setItem(
+        key,
+        JSON.stringify(
+          memoryOnly || error === reattach
+            ? withoutFiles(persisted)
+            : persisted,
+        ),
+      );
     } catch {
-      // A large set of screenshots may exceed the session quota. Avoid
-      // reviving an obsolete draft on reload, retaining the new one in memory.
       try {
         sessionStorage.setItem(key, "");
+        if (persisted.attachments.length)
+          sessionStorage.setItem(key, JSON.stringify(withoutFiles(persisted)));
       } catch {
         /* No storage. */
       }

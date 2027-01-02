@@ -37,6 +37,7 @@
     "queue",
     "queued",
     "dequeue",
+    "stageAttachment",
     "attachments",
     "update",
     "subchat",
@@ -276,6 +277,33 @@
         }
       },
       "required": ["chatId", "id"]
+    },
+    "stageAttachment": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "chatId": { "type": "string" },
+        "operationId": { "type": "string" },
+        "index": { "type": "integer", "minimum": 0 },
+        "name": { "type": "string" },
+        "mime": {
+          "type": "string",
+          "enum": ["text/plain", "image/png", "image/jpeg", "image/webp"]
+        },
+        "size": { "type": "integer", "minimum": 1 },
+        "offset": { "type": "integer", "minimum": 0 },
+        "data": { "type": "string" }
+      },
+      "required": [
+        "chatId",
+        "operationId",
+        "index",
+        "name",
+        "mime",
+        "size",
+        "offset",
+        "data"
+      ]
     },
     "attachments": {
       "type": "object",

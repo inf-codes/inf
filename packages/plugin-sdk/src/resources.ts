@@ -1,4 +1,57 @@
-import type { Input, Json } from "./server";
+import type { Input, Json, ProviderFile } from "./server";
+
+// Only an SDK-created field can bind bytes. A lookalike object returned by
+// another process or embedded in user JSON remains ordinary JSON.
+class AttachmentField {
+  constructor(
+    readonly index: number,
+    readonly prefix: string,
+    readonly asPath = false,
+  ) {}
+  toJSON() {
+    return this.prefix;
+  }
+}
+
+/** Put this value directly in a NativeStream.write JSON string field.
+ * Core appends this turn's UTF-8 text or base64 image after the prefix. */
+export function attachmentValue(file: ProviderFile, prefix = "") {
+  if ("attachmentIndex" in file)
+    return new AttachmentField(file.attachmentIndex, prefix);
+  return prefix + (file.mime === "text/plain" ? file.content : file.data);
+}
+
+/** Bind a staged input as an absolute, read-only path on the provider's host.
+ * The path is sent only to the native stream, never to the plugin worker. */
+export function attachmentPath(
+  file: Extract<ProviderFile, { attachmentIndex: number }>,
+  prefix = "",
+) {
+  return new AttachmentField(file.attachmentIndex, prefix, true);
+}
+
+function writeParams(id: string, message: Input) {
+  const attachments: { path: string; index: number; asPath?: true }[] = [];
+  function visit(value: unknown, path: string) {
+    if (value instanceof AttachmentField) {
+      attachments.push({
+        path,
+        index: value.index,
+        ...(value.asPath && { asPath: true as const }),
+      });
+    } else if (value && typeof value === "object") {
+      for (const [key, child] of Object.entries(value)) {
+        if (child && typeof child === "object")
+          visit(
+            child,
+            path + "/" + key.replace(/~/g, "~0").replace(/\//g, "~1"),
+          );
+      }
+    }
+  }
+  visit(message, "");
+  return attachments.length ? { id, message, attachments } : { id, message };
+}
 
 /** Arguments, working directory and secret environment bindings live in the
  * operation manifest. A caller cannot override them with model-generated text. */
@@ -52,7 +105,8 @@ export function resources(
           cwd,
           canKeepAlive,
           reused,
-          write: (message) => call<void>("process.write", { id, message }),
+          write: (message) =>
+            call<void>("process.write", writeParams(id, message)),
           readEvent: () =>
             call<{ frame: Input } | { steer: { id: string; text: string } }>(
               "process.readEvent",

@@ -162,7 +162,11 @@ export async function providerTools(
       !input.text.includes(tag) &&
       !input.pluginContext?.some(({ text }) => text.includes(tag)) &&
       !input.attachments?.some(
-        (file) => file.mime === "text/plain" && file.content.includes(tag),
+        // A streamed text file is not inspectable inside the sandbox. Never
+        // enable text marker fallback for uninspected user content.
+        (file) =>
+          file.mime === "text/plain" &&
+          ("attachmentIndex" in file || file.content.includes(tag)),
       )
     ) {
       const prefix = `${tag} ${marker} `;

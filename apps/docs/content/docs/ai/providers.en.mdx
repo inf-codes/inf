@@ -27,7 +27,7 @@ A provider is a trusted server with the `provider.run` grant. Both private metho
 
 ## Input and completion
 
-- A text `ProviderFile` contains decoded `content`. Images carry base64 `data` and `mime`. Check model capabilities before forwarding attachments.
+- Inline text files have decoded `content`. Images have base64 `data` and `mime`. Staged files carry `attachmentIndex`, `name`, `mime` and a decoded byte count in `size`. Use [native stream fields](/en/server/process#attachments) to pass them to a CLI. Check model capabilities before forwarding attachments.
 - With `forkFrom` and `history`, use `branchContext(input)` to quote branch history in a new session. Skip repeated history when restoring a native session. Treat `pluginContext` as reference data. Use the [adapter](/en/ai/adapter) to include skills.
 - Stream text in order with `await ctx.turn.delta({ text })`. Return a `ProviderResult` with `completed` after the last chunk, `waiting_for_input` and a question for a separate answer, or `running` for unfinished work. A regular synchronous handler needs an explicit end. Throw `PluginError` on failure.
 

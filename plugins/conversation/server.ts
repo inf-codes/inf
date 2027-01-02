@@ -1,4 +1,5 @@
 import {
+  type Attachment,
   definePlugin,
   type Input,
   integer,
@@ -187,16 +188,23 @@ export default definePlugin((ctx) => {
   ctx.rpc.handle("dequeue", (input) =>
     ctx.turns.dequeue({ chatId: text(input, "chatId"), id: text(input, "id") }),
   );
+  ctx.rpc.handle("stageAttachment", (input) =>
+    ctx.turns.stageAttachment({
+      chatId: text(input, "chatId"),
+      operationId: text(input, "operationId"),
+      index: integer(input, "index"),
+      name: text(input, "name"),
+      mime: text(input, "mime") as Attachment["mime"],
+      size: integer(input, "size"),
+      offset: integer(input, "offset"),
+      data: text(input, "data"),
+    }),
+  );
   ctx.rpc.handle("attachments", (input) => {
     const turnId = text(input, "turnId");
     const output = input.output === true;
     if (input.index === undefined && input.offset === undefined)
       return ctx.turns.attachments({ turnId, output });
-    if (!output)
-      throw new PluginError(
-        "invalid_params",
-        "Only generated images support chunks",
-      );
     return ctx.turns.attachments({
       turnId,
       output,

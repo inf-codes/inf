@@ -1,13 +1,20 @@
-export type Attachment = {
+export type EncodedAttachment = {
   name: string;
   mime: "text/plain" | "image/png" | "image/jpeg" | "image/webp";
   data: string;
 };
+// Keep large files as immutable Blobs until a preview or a single transfer
+// part needs them. Never concatenate all 16 base64 payloads in the WebView.
+export type Attachment =
+  EncodedAttachment | (Omit<EncodedAttachment, "data"> & { blob: Blob });
 const maxFiles = 16;
-const maxBytes = 1_800_000;
+export const maxBytes = 35 * 1024 * 1024;
+const inlineBytes = 2 * 1024 * 1024;
+export const chunkBytes = 3 * 256 * 1024;
 const maxText = 4096;
 export const lengthOf = (text: string) => Array.from(text).length;
-const tooLarge = "Attach up to 16 files, 1.8 MB in total.";
+const tooLarge = "Each file can be up to 35 MB.";
+const tooMany = "Attach up to 16 files at a time.";
 const unsupported = "Choose a PNG, JPEG, WebP or UTF-8 text file.";
 const unreadable = "Couldn't read the selected file.";
 export function fileName(name: string) {
@@ -45,42 +52,74 @@ export function insertTextFile(
   return lengthOf(next) <= maxText ? next : undefined;
 }
 
-function bitmap(bytes: Uint8Array): Attachment["mime"] | undefined {
+function bitmap(
+  bytes: Uint8Array,
+  tailBytes = bytes,
+  length = bytes.length,
+): Attachment["mime"] | undefined {
   // Match the envelope checks on the receiving computer before creating a
   // chat or uploading a partial file. Browsers can report an empty MIME type.
   const header = String.fromCharCode(...bytes.subarray(0, 16));
-  const tail = String.fromCharCode(...bytes.subarray(-8));
+  const tail = String.fromCharCode(...tailBytes.subarray(-8));
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   if (
     header.startsWith("\x89PNG\r\n\x1a\n\0\0\0\rIHDR") &&
-    bytes.length >= 45 &&
+    length >= 45 &&
     view.getUint32(16) &&
     view.getUint32(20) &&
     tail === "IEND\xaeB\x60\x82"
   )
     return "image/png";
   if (
-    bytes.length > 16 &&
+    length > 16 &&
     header.startsWith("\xff\xd8\xff") &&
     tail.endsWith("\xff\xd9")
   )
     return "image/jpeg";
   if (
-    bytes.length >= 20 &&
+    length >= 20 &&
     header.startsWith("RIFF") &&
-    view.getUint32(4, true) === bytes.length - 8 &&
+    view.getUint32(4, true) === length - 8 &&
     /^WEBPVP8[ LX]$/.test(header.slice(8))
   )
     return "image/webp";
 }
 
-const maxInputBytes = 32 * 1024 * 1024;
 const compressed = new WeakSet<Attachment>();
+// Local previews never become part of the RPC payload or the saved draft.
+const previews = new WeakMap<Attachment, string | undefined>();
+const maxPreviewLength = 128_000;
+export function imagePreview(file: Attachment) {
+  if (file.mime === "text/plain") return;
+  if ("blob" in file) return previews.get(file);
+  return previews.get(file) ?? `data:${file.mime};base64,${file.data}`;
+}
+
+export function sentPreview(file: Attachment) {
+  if ("data" in file && file.data.length > maxPreviewLength)
+    return previews.get(file);
+  return imagePreview(file);
+}
+
+export async function preparePreview(file: Attachment, source?: Blob) {
+  if (
+    file.mime === "text/plain" ||
+    previews.has(file) ||
+    ("data" in file && file.data.length <= maxPreviewLength)
+  )
+    return false;
+  const blob = "blob" in file ? file.blob : source;
+  if (!blob) return false;
+  const url = await thumbnail(blob).catch(() => undefined);
+  previews.set(file, url);
+  return !!url;
+}
+
 export function resized(file: Attachment) {
   return compressed.has(file);
 }
 
-async function resize(file: File, budget: number) {
+async function resize(file: File) {
   if (!("createImageBitmap" in globalThis)) throw Error(unsupported);
   const source = await createImageBitmap(file).catch(() => {
     throw Error(unsupported);
@@ -90,7 +129,7 @@ async function resize(file: File, budget: number) {
     const context = canvas.getContext("2d", { alpha: false });
     if (!context) throw Error(unreadable);
     // Preserve screenshot text first. Reduce dimensions only if a high quality
-    // JPEG at the original size would exceed the per-message budget.
+    // JPEG at the original size would exceed the file size limit.
     let scale = Math.min(1, 4096 / Math.max(source.width, source.height));
     for (let i = 0; i < 6; i++) {
       canvas.width = Math.max(1, Math.floor(source.width * scale));
@@ -102,9 +141,9 @@ async function resize(file: File, budget: number) {
         canvas.toBlob(resolve, "image/jpeg", 0.9),
       );
       if (!result) throw Error(unreadable);
-      if (result.size <= budget)
+      if (result.size <= maxBytes)
         return new Uint8Array(await result.arrayBuffer());
-      scale *= Math.min(0.86, 0.93 * Math.sqrt(budget / result.size));
+      scale *= Math.min(0.86, 0.93 * Math.sqrt(maxBytes / result.size));
       if (scale < 0.1) break;
     }
     throw Error(tooLarge);
@@ -113,93 +152,168 @@ async function resize(file: File, budget: number) {
   }
 }
 
-export async function prepareFile(
-  file: File,
-  budget = maxBytes,
-): Promise<Attachment> {
+export function base64(bytes: Uint8Array) {
+  if ("toBase64" in bytes && typeof bytes.toBase64 === "function")
+    return bytes.toBase64() as string;
+  // Older WebViews don't implement Uint8Array.toBase64. Use complete
+  // triples so concatenating independently encoded slices has no padding.
+  const parts: string[] = [];
+  for (let offset = 0; offset < bytes.length; offset += 12288)
+    parts.push(
+      btoa(String.fromCharCode(...bytes.subarray(offset, offset + 12288))),
+    );
+  return parts.join("");
+}
+
+async function thumbnail(blob: Blob) {
+  if (!("createImageBitmap" in globalThis)) return;
+  const image = await createImageBitmap(blob, { resizeWidth: 144 }).catch(
+    () => undefined,
+  );
+  if (!image) return;
+  try {
+    const canvas = document.createElement("canvas");
+    const factor = Math.min(1, 144 / Math.max(image.width, image.height));
+    canvas.width = Math.max(1, Math.round(image.width * factor));
+    canvas.height = Math.max(1, Math.round(image.height * factor));
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/png");
+  } finally {
+    image.close();
+  }
+}
+
+export async function materialize(
+  file: Attachment,
+): Promise<EncodedAttachment> {
+  if ("data" in file) return file;
+  return {
+    name: file.name,
+    mime: file.mime,
+    data: base64(new Uint8Array(await file.blob.arrayBuffer())),
+  };
+}
+
+async function readBytes(blob: Blob) {
+  return new Uint8Array(await blob.arrayBuffer());
+}
+
+export async function prepareFile(file: File): Promise<Attachment> {
   if (!file.size) throw Error("The selected file is empty.");
-  if (file.size > maxInputBytes || budget < 0) throw Error(tooLarge);
-  const raw = new Uint8Array(await file.arrayBuffer());
+  if (file.size > maxBytes) throw Error(tooLarge);
+  // A phone can import 16 large photos while recording. Inspect the envelope
+  // without loading the entire photo or turning it into a data URL.
+  let bytes = file.size <= inlineBytes ? await readBytes(file) : undefined;
+  let mime = bytes
+    ? bitmap(bytes)
+    : bitmap(
+        await readBytes(file.slice(0, 24)),
+        await readBytes(file.slice(-8)),
+        file.size,
+      );
   let name = fileName(file.name);
-  let bytes: Uint8Array = raw;
-  let mimeType = bitmap(raw);
-  if (mimeType || /^image\/hei[cf]$/i.test(file.type)) {
-    if (!mimeType || file.size > budget) {
-      if (budget < 1024) throw Error(tooLarge);
-      bytes = await resize(file, budget);
-      name = fileName(`${name.replace(/\.[^.]+$/, "")}.jpg`);
-      mimeType = "image/jpeg";
-    }
-  } else {
+  let converted = false;
+  if (!mime && /^image\/hei[cf]$/i.test(file.type)) {
+    bytes = await resize(file);
+    converted = true;
+    name = fileName(`${name.replace(/\.[^.]+$/, "")}.jpg`);
+    mime = "image/jpeg";
+  }
+  if (!mime) {
     if (
-      file.type.startsWith("image/") ||
-      /^(audio|video)\//.test(file.type) ||
+      /^(image|audio|video)\//.test(file.type) ||
       file.type === "application/pdf"
     )
       throw Error(unsupported);
-    if (file.size > budget) throw Error(tooLarge);
-    if (bytes.includes(0)) throw Error(unsupported);
-    try {
-      new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-    } catch {
-      throw Error(unsupported);
+    const decoder = new TextDecoder("utf-8", { fatal: true });
+    for (let start = 0; start < file.size; start += chunkBytes) {
+      const end = Math.min(file.size, start + chunkBytes);
+      const part = bytes
+        ? bytes.subarray(start, end)
+        : await readBytes(file.slice(start, end));
+      if (part.includes(0)) throw Error(unsupported);
+      try {
+        decoder.decode(part, { stream: end < file.size });
+      } catch {
+        throw Error(unsupported);
+      }
     }
-    mimeType = "text/plain";
+    mime = "text/plain";
   }
-
-  let encoded = "";
-  for (let n = 0; n < bytes.length; n += 8192)
-    encoded += String.fromCharCode(...bytes.subarray(n, n + 8192));
-  const result = { name, mime: mimeType, data: btoa(encoded) };
-  if (bytes !== raw) compressed.add(result);
+  const blob =
+    converted && bytes
+      ? new Blob([bytes], { type: mime })
+      : file.type === mime
+        ? file
+        : file.slice(0, file.size, mime);
+  const result: Attachment =
+    bytes && bytes.length <= inlineBytes
+      ? { name, mime, data: base64(bytes) }
+      : { name, mime, blob };
+  await preparePreview(result, blob);
+  if (converted) compressed.add(result);
   return result;
 }
+
 export function size(file: Attachment) {
+  if ("blob" in file) return file.blob.size;
   return (
     (file.data.length * 3) / 4 -
     (file.data.endsWith("==") ? 2 : file.data.endsWith("=") ? 1 : 0)
   );
 }
 export function remainingBytes(files: Attachment[]) {
-  if (files.length >= maxFiles) return 0;
-  return Math.max(
-    0,
-    maxBytes - files.reduce((total, file) => total + size(file), 0),
-  );
+  return files.length >= maxFiles ? 0 : maxBytes;
 }
 export function check(files: Attachment[], text: string) {
   if (lengthOf(text) > maxText)
     throw Error("Keep the message within 4,096 characters.");
-  if (
-    files.length > maxFiles ||
-    files.reduce((total, file) => total + size(file), 0) > maxBytes
-  )
-    throw Error(tooLarge);
+  if (files.length > maxFiles) throw Error(tooMany);
+  if (files.some((file) => size(file) > maxBytes)) throw Error(tooLarge);
 }
 
 // An attachment supplied by another view or restored after a reload hasn't
 // necessarily passed through the local file picker.
 export function checkIncoming(files: Attachment[]) {
   if (!Array.isArray(files)) throw Error(unreadable);
-  if (files.length > maxFiles) throw Error(tooLarge);
-  let bytes = 0;
+  if (files.length > maxFiles) throw Error(tooMany);
   for (const file of files) {
     if (
       !file ||
       typeof file.name !== "string" ||
       !file.name.trim() ||
-      typeof file.data !== "string" ||
-      !file.data.length ||
       !["text/plain", "image/png", "image/jpeg", "image/webp"].includes(
         file.mime,
       )
     ) {
       throw Error(unreadable);
     }
-    bytes += size(file);
-    if (bytes > maxBytes) throw Error(tooLarge);
+    if ("blob" in file) {
+      if (
+        !(file.blob instanceof Blob) ||
+        !file.blob.size ||
+        file.blob.type !== file.mime ||
+        "data" in file
+      )
+        throw Error(unreadable);
+      if (file.blob.size > maxBytes) throw Error(tooLarge);
+      continue;
+    }
+    if (typeof file.data !== "string" || !file.data.length)
+      throw Error(unreadable);
+    if (size(file) > maxBytes) throw Error(tooLarge);
     try {
-      atob(file.data);
+      for (let offset = 0; offset < file.data.length; offset += 1048576) {
+        const part = file.data.slice(offset, offset + 1048576);
+        if (
+          part.length % 4 ||
+          (offset + part.length < file.data.length && part.includes("="))
+        )
+          throw Error(unreadable);
+        atob(part);
+      }
     } catch {
       throw Error(unreadable);
     }
@@ -216,40 +330,21 @@ export function renumber(text: string, offset: number, removed?: number) {
     return `[${type} #${index + offset}]`;
   });
 }
-export function contents(file: Attachment) {
-  return new TextDecoder().decode(
-    Uint8Array.from(atob(file.data), (c) => c.charCodeAt(0)),
-  );
+export function contents(file: EncodedAttachment) {
+  const raw = atob(file.data);
+  const bytes = new Uint8Array(raw.length);
+  for (let i = 0; i < raw.length; i++) bytes[i] = raw.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
 }
 export async function prepareFiles(
   files: File[],
   existing: readonly Attachment[],
 ) {
-  if (existing.length + files.length > maxFiles) throw Error(tooLarge);
-  let remaining = maxBytes - existing.reduce((n, file) => n + size(file), 0);
+  if (existing.length + files.length > maxFiles) throw Error(tooMany);
+  if (files.some((file) => file.size > maxBytes)) throw Error(tooLarge);
   const added: Attachment[] = [];
-  // Process sequentially to bound the number of decoded screenshots in memory.
-  const fixedBytes = files.reduce(
-    (total, file) =>
-      file.type.startsWith("image/") ? total : total + file.size,
-    0,
-  );
-  let fixed = fixedBytes;
-  let left = files.reduce((sum, file) => sum + file.size, 0) - fixed;
-  if (fixed > remaining && files.every((file) => !!file.type))
-    throw Error(tooLarge);
-  for (const file of files) {
-    const image = file.type.startsWith("image/");
-    const budget =
-      image && left > remaining - fixed
-        ? Math.max(0, Math.floor(((remaining - fixed) * file.size) / left))
-        : remaining;
-    const item = await prepareFile(file, budget);
-    added.push(item);
-    remaining -= size(item);
-    if (image) left -= file.size;
-    else fixed -= file.size;
-  }
+  // Process sequentially so only one image needs decoding at a time.
+  for (const file of files) added.push(await prepareFile(file));
   return added;
 }
 

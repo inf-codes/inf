@@ -26,6 +26,7 @@ const TURNS: &str = "SELECT json_patch(json_object('id',id,'chatId',chat_id,'pro
     'permission',json_extract(options,'$.permission'),'promptMode',json_extract(options,'$.promptMode'),
     'sessionOptions',json_extract(options,'$.sessionOptions'),'serviceTier',json_extract(options,'$.serviceTier'),
     'retryOf',json_extract(options,'$.retryOf'),
+    'attachmentsChunked',json(iif(json_type(options,'$.attachments[0].uploadId') IS NOT NULL,'true','false')),
     'attachments',json((SELECT json_group_array(json_object('name',value->>'name','mime',value->>'mime'))
         FROM json_each(turns.options,'$.attachments'))),
     'images',json(coalesce(report->'images',

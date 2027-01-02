@@ -20,6 +20,7 @@ use std::{
 const MAX_LINE: usize = 4 * 1024 * 1024;
 const MAX_STREAM: usize = 16 * 1024 * 1024;
 
+mod attachments;
 mod companion;
 mod discovery;
 mod idle;
@@ -107,6 +108,8 @@ impl Launch {
 struct Handle {
     id: String,
     message: Option<Value>,
+    #[serde(default)]
+    attachments: Vec<attachments::Binding>,
     #[serde(rename = "keepAlive")]
     keep_alive: Option<String>,
     #[serde(rename = "timeoutMs")]
@@ -711,6 +714,9 @@ impl Session<'_> {
             "process.write" | "process.readEvent" | "process.read" | "process.stop"
             | "process.cancelWith" | "process.closeInput" => {
                 let handle: Handle = serde_json::from_value(params)?;
+                if method != "process.write" && !handle.attachments.is_empty() {
+                    return Err(denied());
+                }
                 if self.process.is_none() && method == "process.stop" {
                     return Ok(Value::Null);
                 }
@@ -752,7 +758,17 @@ impl Session<'_> {
                         child.cancellation = Some(bytes);
                         return Ok(Value::Null);
                     }
-                    child.write(self.core, self.turn_id, message)
+                    if handle.attachments.is_empty() {
+                        child.write(self.core, self.turn_id, message)
+                    } else {
+                        child.write_attachments(
+                            self.core,
+                            self.plugin,
+                            self.turn_id.ok_or_else(denied)?,
+                            &message,
+                            &handle.attachments,
+                        )
+                    }
                 } else {
                     child.read(
                         self.core,
@@ -953,7 +969,11 @@ impl Running {
             return Err(Error::invalid("Process message too large"));
         }
         bytes.push(b'\n');
-        let mut pending = bytes.as_slice();
+        self.write_bytes(core, turn, bytes)?;
+        Ok(Value::Null)
+    }
+
+    fn write_bytes(&mut self, core: &Core, turn: Option<&str>, mut pending: &[u8]) -> Result<()> {
         let pipe = self.child.stdin.as_mut().ok_or_else(closed)?;
         while !pending.is_empty() {
             ensure_active(core, turn, self.deadline)?;
@@ -961,12 +981,12 @@ impl Running {
                 Ok(0) => return Err(closed()),
                 Ok(written) => pending = &pending[written..],
                 Err(e) if e.kind() == io::ErrorKind::WouldBlock => {
-                    thread::sleep(Duration::from_millis(10))
+                    thread::sleep(Duration::from_millis(1))
                 }
                 Err(_) => return Err(closed()),
             }
         }
-        Ok(Value::Null)
+        Ok(())
     }
 
     fn pump(&mut self) -> Result<bool> {

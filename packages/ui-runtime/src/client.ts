@@ -92,6 +92,7 @@ export interface Turn {
   choices?: string[];
   attachments?: Omit<Attachment, "data">[];
   images?: Omit<Attachment, "data">[];
+  attachmentsChunked?: boolean;
   imagesChunked?: boolean;
   activities?: Activity[];
   subagents?: Subagent[];
@@ -159,6 +160,7 @@ export interface Snapshot {
     unified?: boolean;
     official?: boolean;
     skills?: SkillSummary[];
+    methods?: string[];
     enabled?: boolean;
     required?: boolean;
     configured?: boolean;

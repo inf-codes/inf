@@ -12,6 +12,7 @@
   "discard": "Discard transcription",
   "dismiss": "Dismiss voice input error",
   "recording": "Recording time",
+  "listening": "Listening…",
   "preview": "Live transcript",
   "previewUnavailable": "Transcript available after you stop",
   "requesting": "Waiting for microphone…",

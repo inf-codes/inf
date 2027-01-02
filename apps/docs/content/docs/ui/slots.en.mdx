@@ -70,6 +70,14 @@ From a button handler, call `bottomPanel?.show(pluginId)` to open your tab and `
 
 [Page areas](/en/ui/pages) register separately. `app.root/v1` belongs to the root view. `ui.navigation/v1` and `ui.page/*` are reserved. To publish your own trusted slot, render `<Slot name="example.reader.actions/v1" context={{ chat }} />` and document the props for contributors. In isolation, `Slot` can see only your components.
 
+## Compose a message with attachments [#composer]
+
+Trusted widgets can use `ComposerActions.renderAction?.(button)` to place a control in the shared row above the editor. Keep full messages and forms in the widget itself.
+
+For dictation in `composer.voice/v1`, check for `inline`. Call `voiceBusy(true, true)`, portal your controls into `inline.target` and render `inline.content` and `inline.attachment`. Keep partial transcripts in the preview. Pass the final text to `insert(text)` and call `voiceBusy(false)`. On cancellation, release the editor without calling `insert`.
+
+After a confirmed send, the editor can call `rememberPreviews?.(chatId, turnId, urls)` on its `ComposerContext`. Pass thumbnail data URLs in file order with `undefined` for missing previews. The window keeps the latest four batches in memory. Opening a file loads the original.
+
 ## Find a missing button [#inspect]
 
 Enable **Settings → Slot Inspector** and press **Cmd/Ctrl + Shift + L**. Check the owner, version suffix and whether the current screen mounts the slot. A registered contribution can exist without a mounted outlet. In trusted views, `useSlotCatalog()` returns `SlotInfo` entries with names and owners. `useSlotInspection(active)` requests markers without remounting content.

@@ -78,9 +78,13 @@ Child activity belongs to the matching
 agent. Plans, file changes, nested tools, steers and token totals use the
 provider's supplied data.
 
-Incoming prompt images are queued near the viewport. Other previews load when opened. The view requests the turn's attachment bytes from
-`inf.conversation/attachments`. Generated images set `output: true`.
-Text files display as UTF-8. Image previews accept PNG, JPEG and WebP.
+Inline images load near the viewport. For chunked attachments the sending
+window can reuse small local thumbnails from the last four batches. Other
+devices and reloaded windows show file names until the user opens a file.
+Opening one requests only that original from `inf.conversation/attachments`.
+Generated images set `output: true`. Text previews show the first 100,000
+UTF-16 code units. Copy and download preserve the full text. Image previews
+accept PNG, JPEG and WebP.
 On a touch screen, swipe down to close a fitted image in the chat or draft.
 When zoomed in, drag to pan. While annotating, drag to mark an area.
 
@@ -88,8 +92,8 @@ To annotate an image, choose **Annotate**, tap a point or drag a rectangle
 and write a note. With the canvas focused, use arrow keys to position a
 point, Shift to extend a region and Enter to start writing. Select a saved
 note to edit it. **Add to draft** appends a numbered image copy and an
-editable list. Before encoding, the view requests the remaining attachment
-budget via `inf:compose-budget`. If no encoding fits, the notes stay open.
+editable list. Before encoding, the view asks `inf:compose-budget` how many
+bytes the next file can contain. If no encoding fits, the notes stay open.
 The original file and conversation remain unchanged.
 
 ## Verification

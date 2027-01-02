@@ -1,4 +1,5 @@
 import {
+  attachmentValue,
   branchContext,
   definePlugin,
   type Input,
@@ -86,13 +87,13 @@ async function prompt(
             : []),
           ...(input.attachments ?? []).map((file) =>
             file.mime === "text/plain"
-              ? { type: "text", text: file.name + "\n" + file.content }
+              ? { type: "text", text: attachmentValue(file, file.name + "\n") }
               : {
                   type: "image",
                   source: {
                     type: "base64",
                     media_type: file.mime,
-                    data: file.data,
+                    data: attachmentValue(file),
                   },
                 },
           ),
